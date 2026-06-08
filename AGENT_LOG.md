@@ -29,6 +29,19 @@ AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
 Commit: pending
 
+2026-06-08 19:20 Asia/Shanghai
+Agent: Codex
+Task: TASK-005
+Actions: Synced Claude's macro strategy into workflow docs. Added `STRATEGY.md`
+with time constraints, target layers, ROI order, baseline direction, milestones,
+risks, and agent mapping. Updated project goal, task queue, and handoff.
+Commands: Edited `STRATEGY.md`, `PROJECT_GOAL.md`, `TASK_QUEUE.md`,
+`HANDOFF.md`, and `AGENT_LOG.md`.
+Result: In progress until committed and pushed.
+AI usage note: Codex preserved Claude's strategic content and integrated it into
+the project workflow under user direction.
+Commit: pending
+
 2026-06-08 19:05 Asia/Shanghai
 Agent: Codex
 Task: workflow maintenance

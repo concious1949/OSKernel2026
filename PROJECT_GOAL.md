@@ -5,7 +5,7 @@ Hermes/DeepSeek, and Codex without losing state, wasting model quota, or
 violating contest rules.
 
 The final technical goal is to produce an OS kernel submission for the 2026
-OS kernel implementation track that:
+OS kernel implementation track before the 2026-06-30 initial deadline that:
 
 - Builds through `make all`.
 - Produces the required `kernel-rv` and, later, `kernel-la` ELF outputs.
@@ -19,8 +19,13 @@ OS kernel implementation track that:
 
 ## Current Strategy
 
+The project follows `STRATEGY.md`: fork a dual-architecture baseline, use
+ROI-ordered incremental scoring, keep a submit-ready commit available at all
+times, and verify inside the official contest environment.
+
 Claude is responsible for macro strategy, baseline selection, high-risk
-architecture choices, and phase reviews.
+architecture choices, and phase reviews. If Claude quota is exhausted, local
+GPT-5.5 may temporarily cover this role according to `MODEL_ROUTING.md`.
 
 Hermes/DeepSeek is responsible for task dispatch, mechanical validation through
 the harness, state updates, logs, context compression, and batching updates for
@@ -30,12 +35,14 @@ Codex is responsible for executing one task at a time: editing files, running
 the required checks, reporting results, and escalating when the task crosses a
 rule boundary.
 
-## Open Strategic Decisions
+## Strategic Decisions
 
-These are intentionally not decided in this scaffold:
+Current strategic direction:
 
-- Baseline: from scratch or fork a known runnable kernel.
-- Language: C/C++ or Rust.
-- Initial architecture scope: assumed RISC-V first unless Claude decides
-  otherwise.
+- Fork, not from scratch.
+- Primary baseline family: Starry / starry-next, pending M0 real-data lock.
+- Primary language: Rust.
+- Architecture order: RISC-V first, then LoongArch aligned per test group.
 
+See `DECISION_LOG.md` for durable decisions and `STRATEGY.md` for the full
+campaign plan.

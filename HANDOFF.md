@@ -1,11 +1,11 @@
 # Handoff
 
-Last updated: 2026-06-08 19:05 Asia/Shanghai
+Last updated: 2026-06-08 19:20 Asia/Shanghai
 
 ## Current Goal
 
-Build the multi-agent workflow scaffold first. Do not select a kernel baseline
-until Claude/user decides.
+Sync Claude's macro strategy into the workflow, then prepare for M0 baseline
+diligence. Exact baseline repository/commit is not locked until M0 real testing.
 
 ## Current State
 
@@ -33,6 +33,9 @@ until Claude/user decides.
 - If Claude weekly quota is exhausted, local GPT-5.5 may temporarily perform
   Claude/Opus-style planning and review, with baseline/license/compliance
   decisions marked provisional unless user-confirmed.
+- Claude strategy is now: fork a dual-architecture baseline, prefer
+  Starry/starry-next family, use Rust, run RISC-V first and align LoongArch per
+  test group, and score by ROI order.
 
 ## Completed
 
@@ -51,15 +54,15 @@ until Claude/user decides.
 - Merged remote initial README commit and pushed local workflow history to
   GitLab `main`.
 - Documented GitLab push/account workflow.
+- Recorded Claude's strategy in `STRATEGY.md` and aligned workflow docs.
 
 ## Open Tasks
 
 - Resolve remote execution blocker: install/enable Docker in WSL or choose a
   different way to run `zhouzhouyi/os-contest:20260510`.
-- Wait for Claude/user baseline strategy for TASK-004.
-- After Claude selects fork/baseline files, fill `DECISION_LOG.md`,
-  `TASK_QUEUE.md`, and acceptance details before starting implementation
-  automation.
+- Run M0 baseline diligence once official-image execution is available.
+- Lock exact upstream repo/commit after M0, then fill implementation tasks and
+  automate the workflow.
 
 ## Last Known Checks
 

@@ -43,10 +43,25 @@ False green placeholder kernels are not acceptable.
 
 ## Current Minimum Acceptance
 
-Before a baseline is chosen, the workflow scaffold is accepted if:
+Before M0 locks the exact baseline repository and commit, the workflow scaffold
+is accepted if:
 
 - Workflow documents exist.
 - `review_packets/` exists.
 - `harness/run-rv.sh` exists and fails clearly when no real `kernel-rv` exists.
 - The remote execution strategy is documented.
 
+## M0 Baseline Diligence Acceptance
+
+M0 is accepted only when:
+
+- Candidate testing happens inside `zhouzhouyi/os-contest:20260510`, or a
+  documented equivalent ground-truth environment approved by the user.
+- RISC-V and LoongArch build/boot/test evidence is recorded for each tested
+  candidate.
+- The chosen baseline repository and exact commit hash are recorded in
+  `DECISION_LOG.md`.
+- The license is recorded and confirmed contest-compliant.
+- The first baseline attribution commit plan is written.
+- The implementation task queue is updated from real pass/fail data, not memory
+  or reputation.
