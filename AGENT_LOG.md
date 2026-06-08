@@ -152,3 +152,23 @@ network recovery. Full evidence is recorded in `docs/m0-baseline-results.md`.
 AI usage note: Codex performed environment repair and bounded M0 probes under
 user direction; final baseline choice remains reserved for Claude/user review.
 Commit: pending
+
+2026-06-08 22:42 Asia/Shanghai
+Agent: Codex
+Task: TASK-006
+Actions: Continued from Claude's ByteOS dependency prefetch package, unpacked
+it on WSL, added the missing `gkostka/lwext4` submodule dependency, redirected
+Cargo git dependencies to local file repositories, supplied temporary
+container-only `yq` and `sudo` shims, and ran ByteOS RV/LA build and boot
+probes in `zhouzhouyi/os-contest:20260510`.
+Commands: remote `docker run --privileged ... make PLATFORM=riscv64-qemu
+justbuild/run`; remote `docker run --privileged ... make
+PLATFORM=loongarch64-qemu justbuild/run`; local Mac `git clone
+https://github.com/gkostka/lwext4.git` and `scp` to WSL cache.
+Result: ByteOS RV and LA both build successfully and boot to `ByteOS:/#` in the
+official image. Baseline locked to `Byte-OS/ByteOS`
+`06171525001d73f8660c9fb23b11690b32cefe3d`. `TASK-006` completed; next is M1
+contest `make all` and vendoring.
+AI usage note: Codex executed the M0 validation under user/Claude direction;
+Claude made the baseline decision, Codex verified it mechanically.
+Commit: pending

@@ -70,7 +70,7 @@ Result:
 
 ### TASK-003: Confirm Remote Docker Execution Path
 
-Status: blocked
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -88,19 +88,14 @@ Acceptance:
   the exact pull command/blocker is recorded.
 - Remote architecture and Docker availability are recorded.
 
-Current result:
+Result:
 - Remote SSH works.
 - Remote is WSL2 x86_64.
 - `git` and `make` are available.
-- `docker`, `podman`, `mutagen`, and `qemu-system-riscv64` are not found in
-  remote PATH.
-- Official Docker image is not present remotely.
-- Windows Docker CLI exists but Docker daemon is not running or unavailable to
-  this WSL session.
-
-Blocked on:
-- Installing/enabling Docker in WSL, or choosing a different remote execution
-  path that can run `zhouzhouyi/os-contest:20260510`.
+- Docker Engine is installed and working in WSL.
+- Official Docker image `zhouzhouyi/os-contest:20260510` is loaded remotely with
+  digest `sha256:85dec949df7cef41fd03d30c6ad69f952204540e18d2c62bced9d2e262fef12d`.
+- Official-image QEMU build/boot probes have been run through Docker.
 
 ### TASK-004: Record Claude Strategy And Baseline Direction
 
@@ -148,7 +143,7 @@ Acceptance:
 
 ### TASK-006: M0 Baseline Diligence
 
-Status: in progress / blocked on baseline dependency recovery
+Status: completed
 Executor: Hermes/Codex with Claude/GPT-5.5 review
 
 Goal:
@@ -168,9 +163,12 @@ Acceptance:
 - `DECISION_LOG.md` is updated with the final locked baseline.
 - First baseline attribution commit plan is written.
 
-Current blocker:
-- Official-image execution is now available in WSL.
-- No tested candidate has produced a clean RISC-V build/boot result yet.
+Result:
+- `Byte-OS/ByteOS` is locked as the baseline at commit
+  `06171525001d73f8660c9fb23b11690b32cefe3d`.
+- Official-image execution is available in WSL.
+- RISC-V and LoongArch both build and boot to the ByteOS shell prompt in the
+  official image after dependency prefetch and local git redirection.
 - See `docs/m0-baseline-results.md` for command-level evidence.
 
 Current static result:
@@ -188,7 +186,7 @@ Current static result:
 - `ByteOS` README confirms `make PLATFORM=riscv64-qemu run` and
   `make PLATFORM=loongarch64-qemu run`.
 
-Current dynamic result:
+Dynamic result:
 - Docker Engine is installed and working in remote WSL.
 - Official image `zhouzhouyi/os-contest:20260510` is loaded in WSL with digest
   `sha256:85dec949df7cef41fd03d30c6ad69f952204540e18d2c62bced9d2e262fef12d`.
@@ -201,4 +199,15 @@ Current dynamic result:
 - `ByteOS` RV needs `yq` and stalls on its requested `rust-analyzer` component;
   forcing the official image toolchain plus a temporary `yq` reaches Cargo build
   but times out fetching public git dependency `Byte-OS/timestamp`.
-- Final baseline remains unlocked pending Claude/user review.
+- Claude supplied a macOS-prefetched dependency bundle; Codex added the missing
+  `gkostka/lwext4` submodule dependency and ran official-image ByteOS probes.
+- ByteOS RV `justbuild` exits 0 and produces
+  `target/riscv64gc-unknown-none-elf/release/kernel.bin`.
+- ByteOS RV `run` boots QEMU to `ByteOS:/#`; exit 124 is expected because the
+  harness timeout terminates the interactive shell.
+- ByteOS LA `justbuild` exits 0 and produces
+  `target/loongarch64-unknown-none/release/kernel.bin`.
+- ByteOS LA `run` boots QEMU to `ByteOS:/#`; exit 124 is expected because the
+  harness timeout terminates the interactive shell.
+- Baseline is locked to ByteOS. M1 should wire contest `make all` outputs
+  (`kernel-rv`, `kernel-la`) without relying on host `yq` or network fetches.

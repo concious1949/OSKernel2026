@@ -6,50 +6,80 @@ Record durable project decisions here. Do not use this for routine task logs.
 
 ### DECISION-001: Baseline and Language
 
-Status: DECIDED 2026-06-08 (by Claude, per PROJECT_GOAL baseline-selection ownership)
+Status: LOCKED 2026-06-08 after M0 official-image build/boot probes.
+(Original direction was Starry/starry-next; changed to ByteOS, then confirmed
+by dual-architecture official-image build/boot evidence.)
 
-Decision:
-Fork the Starry / starry-next family — an ArceOS-based, componentized monolithic
-kernel. Primary language: Rust.
+Decision (current):
+Fork `Byte-OS/ByteOS` as the primary baseline. Primary language: Rust.
+Native riscv64 + loongarch64 via PolyHAL cross-architecture HAL.
 
-- Primary fork target: `oscomp/starry-next` — the recognized 2025 oscomp
-  competition base; ships ready-made `make oscomp_run ARCH=riscv64|loongarch64`.
-  Note: archived 2025-11-26 (no longer maintained upstream).
-- Upgrade/alt source: `Starry-OS/StarryOS` — actively maintained successor,
-  Apache-2.0, Rust 94.6%, 647+ commits. Adopt instead if M0 shows equal or better
-  out-of-box pass rate and clean oscomp wiring.
-- Strong backup baseline: `Byte-OS/ByteOS` — flat-arch kernel with PolyHAL
-  cross-architecture HAL, native riscv64 + loongarch64. Use if Starry's
-  out-of-box pass rate disappoints in M0.
+- Primary: `Byte-OS/ByteOS` @ `06171525001d73f8660c9fb23b11690b32cefe3d`.
+  Flat-architecture componentized kernel. Ships its own net stack
+  (lose-net-stack) and ext4 (lwext4_rust) — the basis for the hardest test
+  groups. Exact commit is locked; record license before the first attribution
+  commit.
+- Fallback: `Starry-OS/StarryOS` @ `2e075acc...` (Apache-2.0, actively
+  maintained). Use only if ByteOS hits a deeper wall AND its required
+  `nightly-2026-02-25` toolchain can be proven available/installable inside the
+  eval image `zhouzhouyi/os-contest:20260510`.
+- REJECTED: `oscomp/starry-next` — depends on
+  `Starry-OS/axprocess.git#f6f0d08f`, now private/removed (HTTP 401 /
+  "Repository not found" from both WSL and macOS) and archived upstream. Dead
+  dependency, not recoverable.
 
-Why:
-- Native dual-arch (riscv64 + loongarch64) is the scarcest capability and a hard
-  contest requirement; ArceOS axhal provides it first-class.
-- Rust + component architecture is the most agent-friendly to hand between
-  Codex/Hermes — compile-time safety catches the error classes agents hit most.
-- starry-next is the official oscomp base → cleanest baseline attribution and a
-  defensible "incremental contribution" story for judging/compliance.
-- Largest ecosystem: official tutorial book, training camp, videos, many public
-  team forks → agents can extend syscalls by reading official docs.
+M0 Findings (2026-06-08, official image; command-level evidence in
+docs/m0-baseline-results.md):
+- starry-next: reaches Cargo build, dies on inaccessible private dep axprocess.
+- StarryOS: stalls at `cargo axplat --version`; needs nightly-2026-02-25 absent
+  from the eval image; rustup bootstrap stalls in WSL. Toolchain gap = eval risk.
+- ByteOS: needs `yq` + bypass of rust-analyzer bootstrap; with
+  `RUSTUP_TOOLCHAIN=nightly-2025-01-18` it reaches Cargo build, then only times
+  out fetching public git deps in WSL. Shallowest, most recoverable blocker.
 
-Excluded:
-- NPUcore-IMPACT: LoongArch-only + physical 2K1000 board track, not QEMU dual-arch.
-- Phoenix / Titanix / NighthawkOS (past award winners): strong on RISC-V but
-  LoongArch support unconfirmed/secondary; forking a finished winner also weakens
-  the incremental-contribution narrative the contest grades.
-- From scratch: infeasible to pass 12 test groups on two arches before 2026-06-30.
+Why ByteOS wins on the evidence:
+- Blocker is WSL network, not a dead dependency. All 5 git deps verified PUBLIC +
+  reachable from macOS: rust-fatfs, lose-net-stack, lwext4_rust (Azure-stars),
+  jasonwhite/syscalls, Byte-OS/timestamp.
+- Builds under the eval image's own toolchain (nightly-2025-01-18 forced OK) →
+  best evaluation-image compatibility. StarryOS's newer-nightly requirement is a
+  real eval-time risk that ByteOS does not carry.
+- Still meets the original hard requirements: native dual-arch, Rust
+  (agent-friendly), public ecosystem.
 
-To confirm in M0 (on WSL, inside `zhouzhouyi/os-contest:20260510`):
-- Clone `oscomp/starry-next`; run `make oscomp_run ARCH=riscv64` and
-  `ARCH=loongarch64`; record which test groups pass out of the box.
-- A/B the same against `Starry-OS/StarryOS` (timebox: half a day); pick by real
-  pass count + both arches actually booting. Lock the exact upstream commit hash.
-- Confirm the license file (ArceOS lineage is GPL-3.0 / Apache-2.0 / MulanPSL —
-  all contest-compliant) and record it.
+Recoverability plan (this is the rest of M0 — lock baseline once it boots):
+1. Unblock fast: pre-fetch the 5 git deps where the network works (macOS) → ship
+   to WSL → point Cargo/git at local copies (git insteadOf / file://), OR
+   configure a GitHub mirror in WSL. Confirm ByteOS builds an RV ELF + boots.
+2. Make it durable + compliant: `cargo vendor` ALL deps into the repo so builds
+   need no network. Also satisfies the rule that third-party libraries ship as
+   source with the kernel.
+3. Resolve when wiring `make all` (M1): eval image has no `yq` (our `make all`
+   must not depend on it); keep the toolchain pinned to the image's nightly;
+   record ByteOS license + exact commit in the first commit.
 
 Compliance hook:
 First commit must record baseline repo + exact upstream commit hash + license,
 plus the AI-tooling disclosure (model names + usage). See GIT_WORKFLOW.
+
+Lock evidence:
+- Claude prefetched ByteOS git dependencies on macOS and copied
+  `byteos-deps.tar.gz` to WSL; Codex added missing submodule
+  `gkostka/lwext4.git#58bcf89a121b72d4fb66334f1693d3b30e4cb9c5`.
+- RV official-image build:
+  `make PLATFORM=riscv64-qemu justbuild` exits 0 and produces
+  `target/riscv64gc-unknown-none-elf/release/kernel.bin`.
+- RV official-image boot:
+  `make PLATFORM=riscv64-qemu run` reaches `ByteOS:/#`; timeout exit 124 is
+  expected because QEMU is left at an interactive shell.
+- LA official-image build:
+  `make PLATFORM=loongarch64-qemu justbuild` exits 0 and produces
+  `target/loongarch64-unknown-none/release/kernel.bin`.
+- LA official-image boot:
+  `make PLATFORM=loongarch64-qemu run` reaches `ByteOS:/#`; timeout exit 124 is
+  expected because QEMU is left at an interactive shell.
+- Logs are under `/home/lenovo/oskernel2025-x/logs/m0-baseline/` and summarized
+  in `docs/m0-baseline-results.md`.
 
 ### DECISION-002: Architecture Order
 
@@ -63,6 +93,5 @@ Do not let LoongArch drift far behind: align per test group, not at the very end
 Reason:
 The contest requires both `kernel-rv` and `kernel-la`, but building one real
 boot/test loop first reduces surface area and avoids false progress. Because the
-chosen baseline (Starry) is natively dual-arch, per-group LA alignment stays cheap
+chosen baseline (ByteOS via PolyHAL) is natively dual-arch, per-group LA alignment stays cheap
 if done continuously rather than deferred.
-

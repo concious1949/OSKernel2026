@@ -1,11 +1,12 @@
 # Handoff
 
-Last updated: 2026-06-08 19:55 Asia/Shanghai
+Last updated: 2026-06-08 22:42 Asia/Shanghai
 
 ## Current Goal
 
-Sync Claude's macro strategy into the workflow, then prepare for M0 baseline
-diligence. Exact baseline repository/commit is not locked until M0 real testing.
+M0 baseline diligence is complete. ByteOS is locked as the baseline. Next goal
+is M1: fork/vendor/wire ByteOS into contest `make all` outputs
+`kernel-rv` and `kernel-la`.
 
 ## Current State
 
@@ -42,8 +43,9 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
   there, and `zhouzhouyi/os-contest:20260510` was loaded by pulling the
   `linux/amd64` image on macOS and transferring it with `docker save | ssh
   docker load`.
-- M0 dynamic baseline testing found that none of Claude's three candidates is a
-  clean open-box baseline yet. Details are in `docs/m0-baseline-results.md`.
+- M0 dynamic baseline testing is complete. ByteOS builds and boots on both
+  RISC-V and LoongArch in the official image after local dependency prefetch.
+  Details are in `docs/m0-baseline-results.md`.
 
 ## Completed
 
@@ -75,24 +77,29 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
   - `StarryOS` is blocked by missing `nightly-2026-02-25` toolchain/bootstrap.
   - `ByteOS` is blocked by missing `yq`, extra `rust-analyzer` bootstrap, and
     WSL GitHub dependency timeouts.
+- Claude prefetched ByteOS git dependencies on macOS and copied
+  `byteos-deps.tar.gz` to WSL; Codex added the missing `gkostka/lwext4`
+  submodule dependency.
+- Verified ByteOS RV `justbuild` exits 0 and `run` reaches `ByteOS:/#`.
+- Verified ByteOS LA `justbuild` exits 0 and `run` reaches `ByteOS:/#`.
+- Locked baseline: `Byte-OS/ByteOS`
+  `06171525001d73f8660c9fb23b11690b32cefe3d`.
 
 ## Open Tasks
 
-- Have Claude/user review `docs/m0-baseline-results.md`.
-- Decide whether to:
-  - recover `StarryOS` by pre-seeding `nightly-2026-02-25` and helper tools;
-  - give ByteOS a focused dependency-vendoring timebox; or
-  - search for another dual-arch baseline.
-- Lock exact upstream repo/commit only after one candidate builds and boots in
-  the official image.
+- Record ByteOS license before the first baseline attribution commit.
+- M1: bring ByteOS into the contest repository, remove runtime dependency on
+  `yq`, vendor/pin dependencies, and implement `make all` producing
+  `kernel-rv` and `kernel-la`.
+- Update harness scripts to run the new outputs in official image.
 
 ## Last Known Checks
 
-`./harness/run-rv.sh` exits with status 2 because `kernel-rv` does not exist.
-This is expected before baseline selection and prevents false green progress.
+`./harness/run-rv.sh` still exits with status 2 because `kernel-rv` has not
+been wired into the contest repository yet. This is expected until M1.
 
 ## Do Not Repeat
 
 - Do not re-scrape contest materials unless a source changes.
 - Do not create placeholder kernels to make checks green.
-- Do not let Codex pick the baseline by itself.
+- Do not revisit Starry/starry-next unless ByteOS hits a deeper blocker.

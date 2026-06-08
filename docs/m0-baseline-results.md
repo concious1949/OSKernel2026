@@ -27,7 +27,7 @@ docker rmi zhouzhouyi/os-contest:20260510
 |---|---:|---|
 | `oscomp/starry-next` | `85170046dd6beca4125969a2a43c9f7c2ae6e747` | Build blocked by inaccessible git dependency |
 | `Starry-OS/StarryOS` | `2e075accf4fb0aefdd1d252ebd9ccf29727d9923` | Build blocked by toolchain bootstrap in official image |
-| `Byte-OS/ByteOS` | `06171525001d73f8660c9fb23b11690b32cefe3d` | Build blocked by missing `yq`, extra rust-toolchain component, then GitHub dependency fetch timeout |
+| `Byte-OS/ByteOS` | `06171525001d73f8660c9fb23b11690b32cefe3d` | LOCKED: RV and LA build and boot to shell in official image after dependency prefetch |
 
 ## Findings
 
@@ -134,18 +134,37 @@ ByteOS is not open-box runnable in the official image, but its blocker appears
 more recoverable than `starry-next`: add `yq`, remove or bypass `rust-analyzer`
 bootstrap, and vendor/preseed git dependencies.
 
-## Recommendation
+Follow-up M0 execution:
 
-Do not lock the final baseline yet.
+- Claude prefetched the ByteOS git dependencies on macOS and copied
+  `byteos-deps.tar.gz` to WSL.
+- Codex added the missing `lwext4_rust` submodule dependency:
+  `gkostka/lwext4.git#58bcf89a121b72d4fb66334f1693d3b30e4cb9c5`.
+- Cargo git dependencies were redirected to local file repositories with
+  `CARGO_NET_GIT_FETCH_WITH_CLI=true` and `git config url.*.insteadOf`.
+- A temporary container-only `sudo` shim was used because ByteOS' Makefile calls
+  `sudo mount`, while the official image runs as root and has no `sudo`.
 
-Immediate next move:
+Final ByteOS result:
 
-1. Ask Claude/user to review this M0 evidence.
-2. If staying with Starry family, prefer investigating `StarryOS` with a
-   preseeded `nightly-2026-02-25` toolchain instead of `starry-next`, because
-   `starry-next` currently depends on a non-public or unavailable `axprocess`
-   repository.
-3. If prioritizing fastest runnable baseline, give ByteOS one focused follow-up
-   timebox to vendor git dependencies and bypass `rust-analyzer`; its dependency
-   failure is network-related, not proven dead.
+- RV build: `make PLATFORM=riscv64-qemu justbuild` exits 0 and produces
+  `target/riscv64gc-unknown-none-elf/release/kernel.bin`.
+- RV boot: `make PLATFORM=riscv64-qemu run` reaches `ByteOS:/#`; timeout exit
+  124 is expected because QEMU is left at an interactive shell.
+- LA build: `make PLATFORM=loongarch64-qemu justbuild` exits 0 and produces
+  `target/loongarch64-unknown-none/release/kernel.bin`.
+- LA boot: `make PLATFORM=loongarch64-qemu run` reaches `ByteOS:/#`; timeout
+  exit 124 is expected because QEMU is left at an interactive shell.
 
+## Decision
+
+Lock `Byte-OS/ByteOS` at commit
+`06171525001d73f8660c9fb23b11690b32cefe3d` as the baseline.
+
+M1 must make this durable for contest evaluation:
+
+1. Bring ByteOS into the contest repository with baseline attribution.
+2. Record ByteOS license and AI usage in the first attribution commit.
+3. Vendor/pin dependencies so builds do not depend on network access.
+4. Remove the runtime dependency on host `yq`.
+5. Implement `make all` producing `kernel-rv` and `kernel-la`.
