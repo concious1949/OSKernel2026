@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 18:30 Asia/Shanghai
+Last updated: 2026-06-08 18:40 Asia/Shanghai
 
 ## Current Goal
 
@@ -24,6 +24,8 @@ until Claude/user decides.
   allowed to push to the project.
 - Remote WSL server is reachable at `ssh -p 2222 lenovo@100.92.143.96`, but
   Docker/QEMU are not currently available in remote PATH.
+- Dedicated Mutagen sync session `oskernel-sync` now syncs this project to
+  `/home/lenovo/oskernel2025-x`, including `.git`.
 
 ## Completed
 
@@ -38,6 +40,7 @@ until Claude/user decides.
 - Created `review_packets/` and harness scaffold.
 - Verified remote WSL basics: hostname `LAPTOP-AM2436B4`, x86_64, WSL2, `git`
   and `make` present.
+- Created and verified Mutagen session `oskernel-sync`.
 
 ## Open Tasks
 

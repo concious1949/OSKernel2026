@@ -71,6 +71,37 @@ Docker on WSL or use another remote execution path that can run the official
 contest image. A dedicated Mutagen sync session or GitLab clone/pull workflow is
 also needed for this project directory.
 
+## Mutagen Sync: 2026-06-08
+
+Created a dedicated Mutagen session for this project:
+
+```text
+Name: oskernel-sync
+Identifier: sync_mDAfrwdJi2WefGQTohgHjlsCeQfAjXyx79pgiNSdDo5
+Alpha: /Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛
+Beta:  wsl-fixture:/home/lenovo/oskernel2025-x
+Mode:  default Mutagen sync mode
+VCS:   included via --no-ignore-vcs
+Ignore:
+  .DS_Store
+  kernel-rv
+  kernel-la
+  disk.img
+  disk-la.img
+```
+
+Verification:
+
+- Session status: `Watching for changes`
+- Remote path: `/home/lenovo/oskernel2025-x`
+- Remote git branch: `main`
+- Remote latest commit: `8f0cd24 TASK-002 record gitlab push blocker`
+
+Operational rule:
+
+After each local change, commit locally first. Mutagen will sync the commit and
+working tree to WSL. Push to GitLab once project permissions are fixed.
+
 ## Draft Docker Command
 
 This command is a starting point and should be verified on remote:
