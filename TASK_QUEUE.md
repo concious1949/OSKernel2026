@@ -95,6 +95,8 @@ Current result:
 - `docker`, `podman`, `mutagen`, and `qemu-system-riscv64` are not found in
   remote PATH.
 - Official Docker image is not present remotely.
+- Windows Docker CLI exists but Docker daemon is not running or unavailable to
+  this WSL session.
 
 Blocked on:
 - Installing/enabling Docker in WSL, or choosing a different remote execution
@@ -169,3 +171,18 @@ Acceptance:
 Blocked on:
 - TASK-003 remote Docker blocker, unless an alternate official-image execution
   path is approved.
+
+Current static result:
+- Candidate clones exist in remote `.m0-baselines/` and are ignored by git.
+- `oscomp/starry-next` commit:
+  `85170046dd6beca4125969a2a43c9f7c2ae6e747`
+- `Starry-OS/StarryOS` commit:
+  `2e075accf4fb0aefdd1d252ebd9ccf29727d9923`
+- `Byte-OS/ByteOS` commit:
+  `06171525001d73f8660c9fb23b11690b32cefe3d`
+- `starry-next` README confirms `make oscomp_run ARCH=riscv64` and
+  `make oscomp_run ARCH=loongarch64`.
+- `StarryOS` README confirms `make ARCH=riscv64 rootfs/build/run` and
+  `make ARCH=loongarch64 rootfs/build/run`.
+- `ByteOS` README confirms `make PLATFORM=riscv64-qemu run` and
+  `make PLATFORM=loongarch64-qemu run`.

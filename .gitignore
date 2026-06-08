@@ -16,3 +16,5 @@ build/
 *.tmp
 qemu-output.txt
 
+# M0 baseline diligence clones (kept out of the contest repository)
+.m0-baselines/

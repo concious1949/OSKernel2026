@@ -71,6 +71,27 @@ Docker on WSL or use another remote execution path that can run the official
 contest image. A dedicated Mutagen sync session or GitLab clone/pull workflow is
 also needed for this project directory.
 
+Follow-up on 2026-06-08:
+
+- Windows Docker CLI exists at
+  `/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe`.
+- Docker daemon is not running or WSL integration is unavailable. The CLI reports:
+  `failed to connect to the docker API at npipe:////./pipe/docker_engine`.
+- Attempting to start Docker Desktop from SSH did not make the daemon available
+  within 60 seconds.
+
+Action needed:
+
+- Start Docker Desktop on the Windows host and enable WSL integration for this
+  distro, or install Docker Engine inside WSL.
+- Then verify:
+
+```sh
+ssh -p 2222 lenovo@100.92.143.96
+"/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" info
+"/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" pull zhouzhouyi/os-contest:20260510
+```
+
 ## Mutagen Sync: 2026-06-08
 
 Created a dedicated Mutagen session for this project:

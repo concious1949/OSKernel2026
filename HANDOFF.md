@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 19:20 Asia/Shanghai
+Last updated: 2026-06-08 19:55 Asia/Shanghai
 
 ## Current Goal
 
@@ -36,6 +36,10 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
 - Claude strategy is now: fork a dual-architecture baseline, prefer
   Starry/starry-next family, use Rust, run RISC-V first and align LoongArch per
   test group, and score by ROI order.
+- M0 static clone phase is done on remote under
+  `/home/lenovo/oskernel2025-x/.m0-baselines/`.
+- Official-image build/run is blocked because Docker daemon is not available
+  from remote WSL yet.
 
 ## Completed
 
@@ -55,6 +59,8 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
   GitLab `main`.
 - Documented GitLab push/account workflow.
 - Recorded Claude's strategy in `STRATEGY.md` and aligned workflow docs.
+- Cloned M0 baseline candidates on remote and recorded commit hashes.
+- Added `.m0-baselines/` to `.gitignore`.
 
 ## Open Tasks
 

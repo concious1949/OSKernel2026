@@ -29,6 +29,21 @@ AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
 Commit: pending
 
+2026-06-08 19:55 Asia/Shanghai
+Agent: Codex
+Task: TASK-006
+Actions: Started M0 baseline diligence on remote WSL. Checked Docker access,
+found Windows Docker CLI but no running daemon, cloned candidate repositories,
+and inspected static build/run entry points.
+Commands: remote `docker.exe version/info/image inspect`; remote `git clone
+--depth 1` for `oscomp/starry-next`, `Starry-OS/StarryOS`, `Byte-OS/ByteOS`;
+remote grep of Makefiles/READMEs.
+Result: Static clone and entry-point inspection completed. Official-image
+build/run testing is blocked until Docker daemon/WSL integration is available.
+AI usage note: Codex performed M0 environment and baseline probing under user
+direction; no baseline was finally locked from static data alone.
+Commit: pending
+
 2026-06-08 19:20 Asia/Shanghai
 Agent: Codex
 Task: TASK-005
