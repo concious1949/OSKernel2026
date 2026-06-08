@@ -63,7 +63,9 @@ Acceptance:
 - Commit message includes task id and AI usage trailers.
 
 Blocked on:
-- User approval to initialize git in this directory.
+- GitLab push permission. Local git is initialized and commits exist, but
+  `git push -u origin main` returned HTTP 403: `You are not allowed to push code
+  to this project.`
 
 ### TASK-003: Confirm Remote Docker Execution Path
 

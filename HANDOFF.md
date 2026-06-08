@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 18:25 Asia/Shanghai
+Last updated: 2026-06-08 18:30 Asia/Shanghai
 
 ## Current Goal
 
@@ -19,6 +19,9 @@ until Claude/user decides.
 - GitLab remote is set to
   `https://gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git`.
 - First commit: `049822a` (`TASK-001 scaffold agent workflow`).
+- Second commit: `3b99e29` (`TASK-003 record remote execution probe`).
+- Push to GitLab `main` is blocked by HTTP 403: current credentials are not
+  allowed to push to the project.
 - Remote WSL server is reachable at `ssh -p 2222 lenovo@100.92.143.96`, but
   Docker/QEMU are not currently available in remote PATH.
 
@@ -38,7 +41,7 @@ until Claude/user decides.
 
 ## Open Tasks
 
-- Push local commits to GitLab `main`.
+- Fix GitLab push permission/credentials, then push local `main`.
 - Resolve remote execution blocker: install/enable Docker in WSL or choose a
   different way to run `zhouzhouyi/os-contest:20260510`.
 - Wait for Claude/user baseline strategy for TASK-004.
