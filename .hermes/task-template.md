@@ -28,10 +28,6 @@ Read these files before editing:
 - Do not create placeholder `kernel-rv` or `kernel-la`.
 - Record commands run and verification results.
 
-## Task Section
-
-Paste the exact `TASK_QUEUE.md` section here.
-
 ## Required Return
 
 Return only:
