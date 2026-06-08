@@ -120,7 +120,7 @@ Result:
 
 ### TASK-005: Sync Strategic Plan Into Workflow Docs
 
-Status: in_progress
+Status: completed
 Executor: Codex
 
 Goal:
@@ -211,3 +211,100 @@ Dynamic result:
   harness timeout terminates the interactive shell.
 - Baseline is locked to ByteOS. M1 should wire contest `make all` outputs
   (`kernel-rv`, `kernel-la`) without relying on host `yq` or network fetches.
+
+## M1 Queue — Baseline into Submittable Work
+
+Goal of M1: ByteOS becomes a submittable contest work — `make all` at repo root
+produces ELF `kernel-rv` + `kernel-la`, with NO `yq` and NO network at build
+time, and the kernel boots non-interactively to run test scripts, emit the
+`#### OS COMP TEST GROUP START/END <name> ####` markers, and power off.
+Read `docs/PLAYBOOK.md` first. Dependency order: 007 -> 008 -> 009 -> (010, 011)
+-> 012.
+
+### TASK-007: Import ByteOS into the contest repo with attribution
+
+Status: pending
+Executor: Codex (Claude/GPT-5.5 review for license/attribution)
+
+Goal:
+Bring ByteOS source @ `06171525...` from `.m0-baselines/` into the contest repo.
+Decide layout (repo root vs `kernel/` subdir) so it serves `make all`.
+
+Acceptance:
+- ByteOS source committed at the locked commit; `gkostka/lwext4` submodule included.
+- Upstream LICENSE preserved; README/NOTICE states source repo + exact commit +
+  license (baseline attribution).
+- Commit message has baseline attribution + AI-usage trailer; `git status` clean.
+
+### TASK-008: Vendor dependencies (offline + compliant)
+
+Status: pending
+Executor: Codex
+
+Goal:
+`cargo vendor` all deps (the 5 prefetched git crates + crates.io) into the repo
+and wire `.cargo/config.toml`. Ensure the `gkostka/lwext4` C submodule also
+builds offline.
+
+Acceptance:
+- In the official image with NO git redirection and NO network, the build
+  succeeds for both arches.
+- `vendor/` committed (satisfies "third-party libraries shipped as source").
+
+### TASK-009: Top-level `make all` -> kernel-rv / kernel-la (no yq)
+
+Status: pending
+Executor: Codex
+
+Goal:
+Root Makefile `all` builds both arches and emits ELF `kernel-rv` + `kernel-la` at
+repo root. Remove the `yq` dependency (freeze generated config into the repo or
+replace the step). Pin toolchain to `nightly-2025-01-18`.
+Note: use the ELF artifact (`target/<triple>/release/kernel`), not the `.bin`.
+
+Acceptance:
+- From a clean checkout in the official image, `make all` produces repo-root
+  `kernel-rv` and `kernel-la`, both confirmed ELF via `file`.
+- No `yq`, no network. `harness/run-rv.sh` boots the produced `kernel-rv`.
+
+### TASK-010: Non-interactive test run (markers + scan + poweroff)
+
+Status: pending
+Executor: Codex (Claude/GPT-5.5 review on exact output format)
+
+Goal:
+Instead of dropping to `ByteOS:/#`, the kernel scans the EXT4 test image, runs
+`xxxxx_testcode.sh` serially, emits `#### OS COMP TEST GROUP START/END <name> ####`
+exactly, and powers off. Target the `basic` group first. (Hardest M1 step.)
+
+Acceptance:
+- In the official image with the eval QEMU command + a basic test image, the
+  kernel auto-prints basic START/END markers, runs basic cases, and powers off
+  (QEMU exits 0, not timeout 124).
+
+### TASK-011: Harness = exact eval QEMU command + marker grep
+
+Status: pending
+Executor: Codex
+
+Goal:
+`harness/run-rv.sh` / `run-la.sh` use the README's exact QEMU 9.2.1 command, mount
+the test image, grep START/END markers + pass lines, return pass/fail. Fill
+`ACCEPTANCE_CRITERIA.md` per group.
+
+Acceptance:
+- Harness yields a real pass/fail for the basic group on both arches.
+
+### TASK-012: First judge submission (prove the pipeline)
+
+Status: pending
+Executor: Hermes/user
+
+Goal:
+Once `make all` + markers + >=1 basic point are green, submit the GitLab repo link
+to the OJ. Purpose: prove the end-to-end eval pipeline works on the judge machine,
+not maximize score.
+
+Acceptance:
+- OJ returns a valid (even low) score; pipeline confirmed; result recorded in
+  `DECISION_LOG.md` / `HANDOFF.md`.

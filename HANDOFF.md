@@ -5,8 +5,17 @@ Last updated: 2026-06-08 22:42 Asia/Shanghai
 ## Current Goal
 
 M0 baseline diligence is complete. ByteOS is locked as the baseline. Next goal
-is M1: fork/vendor/wire ByteOS into contest `make all` outputs
-`kernel-rv` and `kernel-la`.
+is M1: import/vendor/wire ByteOS into contest `make all` outputs `kernel-rv` and
+`kernel-la`, then make a first small judge submission to prove the pipeline.
+
+NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
+lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
+strategy). M1 task breakdown is in `TASK_QUEUE.md` (TASK-007..012).
+
+Submission decision (2026-06-08): do NOT submit to the judge yet. Repo root has
+no `make all` -> kernel-rv/kernel-la and the kernel source is not yet in the
+repo, so a submission now scores 0 and wastes a narrative commit. Keep pushing to
+GitLab continuously; the first judge submission is TASK-012.
 
 ## Current State
 
@@ -87,11 +96,15 @@ is M1: fork/vendor/wire ByteOS into contest `make all` outputs
 
 ## Open Tasks
 
-- Record ByteOS license before the first baseline attribution commit.
-- M1: bring ByteOS into the contest repository, remove runtime dependency on
-  `yq`, vendor/pin dependencies, and implement `make all` producing
-  `kernel-rv` and `kernel-la`.
-- Update harness scripts to run the new outputs in official image.
+M1 (full details in `TASK_QUEUE.md` TASK-007..012):
+- TASK-007 import ByteOS into the repo with license/attribution.
+- TASK-008 `cargo vendor` deps (offline + compliant; handle the lwext4 submodule).
+- TASK-009 root `make all` -> ELF kernel-rv/kernel-la, no yq, no network.
+- TASK-010 non-interactive run: scan disk, emit START/END markers, poweroff
+  (basic group first) — the hardest step.
+- TASK-011 harness uses the exact eval QEMU command + marker grep; fill
+  `ACCEPTANCE_CRITERIA.md`.
+- TASK-012 first small judge submission to prove the pipeline.
 
 ## Last Known Checks
 

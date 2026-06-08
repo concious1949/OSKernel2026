@@ -48,3 +48,23 @@ Use the format:
 
 `review_packets/YYYY-MM-DD-TASK-XXX-short-title.md`
 
+## Automation
+
+Hermes should use the local automation scripts whenever dispatching work to the
+remote WSL Codex executor:
+
+```sh
+scripts/hermes-create-task.sh TASK-XXX
+scripts/hermes-dispatch.sh .hermes/outbox/TASK-XXX-YYYYMMDD-HHMMSS.md
+scripts/hermes-collect.sh
+```
+
+Configuration lives in `.hermes/config.env`; the detailed protocol is in
+`docs/HERMES_AUTOMATION.md`.
+
+Automation rules:
+
+- Dispatch one task packet at a time.
+- Treat remote WSL as the build/test ground truth.
+- Keep generated packets and logs under ignored `.hermes/` runtime directories.
+- Do not automate TASK-012 judge submission without explicit user confirmation.

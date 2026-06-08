@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="${ROOT_DIR}/.hermes/config.env"
+
+if [[ -f "${CONFIG}" ]]; then
+  # shellcheck disable=SC1090
+  source "${CONFIG}"
+fi
+
+PACKET="${1:-}"
+if [[ -z "${PACKET}" ]]; then
+  echo "usage: $0 .hermes/outbox/TASK-XXX-YYYYMMDD-HHMMSS.md" >&2
+  exit 2
+fi
+
+if [[ ! -f "${PACKET}" ]]; then
+  echo "packet not found: ${PACKET}" >&2
+  exit 2
+fi
+
+HERMES_REMOTE_HOST="${HERMES_REMOTE_HOST:-100.92.143.96}"
+HERMES_REMOTE_PORT="${HERMES_REMOTE_PORT:-2222}"
+HERMES_REMOTE_USER="${HERMES_REMOTE_USER:-lenovo}"
+HERMES_REMOTE_WORKDIR="${HERMES_REMOTE_WORKDIR:-/home/lenovo/oskernel2025-x}"
+HERMES_REMOTE_CODEX="${HERMES_REMOTE_CODEX:-codex}"
+HERMES_CODEX_SANDBOX="${HERMES_CODEX_SANDBOX:-danger-full-access}"
+HERMES_CODEX_BYPASS_APPROVALS="${HERMES_CODEX_BYPASS_APPROVALS:-1}"
+HERMES_CODEX_MODEL="${HERMES_CODEX_MODEL:-}"
+HERMES_CODEX_PROFILE="${HERMES_CODEX_PROFILE:-}"
+
+REMOTE="${HERMES_REMOTE_USER}@${HERMES_REMOTE_HOST}"
+PACKET_BASENAME="$(basename "${PACKET}")"
+RUN_ID="${PACKET_BASENAME%.md}"
+LOCAL_RUN_DIR="${ROOT_DIR}/.hermes/runs/${RUN_ID}"
+REMOTE_RUN_DIR="${HERMES_REMOTE_WORKDIR}/.hermes/runs/${RUN_ID}"
+REMOTE_PACKET="${HERMES_REMOTE_WORKDIR}/.hermes/inbox/${PACKET_BASENAME}"
+
+mkdir -p "${LOCAL_RUN_DIR}"
+
+ssh -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
+  "mkdir -p '${HERMES_REMOTE_WORKDIR}/.hermes/inbox' '${REMOTE_RUN_DIR}'"
+
+scp -P "${HERMES_REMOTE_PORT}" "${PACKET}" "${REMOTE}:${REMOTE_PACKET}"
+
+REMOTE_SCRIPT="$(mktemp)"
+trap 'rm -f "${REMOTE_SCRIPT}"' EXIT
+
+{
+  printf 'set -euo pipefail\n'
+  printf 'cd %q\n' "${HERMES_REMOTE_WORKDIR}"
+  printf 'CODEX_ARGS=(exec --cd %q --sandbox %q)\n' "${HERMES_REMOTE_WORKDIR}" "${HERMES_CODEX_SANDBOX}"
+  if [[ "${HERMES_CODEX_BYPASS_APPROVALS}" == "1" ]]; then
+    printf 'CODEX_ARGS+=(--dangerously-bypass-approvals-and-sandbox)\n'
+  fi
+  if [[ -n "${HERMES_CODEX_MODEL}" ]]; then
+    printf 'CODEX_ARGS+=(--model %q)\n' "${HERMES_CODEX_MODEL}"
+  fi
+  if [[ -n "${HERMES_CODEX_PROFILE}" ]]; then
+    printf 'CODEX_ARGS+=(--profile %q)\n' "${HERMES_CODEX_PROFILE}"
+  fi
+  printf 'CODEX_ARGS+=(-)\n'
+  printf '%q "${CODEX_ARGS[@]}" < %q\n' "${HERMES_REMOTE_CODEX}" "${REMOTE_PACKET}"
+} > "${REMOTE_SCRIPT}"
+
+scp -P "${HERMES_REMOTE_PORT}" "${REMOTE_SCRIPT}" "${REMOTE}:${REMOTE_RUN_DIR}/run.sh"
+
+set +e
+ssh -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
+  "bash '${REMOTE_RUN_DIR}/run.sh' 2>&1 | tee '${REMOTE_RUN_DIR}/codex.log'" \
+  | tee "${LOCAL_RUN_DIR}/codex.log"
+status=${PIPESTATUS[0]}
+set -e
+
+scp -P "${HERMES_REMOTE_PORT}" "${REMOTE}:${REMOTE_RUN_DIR}/codex.log" "${LOCAL_RUN_DIR}/codex.remote.log" >/dev/null 2>&1 || true
+
+echo "${status}" > "${LOCAL_RUN_DIR}/exit-status.txt"
+echo "Hermes run: ${RUN_ID}"
+echo "Local log: ${LOCAL_RUN_DIR}/codex.log"
+echo "Remote log: ${REMOTE_RUN_DIR}/codex.log"
+
+exit "${status}"

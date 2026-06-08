@@ -134,3 +134,18 @@ docker run --rm -it \
   zhouzhouyi/os-contest:20260510 \
   bash
 ```
+
+## Hermes Remote Codex Automation: 2026-06-08
+
+Remote Codex is available at `/usr/local/bin/codex` (`codex-cli 0.136.0`).
+Hermes dispatch now uses:
+
+```text
+scripts/hermes-create-task.sh TASK-XXX
+scripts/hermes-dispatch.sh .hermes/outbox/TASK-XXX-YYYYMMDD-HHMMSS.md
+```
+
+The dispatch script transfers the task packet to
+`/home/lenovo/oskernel2025-x/.hermes/inbox/`, runs remote `codex exec` in
+`/home/lenovo/oskernel2025-x`, and stores logs under `.hermes/runs/` on both
+machines. See `docs/HERMES_AUTOMATION.md`.

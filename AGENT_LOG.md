@@ -172,3 +172,21 @@ contest `make all` and vendoring.
 AI usage note: Codex executed the M0 validation under user/Claude direction;
 Claude made the baseline decision, Codex verified it mechanically.
 Commit: pending
+
+2026-06-08 23:05 Asia/Shanghai
+Agent: Codex
+Task: Hermes automation
+Actions: Added local Hermes automation configuration, task packet template,
+dispatch/collect scripts, and documentation for routing local task packets to
+remote WSL Codex. Ran a read-only remote Codex dry run through the new dispatch
+path.
+Commands: `scripts/hermes-create-task.sh TASK-007`;
+`scripts/hermes-dispatch.sh .hermes/outbox/TASK-DRYRUN-20260608-230241.md`;
+`bash -n scripts/hermes-create-task.sh scripts/hermes-dispatch.sh
+scripts/hermes-collect.sh`.
+Result: Remote Codex dry run succeeded in `/home/lenovo/oskernel2025-x`, read
+the required handoff docs, confirmed ByteOS is locked and TASK-007 is pending,
+and reported no Hermes automation blocker.
+AI usage note: Codex implemented coordinator automation and verified remote
+Codex dispatch under user direction.
+Commit: pending
