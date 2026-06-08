@@ -29,6 +29,18 @@ AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
 Commit: pending
 
+2026-06-08 19:05 Asia/Shanghai
+Agent: Codex
+Task: workflow maintenance
+Actions: Documented GitLab push/account workflow and added routing rule for
+local GPT-5.5 to temporarily cover Claude/Opus-style planning when Claude quota
+is exhausted.
+Commands: Edited `GIT_WORKFLOW.md`, `MODEL_ROUTING.md`, `HANDOFF.md`, and
+`AGENT_LOG.md`.
+Result: In progress until committed and pushed.
+AI usage note: Codex updated workflow documentation under user direction.
+Commit: pending
+
 2026-06-08 18:55 Asia/Shanghai
 Agent: Codex
 Task: TASK-002

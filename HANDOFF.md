@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 18:55 Asia/Shanghai
+Last updated: 2026-06-08 19:05 Asia/Shanghai
 
 ## Current Goal
 
@@ -29,6 +29,10 @@ until Claude/user decides.
   Docker/QEMU are not currently available in remote PATH.
 - Dedicated Mutagen sync session `oskernel-sync` now syncs this project to
   `/home/lenovo/oskernel2025-x`, including `.git`.
+- Push workflow is documented in `GIT_WORKFLOW.md`.
+- If Claude weekly quota is exhausted, local GPT-5.5 may temporarily perform
+  Claude/Opus-style planning and review, with baseline/license/compliance
+  decisions marked provisional unless user-confirmed.
 
 ## Completed
 
@@ -46,12 +50,16 @@ until Claude/user decides.
 - Created and verified Mutagen session `oskernel-sync`.
 - Merged remote initial README commit and pushed local workflow history to
   GitLab `main`.
+- Documented GitLab push/account workflow.
 
 ## Open Tasks
 
 - Resolve remote execution blocker: install/enable Docker in WSL or choose a
   different way to run `zhouzhouyi/os-contest:20260510`.
 - Wait for Claude/user baseline strategy for TASK-004.
+- After Claude selects fork/baseline files, fill `DECISION_LOG.md`,
+  `TASK_QUEUE.md`, and acceptance details before starting implementation
+  automation.
 
 ## Last Known Checks
 
