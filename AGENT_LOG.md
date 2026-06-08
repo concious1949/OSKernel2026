@@ -134,3 +134,21 @@ is the intended pre-baseline behavior.
 AI usage note: Codex generated workflow files and a shell harness scaffold;
 baseline and macro architecture remain reserved for Claude/user decision.
 Commit: pending
+2026-06-08 21:45 Asia/Shanghai
+Agent: Codex
+Task: TASK-006
+Actions: Installed Docker Engine in remote WSL, loaded the official contest
+image `zhouzhouyi/os-contest:20260510`, cleaned the macOS copy after transfer,
+and ran first-pass official-image probes for `starry-next`, `StarryOS`, and
+`ByteOS`.
+Commands: `docker pull --platform linux/amd64
+zhouzhouyi/os-contest:20260510`; `docker save ... | ssh ... docker load`;
+remote `docker run` builds for each candidate; helper downloads for Starry
+sdcard/rootfs and ByteOS tools/yq.
+Result: Official image works in WSL, but no baseline is locked. `starry-next`
+fails on inaccessible `Starry-OS/axprocess.git`; `StarryOS` stalls on missing
+`nightly-2026-02-25` bootstrap; `ByteOS` needs `yq` and dependency vendoring or
+network recovery. Full evidence is recorded in `docs/m0-baseline-results.md`.
+AI usage note: Codex performed environment repair and bounded M0 probes under
+user direction; final baseline choice remains reserved for Claude/user review.
+Commit: pending

@@ -148,7 +148,7 @@ Acceptance:
 
 ### TASK-006: M0 Baseline Diligence
 
-Status: blocked
+Status: in progress / blocked on baseline dependency recovery
 Executor: Hermes/Codex with Claude/GPT-5.5 review
 
 Goal:
@@ -168,9 +168,10 @@ Acceptance:
 - `DECISION_LOG.md` is updated with the final locked baseline.
 - First baseline attribution commit plan is written.
 
-Blocked on:
-- TASK-003 remote Docker blocker, unless an alternate official-image execution
-  path is approved.
+Current blocker:
+- Official-image execution is now available in WSL.
+- No tested candidate has produced a clean RISC-V build/boot result yet.
+- See `docs/m0-baseline-results.md` for command-level evidence.
 
 Current static result:
 - Candidate clones exist in remote `.m0-baselines/` and are ignored by git.
@@ -186,3 +187,18 @@ Current static result:
   `make ARCH=loongarch64 rootfs/build/run`.
 - `ByteOS` README confirms `make PLATFORM=riscv64-qemu run` and
   `make PLATFORM=loongarch64-qemu run`.
+
+Current dynamic result:
+- Docker Engine is installed and working in remote WSL.
+- Official image `zhouzhouyi/os-contest:20260510` is loaded in WSL with digest
+  `sha256:85dec949df7cef41fd03d30c6ad69f952204540e18d2c62bced9d2e262fef12d`.
+- `starry-next` RV reaches Cargo build but fails on inaccessible
+  `Starry-OS/axprocess.git#f6f0d08f...`; macOS also sees GitHub authentication
+  failure for that repository.
+- `StarryOS` RV build stalls during `cargo axplat --version` because its
+  `nightly-2026-02-25` toolchain/components are not present in the official
+  image and WSL rustup bootstrap does not progress in the timebox.
+- `ByteOS` RV needs `yq` and stalls on its requested `rust-analyzer` component;
+  forcing the official image toolchain plus a temporary `yq` reaches Cargo build
+  but times out fetching public git dependency `Byte-OS/timestamp`.
+- Final baseline remains unlocked pending Claude/user review.

@@ -38,8 +38,12 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
   test group, and score by ROI order.
 - M0 static clone phase is done on remote under
   `/home/lenovo/oskernel2025-x/.m0-baselines/`.
-- Official-image build/run is blocked because Docker daemon is not available
-  from remote WSL yet.
+- Official-image execution is available in remote WSL. Docker was installed
+  there, and `zhouzhouyi/os-contest:20260510` was loaded by pulling the
+  `linux/amd64` image on macOS and transferring it with `docker save | ssh
+  docker load`.
+- M0 dynamic baseline testing found that none of Claude's three candidates is a
+  clean open-box baseline yet. Details are in `docs/m0-baseline-results.md`.
 
 ## Completed
 
@@ -61,14 +65,26 @@ diligence. Exact baseline repository/commit is not locked until M0 real testing.
 - Recorded Claude's strategy in `STRATEGY.md` and aligned workflow docs.
 - Cloned M0 baseline candidates on remote and recorded commit hashes.
 - Added `.m0-baselines/` to `.gitignore`.
+- Installed Docker Engine in WSL and verified `hello-world`.
+- Loaded official image `zhouzhouyi/os-contest:20260510` in WSL; image digest is
+  `sha256:85dec949df7cef41fd03d30c6ad69f952204540e18d2c62bced9d2e262fef12d`.
+- Cleaned the macOS copy of the official image after transfer.
+- Ran first-pass M0 official-image probes:
+  - `starry-next` is blocked by unavailable/private
+    `Starry-OS/axprocess.git`.
+  - `StarryOS` is blocked by missing `nightly-2026-02-25` toolchain/bootstrap.
+  - `ByteOS` is blocked by missing `yq`, extra `rust-analyzer` bootstrap, and
+    WSL GitHub dependency timeouts.
 
 ## Open Tasks
 
-- Resolve remote execution blocker: install/enable Docker in WSL or choose a
-  different way to run `zhouzhouyi/os-contest:20260510`.
-- Run M0 baseline diligence once official-image execution is available.
-- Lock exact upstream repo/commit after M0, then fill implementation tasks and
-  automate the workflow.
+- Have Claude/user review `docs/m0-baseline-results.md`.
+- Decide whether to:
+  - recover `StarryOS` by pre-seeding `nightly-2026-02-25` and helper tools;
+  - give ByteOS a focused dependency-vendoring timebox; or
+  - search for another dual-arch baseline.
+- Lock exact upstream repo/commit only after one candidate builds and boots in
+  the official image.
 
 ## Last Known Checks
 
