@@ -29,6 +29,21 @@ AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
 Commit: pending
 
+2026-06-08 18:25 Asia/Shanghai
+Agent: Codex
+Task: TASK-002/TASK-003
+Actions: Initialized local git repository, committed TASK-001 scaffold, added
+GitLab remote, and probed remote WSL environment.
+Commands: `git init -b main`; `git add .`; `git commit`; `git remote add/set-url
+origin`; `ssh -p 2222 lenovo@100.92.143.96 ...`; local `mutagen sync list`;
+local `docker --version`.
+Result: Local commit `049822a` created. Remote SSH works and WSL2 x86_64 is
+confirmed, but remote Docker/QEMU are not available in PATH and the official
+image is not present. Current Mutagen sessions do not sync this kernel
+workspace.
+AI usage note: Codex performed environment probing and state documentation.
+Commit: pending follow-up commit for verification docs
+
 2026-06-08 18:10 Asia/Shanghai
 Agent: Codex
 Task: TASK-001

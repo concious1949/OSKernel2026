@@ -67,7 +67,7 @@ Blocked on:
 
 ### TASK-003: Confirm Remote Docker Execution Path
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 
 Goal:
@@ -84,6 +84,18 @@ Acceptance:
 - `docker image inspect zhouzhouyi/os-contest:20260510` succeeds remotely, or
   the exact pull command/blocker is recorded.
 - Remote architecture and Docker availability are recorded.
+
+Current result:
+- Remote SSH works.
+- Remote is WSL2 x86_64.
+- `git` and `make` are available.
+- `docker`, `podman`, `mutagen`, and `qemu-system-riscv64` are not found in
+  remote PATH.
+- Official Docker image is not present remotely.
+
+Blocked on:
+- Installing/enabling Docker in WSL, or choosing a different remote execution
+  path that can run `zhouzhouyi/os-contest:20260510`.
 
 ### TASK-004: Baseline Decision Packet
 

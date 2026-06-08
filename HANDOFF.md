@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 18:10 Asia/Shanghai
+Last updated: 2026-06-08 18:25 Asia/Shanghai
 
 ## Current Goal
 
@@ -15,6 +15,12 @@ until Claude/user decides.
 - No baseline kernel exists.
 - No real `kernel-rv` or `kernel-la` exists.
 - Harness must fail until a real kernel exists.
+- Git repository has been initialized locally.
+- GitLab remote is set to
+  `https://gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git`.
+- First commit: `049822a` (`TASK-001 scaffold agent workflow`).
+- Remote WSL server is reachable at `ssh -p 2222 lenovo@100.92.143.96`, but
+  Docker/QEMU are not currently available in remote PATH.
 
 ## Completed
 
@@ -27,11 +33,14 @@ until Claude/user decides.
   `MODEL_ROUTING.md`, `CODEX_RULES.md`, `HERMES_RULES.md`, and
   `REMOTE_EXECUTION.md`.
 - Created `review_packets/` and harness scaffold.
+- Verified remote WSL basics: hostname `LAPTOP-AM2436B4`, x86_64, WSL2, `git`
+  and `make` present.
 
 ## Open Tasks
 
-- Ask user before `git init` for TASK-002.
-- Verify remote Docker execution path for TASK-003.
+- Push local commits to GitLab `main`.
+- Resolve remote execution blocker: install/enable Docker in WSL or choose a
+  different way to run `zhouzhouyi/os-contest:20260510`.
 - Wait for Claude/user baseline strategy for TASK-004.
 
 ## Last Known Checks
