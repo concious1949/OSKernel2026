@@ -190,3 +190,26 @@ and reported no Hermes automation blocker.
 AI usage note: Codex implemented coordinator automation and verified remote
 Codex dispatch under user direction.
 Commit: pending
+
+2026-06-08 23:36 Asia/Shanghai
+Agent: Hermes/Codex
+Task: TASK-007
+Actions: Dispatched TASK-007 to remote WSL Codex through Hermes. Remote Codex
+imported ByteOS under `kernel/` from the locked commit, added the
+`third_party/gkostka-lwext4` submodule, wrote `NOTICE.md`, and created a
+follow-up attribution commit. Local Codex pushed the attribution commit because
+remote WSL lacked GitLab credentials. Local Codex also added Hermes dashboard
+status generation and kanban sync so the run appears in Hermes dashboard.
+Commands: `scripts/hermes-create-task.sh TASK-007`;
+`scripts/hermes-dispatch.sh .hermes/outbox/TASK-007-20260608-231341.md`;
+remote `git archive ... | tar -x -C kernel`; remote `git submodule add`;
+local `git push`; `scripts/hermes-update-dashboard.sh`;
+`scripts/hermes-kanban-sync.sh`.
+Result: TASK-007 completed and pushed. HEAD is `51ac38c TASK-007 record ByteOS
+baseline attribution`; `kernel/` contains ByteOS commit
+`06171525001d73f8660c9fb23b11690b32cefe3d`; lwext4 submodule is pinned to
+`58bcf89a121b72d4fb66334f1693d3b30e4cb9c5`; Hermes dashboard marks the run
+done.
+AI usage note: Remote WSL Codex performed the import; local Codex coordinated
+Hermes dispatch, dashboard sync, and GitLab push under user direction.
+Commit: pending

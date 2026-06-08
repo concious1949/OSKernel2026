@@ -223,7 +223,7 @@ Read `docs/PLAYBOOK.md` first. Dependency order: 007 -> 008 -> 009 -> (010, 011)
 
 ### TASK-007: Import ByteOS into the contest repo with attribution
 
-Status: pending
+Status: completed
 Executor: Codex (Claude/GPT-5.5 review for license/attribution)
 
 Goal:
@@ -235,6 +235,17 @@ Acceptance:
 - Upstream LICENSE preserved; README/NOTICE states source repo + exact commit +
   license (baseline attribution).
 - Commit message has baseline attribution + AI-usage trailer; `git status` clean.
+
+Result:
+- ByteOS imported under `kernel/` using an exact `git archive` of commit
+  `06171525001d73f8660c9fb23b11690b32cefe3d`.
+- `third_party/gkostka-lwext4` is included as a submodule pinned to
+  `58bcf89a121b72d4fb66334f1693d3b30e4cb9c5`.
+- `README.md` and `NOTICE.md` record baseline source, commit, import path,
+  license state, and AI usage.
+- Attribution commit: `51ac38c TASK-007 record ByteOS baseline attribution`.
+- Note: ByteOS locked commit has no upstream `LICENSE`/`COPYING`/`NOTICE` file;
+  `NOTICE.md` records this license risk.
 
 ### TASK-008: Vendor dependencies (offline + compliant)
 
