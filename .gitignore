@@ -23,4 +23,6 @@ qemu-output.txt
 .hermes/inbox/
 .hermes/outbox/
 .hermes/runs/
+.hermes/status/
+.hermes/dashboard/
 .hermes/tmp/
