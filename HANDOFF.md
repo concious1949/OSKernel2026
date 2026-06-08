@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-08 18:40 Asia/Shanghai
+Last updated: 2026-06-08 18:55 Asia/Shanghai
 
 ## Current Goal
 
@@ -20,8 +20,11 @@ until Claude/user decides.
   `https://gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git`.
 - First commit: `049822a` (`TASK-001 scaffold agent workflow`).
 - Second commit: `3b99e29` (`TASK-003 record remote execution probe`).
-- Push to GitLab `main` is blocked by HTTP 403: current credentials are not
-  allowed to push to the project.
+- GitLab push now works using the explicit HTTPS username
+  `T2026104229910571`.
+- Remote GitLab had an existing `Initial commit` (`54e38bd`) with `README.md`.
+  It was merged into local history with merge commit `fe2048e`, then pushed to
+  `origin/main`.
 - Remote WSL server is reachable at `ssh -p 2222 lenovo@100.92.143.96`, but
   Docker/QEMU are not currently available in remote PATH.
 - Dedicated Mutagen sync session `oskernel-sync` now syncs this project to
@@ -41,10 +44,11 @@ until Claude/user decides.
 - Verified remote WSL basics: hostname `LAPTOP-AM2436B4`, x86_64, WSL2, `git`
   and `make` present.
 - Created and verified Mutagen session `oskernel-sync`.
+- Merged remote initial README commit and pushed local workflow history to
+  GitLab `main`.
 
 ## Open Tasks
 
-- Fix GitLab push permission/credentials, then push local `main`.
 - Resolve remote execution blocker: install/enable Docker in WSL or choose a
   different way to run `zhouzhouyi/os-contest:20260510`.
 - Wait for Claude/user baseline strategy for TASK-004.
