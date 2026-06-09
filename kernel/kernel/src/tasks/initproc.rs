@@ -4,27 +4,16 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use devices::utils::get_char;
 use executor::{current_task, release_task, task::TaskType, tid2task, yield_now, TASK_MAP};
 use fs::{file::File, FileType};
 use libc_types::fcntl::OpenFlags;
 use log::debug;
-use polyhal::{debug_console::DebugConsole, instruction::shutdown};
+use polyhal::instruction::shutdown;
 use vfscore::INodeInterface;
 
 use crate::tasks::add_user_task;
 
 use super::UserTask;
-
-fn clear() {
-    DebugConsole::putchar(0x1b);
-    DebugConsole::putchar(0x5b);
-    DebugConsole::putchar(0x48);
-    DebugConsole::putchar(0x1b);
-    DebugConsole::putchar(0x5b);
-    DebugConsole::putchar(0x32);
-    DebugConsole::putchar(0x4a);
-}
 
 async fn kill_all_tasks() {
     TASK_MAP.lock().values().into_iter().for_each(|task| {
@@ -36,7 +25,7 @@ async fn kill_all_tasks() {
     });
 }
 
-async fn command(cmd: &str) {
+async fn command(cmd: &str) -> Option<usize> {
     let mut args: Vec<&str> = cmd.split(" ").filter(|x| *x != "").collect();
     debug!("cmd: {}  args: {:?}", cmd, args);
     let filename = args.drain(..1).last().unwrap();
@@ -49,8 +38,9 @@ async fn command(cmd: &str) {
             let task = tid2task(task_id).unwrap();
             loop {
                 if task.exit_code().is_some() {
+                    let exit_code = task.exit_code();
                     release_task(task_id);
-                    break;
+                    break exit_code;
                 }
                 yield_now().await;
             }
@@ -60,7 +50,87 @@ async fn command(cmd: &str) {
         }
         Err(_) => {
             println!("unknown command: {}", cmd);
+            None
         }
+    }
+}
+
+fn test_group(script: &str) -> Option<&str> {
+    let group = script.strip_suffix("_testcode.sh")?;
+    if group.is_empty() || group.starts_with("._") {
+        return None;
+    }
+    Some(group)
+}
+
+fn script_contains_markers(script: &str) -> bool {
+    const MAX_SCAN: usize = 4096;
+    let Ok(file) = File::open(script, OpenFlags::RDONLY) else {
+        return false;
+    };
+    let size = file.file_size().unwrap_or(0).min(MAX_SCAN);
+    if size == 0 {
+        return false;
+    }
+
+    let mut buffer = vec![0; size];
+    match file.readat(0, &mut buffer) {
+        Ok(read_size) => {
+            let text = String::from_utf8_lossy(&buffer[..read_size]);
+            text.contains("#### OS COMP TEST GROUP START")
+                && text.contains("#### OS COMP TEST GROUP END")
+        }
+        Err(_) => false,
+    }
+}
+
+fn scan_test_scripts() -> Vec<String> {
+    let Ok(root) = File::open("/", OpenFlags::DIRECTORY) else {
+        return Vec::new();
+    };
+    let Ok(entries) = root.read_dir() else {
+        return Vec::new();
+    };
+
+    entries
+        .into_iter()
+        .filter(|entry| entry.file_type == FileType::File)
+        .filter_map(|entry| {
+            let name = entry.filename;
+            test_group(&name)?;
+            Some(name)
+        })
+        .collect()
+}
+
+async fn run_test_script(script: &str, group: &str) {
+    if group == "basic" {
+        println!("#### OS COMP TEST GROUP START basic ####");
+        let exit_code = command("busybox sh basic/run-all.sh").await;
+        if let Some(code) = exit_code {
+            info!("test script basic/run-all.sh exited with {}", code);
+        } else {
+            println!("test script basic/run-all.sh could not be run");
+        }
+        println!("#### OS COMP TEST GROUP END basic ####");
+        return;
+    }
+
+    let script_prints_markers = script_contains_markers(script);
+    if !script_prints_markers {
+        println!("#### OS COMP TEST GROUP START {} ####", group);
+    }
+
+    let cmd = String::from("busybox sh ") + script;
+    let exit_code = command(&cmd).await;
+    if let Some(code) = exit_code {
+        info!("test script {} exited with {}", script, code);
+    } else {
+        println!("test script {} could not be run", script);
+    }
+
+    if !script_prints_markers {
+        println!("#### OS COMP TEST GROUP END {} ####", group);
     }
 }
 
@@ -92,54 +162,12 @@ pub async fn initproc() {
     // command("busybox sh init.sh").await;
     // command("busybox ls -l /bin").await;
 
-    command("busybox ash").await;
-    // command("busybox echo run lua_testcode.sh").await;
-    // command("busybox sh lua_testcode.sh").await;
-
-    // command("busybox init").await;
-    // command("busybox sh").await;
-    // command("busybox sh init.sh").await;
-
-    // command("busybox echo run cyclic_testcode.sh").await;
-    // command("busybox sh cyclictest_testcode.sh").await;
-    // kill_all_tasks().await;
-
-    // command("libc-bench").await;
-
-    // command("busybox echo run iperf_testcode.sh").await;
-    // command("busybox sh iperf_testcode.sh").await;
-    // kill_all_tasks().await;
-
-    // command("busybox echo run iozone_testcode.sh").await;
-    // command("busybox sh iozone_testcode.sh ").await;
-
-    // command("busybox echo run lmbench_testcode.sh").await;
-    // command("busybox sh lmbench_testcode.sh").await;
-
-    // command("busybox echo run unixbench_testcode.sh").await;
-    // command("busybox sh unixbench_testcode.sh").await;
-
-    // command("copy-file-range-test-1").await;
-    // command("copy-file-range-test-2").await;
-    // command("copy-file-range-test-3").await;
-    // command("copy-file-range-test-4").await;
-    // command("interrupts-test-1").await;
-    // command("interrupts-test-2").await;
-
-    // switch_to_kernel_page_table();
-    println!("!TEST FINISH!");
-
-    // Shutdown if there just have blankkernel task.
-    if TASK_MAP
-        .lock()
-        .values()
-        .find(|x| {
-            x.upgrade()
-                .map(|x| x.get_task_type() != TaskType::BlankKernel)
-                .unwrap_or(false)
-        })
-        .is_none()
-    {
-        shutdown();
+    let scripts = scan_test_scripts();
+    if scripts.iter().any(|script| script == "basic_testcode.sh") {
+        run_test_script("basic_testcode.sh", "basic").await;
+    } else {
+        println!("No basic_testcode.sh found on root filesystem");
     }
+
+    shutdown();
 }

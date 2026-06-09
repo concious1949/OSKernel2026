@@ -28,6 +28,7 @@ HERMES_REMOTE_CODEX="${HERMES_REMOTE_CODEX:-codex}"
 HERMES_CODEX_SANDBOX="${HERMES_CODEX_SANDBOX:-danger-full-access}"
 HERMES_CODEX_BYPASS_APPROVALS="${HERMES_CODEX_BYPASS_APPROVALS:-1}"
 HERMES_CODEX_MODEL="${HERMES_CODEX_MODEL:-}"
+HERMES_CODEX_REASONING_EFFORT="${HERMES_CODEX_REASONING_EFFORT:-}"
 HERMES_CODEX_PROFILE="${HERMES_CODEX_PROFILE:-}"
 
 REMOTE="${HERMES_REMOTE_USER}@${HERMES_REMOTE_HOST}"
@@ -39,7 +40,7 @@ REMOTE_PACKET="${HERMES_REMOTE_WORKDIR}/.hermes/inbox/${PACKET_BASENAME}"
 
 mkdir -p "${LOCAL_RUN_DIR}"
 
-ssh -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
+ssh -n -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
   "mkdir -p '${HERMES_REMOTE_WORKDIR}/.hermes/inbox' '${REMOTE_RUN_DIR}'"
 
 scp -P "${HERMES_REMOTE_PORT}" "${PACKET}" "${REMOTE}:${REMOTE_PACKET}"
@@ -57,6 +58,9 @@ trap 'rm -f "${REMOTE_SCRIPT}"' EXIT
   if [[ -n "${HERMES_CODEX_MODEL}" ]]; then
     printf 'CODEX_ARGS+=(--model %q)\n' "${HERMES_CODEX_MODEL}"
   fi
+  if [[ -n "${HERMES_CODEX_REASONING_EFFORT}" ]]; then
+    printf 'CODEX_ARGS+=(-c %q)\n' "model_reasoning_effort=\"${HERMES_CODEX_REASONING_EFFORT}\""
+  fi
   if [[ -n "${HERMES_CODEX_PROFILE}" ]]; then
     printf 'CODEX_ARGS+=(--profile %q)\n' "${HERMES_CODEX_PROFILE}"
   fi
@@ -67,7 +71,7 @@ trap 'rm -f "${REMOTE_SCRIPT}"' EXIT
 scp -P "${HERMES_REMOTE_PORT}" "${REMOTE_SCRIPT}" "${REMOTE}:${REMOTE_RUN_DIR}/run.sh"
 
 set +e
-ssh -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
+ssh -n -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
   "bash '${REMOTE_RUN_DIR}/run.sh' 2>&1 | tee '${REMOTE_RUN_DIR}/codex.log'" \
   | tee "${LOCAL_RUN_DIR}/codex.log"
 status=${PIPESTATUS[0]}

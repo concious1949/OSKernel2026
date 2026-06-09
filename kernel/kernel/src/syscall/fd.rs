@@ -12,16 +12,51 @@ use fs::file::File;
 use fs::{pipe::create_pipe, SeekFrom};
 use libc_types::consts::UTIME_NOW;
 use libc_types::epoll::{EpollCtl, EpollEvent};
-#[cfg(target_arch = "x86_64")]
-use libc_types::fcntl::AT_FDCWD;
-use libc_types::fcntl::{FcntlCmd, OpenFlags, AT_SYMLINK_NOFOLLOW};
+use libc_types::fcntl::{FcntlCmd, OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
 use libc_types::poll::{PollEvent, PollFd};
-use libc_types::types::{IoVec, Stat, StatFS, StatMode, TimeSpec};
+use libc_types::types::{IoVec, Stat, StatFS, StatMode, Statx, StatxMask, StatxTimestamp, TimeSpec};
 use log::debug;
 use polyhal::timer::current_time;
 use polyhal::VirtAddr;
 use syscalls::Errno;
 use vfscore::FileType;
+
+fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
+    StatxTimestamp {
+        sec: ts.sec as i64,
+        nsec: ts.nsec as u32,
+        __reserved: 0,
+    }
+}
+
+fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
+    Statx {
+        mask: (mask & StatxMask::BASIC_STATS.bits()) | StatxMask::BASIC_STATS.bits(),
+        blksize: stat.blksize as u32,
+        attributes: 0,
+        nlink: stat.nlink as u32,
+        uid: stat.uid,
+        gid: stat.gid,
+        mode: stat.mode.bits() as u16,
+        __spare0: [0],
+        ino: stat.ino,
+        size: stat.size,
+        blocks: stat.blocks,
+        attributes_mask: 0,
+        atime: timespec_to_statx(stat.atime),
+        btime: StatxTimestamp::default(),
+        ctime: timespec_to_statx(stat.ctime),
+        mtime: timespec_to_statx(stat.mtime),
+        rdev_major: 0,
+        rdev_minor: stat.rdev as u32,
+        dev_major: 0,
+        dev_minor: stat.dev as u32,
+        mnt_id: 0,
+        dio_mem_align: 0,
+        dio_offset_align: 0,
+        __spare3: [0; 12],
+    }
+}
 
 impl UserTaskContainer {
     pub fn sys_dup(&self, fd: usize) -> SysResult {
@@ -265,6 +300,44 @@ impl UserTaskContainer {
             }?;
             file.stat(stat)?;
             stat.mode |= StatMode::OWNER_MASK;
+            Ok(0)
+        })
+    }
+
+    pub fn sys_statx(
+        &self,
+        dir_fd: isize,
+        path_ptr: UserRef<i8>,
+        flags: u32,
+        mask: u32,
+        statx_ptr: UserRef<Statx>,
+    ) -> SysResult {
+        debug!(
+            "sys_statx @ dir_fd: {}, path_ptr:{}, flags: {:#x}, mask: {:#x}, statx_ptr: {}",
+            dir_fd, path_ptr, flags, mask, statx_ptr
+        );
+        let path = path_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
+
+        statx_ptr.with_mut(|statx| {
+            let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
+                if dir_fd == AT_FDCWD {
+                    self.task.pcb.lock().curr_dir.clone()
+                } else {
+                    self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?.as_ref().clone()
+                }
+            } else {
+                let path = self.task.fd_resolve(dir_fd, path)?;
+                if flags & AT_SYMLINK_NOFOLLOW != 0 {
+                    File::open(path, OpenFlags::RDONLY)
+                } else {
+                    File::open_link(path, OpenFlags::RDONLY)
+                }?
+            };
+
+            let mut stat = Stat::default();
+            file.stat(&mut stat)?;
+            stat.mode |= StatMode::OWNER_MASK;
+            *statx = stat_to_statx(&stat, mask);
             Ok(0)
         })
     }

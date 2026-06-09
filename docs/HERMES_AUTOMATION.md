@@ -17,30 +17,37 @@ logs back.
 - Local config file:
   `.hermes/config.env`.
 
-No judge submission is automated yet. TASK-012 stays manual/user-confirmed.
+Judge submission may be automated only through the explicit `TASK-012` packet.
+The remote executor must first satisfy TASK-012's green gates; local Codex only
+performs boundary review and dispatch.
 
 ## Normal Flow
 
-Create a packet:
+Run one queued task end-to-end:
 
 ```sh
-scripts/hermes-create-task.sh TASK-007
+scripts/hermes-run-task.sh TASK-008
 ```
 
-Dispatch it to remote Codex:
-
-```sh
-scripts/hermes-dispatch.sh .hermes/outbox/TASK-007-YYYYMMDD-HHMMSS.md
-```
-
-Collect logs later:
-
-```sh
-scripts/hermes-collect.sh
-```
+This creates the packet, marks it `in_progress` in Hermes Kanban, transfers it
+to WSL, runs remote Codex, collects logs, writes `.hermes/status/current.json`,
+and syncs the final state back to Hermes Kanban.
 
 Runtime files land under `.hermes/outbox/`, `.hermes/inbox/`, and
 `.hermes/runs/`; these are ignored by git.
+
+Run the safe M1 queue:
+
+```sh
+scripts/hermes-run-queue.sh
+```
+
+By default this runs `TASK-008`, `TASK-009`, `TASK-010`, `TASK-011`, and
+`TASK-012` in
+order, stopping on the first failure. Each task gets a fresh remote
+`codex exec` session, so the WSL executor does not carry an ever-growing chat
+context. Remote Codex reasoning effort is configured through
+`HERMES_CODEX_REASONING_EFFORT`, currently `xhigh`.
 
 ## Adding Extra Instructions
 
@@ -48,10 +55,22 @@ If a task needs a narrow note, write it in a temporary markdown file and pass it
 as the second argument:
 
 ```sh
-scripts/hermes-create-task.sh TASK-007 /tmp/task-007-extra.md
+scripts/hermes-run-task.sh TASK-008 /tmp/task-008-extra.md
 ```
 
 The generated packet still includes the exact task section from `TASK_QUEUE.md`.
+
+## Manual Subcommands
+
+Use these only when debugging the automation runner:
+
+```sh
+scripts/hermes-create-task.sh TASK-008
+scripts/hermes-dispatch.sh .hermes/outbox/TASK-008-YYYYMMDD-HHMMSS.md
+scripts/hermes-collect.sh
+scripts/hermes-status-from-run.sh TASK-008-YYYYMMDD-HHMMSS
+scripts/hermes-kanban-sync.sh
+```
 
 ## Remote Codex Contract
 

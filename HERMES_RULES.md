@@ -50,14 +50,23 @@ Use the format:
 
 ## Automation
 
-Hermes should use the local automation scripts whenever dispatching work to the
+Hermes should use the local automation runner whenever dispatching work to the
 remote WSL Codex executor:
 
 ```sh
-scripts/hermes-create-task.sh TASK-XXX
-scripts/hermes-dispatch.sh .hermes/outbox/TASK-XXX-YYYYMMDD-HHMMSS.md
-scripts/hermes-collect.sh
+scripts/hermes-run-task.sh TASK-XXX
 ```
+
+For the M1 implementation queue, Hermes may run the safe pre-judge sequence:
+
+```sh
+scripts/hermes-run-queue.sh
+```
+
+This runs `TASK-008` through `TASK-011` sequentially and stops on the first
+non-zero result. Judge submission is allowed when a task packet explicitly says
+`TASK-012`; the remote executor must still honor TASK-012's own green-gate
+requirements before submitting.
 
 Configuration lives in `.hermes/config.env`; the detailed protocol is in
 `docs/HERMES_AUTOMATION.md`.
@@ -67,4 +76,9 @@ Automation rules:
 - Dispatch one task packet at a time.
 - Treat remote WSL as the build/test ground truth.
 - Keep generated packets and logs under ignored `.hermes/` runtime directories.
-- Do not automate TASK-012 judge submission without explicit user confirmation.
+- Sync status into Hermes Kanban at task start and completion.
+- Use one fresh remote `codex exec` per task so remote context never grows
+  across tasks.
+- Local Codex must not implement kernel/task changes itself. It only prepares
+  packets, dispatches WSL Codex, collects results, and performs boundary
+  acceptance review. If fixes are needed, dispatch another WSL Codex task.

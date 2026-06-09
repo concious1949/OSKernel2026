@@ -24,6 +24,8 @@ use core::{
 use dentry::mount_fs;
 use devfs::{DevDir, DevFS};
 use devices::get_blk_devices;
+#[cfg(root_fs = "ext4")]
+use ext4fs::Ext4FileSystem;
 use procfs::ProcFS;
 use ramfs::RamFs;
 use syscalls::Errno;
@@ -31,9 +33,52 @@ use vfscore::VfsResult;
 pub use vfscore::{FileType, INodeInterface, SeekFrom};
 
 pub fn build_devfs() -> Arc<DevFS> {
-    let dev_dir = DevDir::new();
+    let mut dev_dir = DevDir::new();
+    #[cfg(root_fs = "ext4")]
+    {
+        let block_count = get_blk_devices().len();
+        if block_count > 0 {
+            dev_dir.add(
+                "vda",
+                Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
+            );
+            dev_dir.add(
+                "vda1",
+                Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
+            );
+            dev_dir.add(
+                "vda2",
+                Arc::new(devfs::Sdx::new(
+                    if block_count > 1 { 1 } else { usize::MAX },
+                    mount_test_scratch,
+                    umount_ext4,
+                )),
+            );
+        }
+    }
 
     DevFS::new_with_dir(dev_dir)
+}
+
+#[cfg(root_fs = "ext4")]
+fn mount_test_scratch(device_id: usize, path: &str) -> Result<(), Errno> {
+    if device_id == usize::MAX {
+        mount_fs(RamFs::new(), path);
+    } else {
+        mount_fs(Ext4FileSystem::new(device_id), path);
+    }
+    Ok(())
+}
+
+#[cfg(root_fs = "ext4")]
+fn mount_ext4(device_id: usize, path: &str) -> Result<(), Errno> {
+    mount_fs(Ext4FileSystem::new(device_id), path);
+    Ok(())
+}
+
+#[cfg(root_fs = "ext4")]
+fn umount_ext4(_device_id: usize, path: &str) -> Result<(), Errno> {
+    dentry::umount(path.into())
 }
 
 pub fn init() {

@@ -31,6 +31,10 @@ The contest build path must eventually satisfy:
 The local harness must eventually verify:
 
 - The official QEMU command can boot the produced kernel.
+- The RISC-V command matches the contest README:
+  `qemu-system-riscv64 -machine virt -kernel {os_file} -m {mem} -nographic -smp {smp} -bios default -drive file={fs},if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device,netdev=net -netdev user,id=net -rtc base=utc`, with the documented optional `disk.img` drive appended only when that file exists.
+- The LoongArch command uses the official image's supported PCI virtio form:
+  `qemu-system-loongarch64 -kernel {os_file} -m {mem} -nographic -smp {smp} -drive file={fs},if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=udp::5555-:5555 -rtc base=utc`, with the optional `disk-la.img` drive appended as `-drive file=disk-la.img,if=none,format=raw,id=x1 -device virtio-blk-pci,drive=x1` only when that file exists. The contest README's LoongArch `bus=virtio-mmio-bus.N` text is not accepted by the official image QEMU and fails before boot.
 - Test output contains required group markers:
   `#### OS COMP TEST GROUP START <name> ####`
   and
@@ -40,6 +44,23 @@ The local harness must eventually verify:
 
 The scaffold harness is allowed to fail until a real baseline/kernel exists.
 False green placeholder kernels are not acceptable.
+
+## Test Group Acceptance
+
+| Group | Harness evidence required | Current status |
+|---|---|---|
+| basic | QEMU exits 0; output contains exact `basic` START/END markers; output contains every `Testing <case> :` line from `basic/run-all.sh` (`brk`, `chdir`, `clone`, `close`, `dup2`, `dup`, `execve`, `exit`, `fork`, `fstat`, `getcwd`, `getdents`, `getpid`, `getppid`, `gettimeofday`, `mkdir_`, `mmap`, `mount`, `munmap`, `openat`, `open`, `pipe`, `read`, `times`, `umount`, `uname`, `unlink`, `wait`, `waitpid`, `write`, `yield`); output has no failure signal. | Green for RISC-V and LoongArch in the official image as of TASK-015. |
+| busybox | START/END `busybox`; each command in `busybox_cmd.txt` emits its success line and no fail line. | Pending. |
+| libctest | START/END `libctest`; static and dynamic libc test scripts both run to completion without failure output. | Pending. |
+| lua | START/END `lua`; each Lua script emits a success line and no fail line. | Pending. |
+| libcbench | START/END `libcbench`; `libc-bench` runs to completion without failure output. | Pending. |
+| lmbench | START/END `lmbench`; benchmark subcommands complete and print their result lines without failure output. | Pending. |
+| unixbench | START/END `unixbench`; each UnixBench subtest prints a result line without failure output. | Pending. |
+| iozone | START/END `iozone`; each iozone mode prints result output without failure output. | Pending. |
+| iperf | START/END `iperf`; UDP/TCP loopback cases emit success lines and no fail line. | Pending. |
+| netperf | START/END `netperf`; loopback cases emit success lines and no fail line. | Pending. |
+| cyclictest | START/END `cyclictest`; no-stress and stress runs emit success lines and no fail line. | Pending. |
+| ltp | START/END `ltp`; each executed LTP case reports an acceptable exit status and no failure output. | Pending. |
 
 ## Current Minimum Acceptance
 

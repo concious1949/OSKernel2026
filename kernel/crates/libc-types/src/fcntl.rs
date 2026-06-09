@@ -14,6 +14,9 @@ pub const AT_REMOVEDIR: u32 = 0x200;
 /// 跟随符号链接 (follow symbolic links)
 pub const AT_SYMLINK_FOLLOW: u32 = 0x400;
 
+/// 允许空路径名表示 dirfd 本身 (allow empty relative pathname)
+pub const AT_EMPTY_PATH: u32 = 0x1000;
+
 /// 使用有效权限而非实际权限 (use effective access rights instead of real)
 pub const AT_EACCESS: u32 = 0x200; // 注意：与 AT_REMOVEDIR 值相同
 

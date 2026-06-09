@@ -29,6 +29,24 @@ AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
 Commit: pending
 
+2026-06-09 13:58:44 CST
+Agent: Local Codex
+Task: TASK-009
+Actions: Took over after remote Hermes/Codex exited with status 141 during a
+partial root-build patch. Completed the root `make all` wiring, removed the
+runtime `yq` dependency from Make config, pinned the official-image Rust
+toolchain, generated a minimal ext4 build disk, and updated the RISC-V harness
+to boot the produced ELF through a temporary raw image.
+Commands: remote official-image `docker run --network none ... make all`;
+remote official-image `file kernel-rv kernel-la`; remote official-image
+`TIMEOUT_SECONDS=8 ./harness/run-rv.sh`.
+Result: Completed. `make all` produced ELF `kernel-rv` and `kernel-la` in
+`zhouzhouyi/os-contest:20260510` with no network; RISC-V harness booted to
+`!TEST FINISH!`.
+AI usage note: Local Codex reviewed the failed remote run, completed the scoped
+TASK-009 implementation, and verified it mechanically in the official image.
+Commit: pending
+
 2026-06-08 19:55 Asia/Shanghai
 Agent: Codex
 Task: TASK-006
@@ -212,4 +230,144 @@ baseline attribution`; `kernel/` contains ByteOS commit
 done.
 AI usage note: Remote WSL Codex performed the import; local Codex coordinated
 Hermes dispatch, dashboard sync, and GitLab push under user direction.
+Commit: pending
+
+2026-06-09 12:44:33 CST
+Agent: Hermes/Codex
+Task: TASK-008
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-008`; run `TASK-008-20260609-095756`.
+Result: completed. PASS: official image, --network none, no git redirection, RISC-V cargo build offline.; PASS: official image, --network none, no git redirection, LoongArch cargo build offline.; Accepted locally. vendor/ is committed in local commit d6df3ab.; git push failed: fatal: could not read Password for HTTPS remote.; Branch main is ahead of origin/main by 1 commit; needs GitLab HTTPS token/password to publish d6df3ab.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 13:04:06 CST
+Agent: Hermes/Codex
+Task: TASK-009
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-009`; run `TASK-009-20260609-125402`.
+Result: blocked. Some(Arc::new(RamDiskBlock {; start: ramdisk_start as _,; size: ramdisk_end as usize - ramdisk_start as usize,; })); });
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 14:16:35 CST
+Agent: Hermes/Codex
+Task: TASK-010
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-010`; run `TASK-010-20260609-140252`.
+Result: completed. kernel/kernel/build.rs              |  15 ++--; kernel/kernel/build.rs; docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -C kernel PLATFORM=riscv64-qemu build'; FAIL: missing OS COMP TEST GROUP START marker; No blocker for TASK-010. TASK-011 should update the harness to create/use a populated basic test image instead of the empty `kernel/mount.img`.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 14:48:37 CST
+Agent: Hermes/Codex
+Task: TASK-011
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-011`; run `TASK-011-20260609-143607`.
+Result: completed. bash -n: PASS; run-rv.sh: FAIL, exit 5; run-la.sh: FAIL, exit 6; Harness now returns real basic pass/fail on both arches.; Current kernel/basic result: FAIL on both arches.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 15:50:44 CST
+Agent: Hermes/Codex
+Task: TASK-012
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-012`; run `TASK-012-20260609-154709`.
+Result: completed. kernel/kernel/build.rs              |  15 ++--; Official image build/artifact check passed for existing outputs:; FAIL: missing basic case line: Testing brk :; FAIL: RISC-V basic group did not print all expected pass/case lines.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 17:06:51 CST
+Agent: Local Codex
+Task: TASK-012 boundary review / TASK-013 dispatch
+Actions: Collected the completed TASK-012 Hermes run, reviewed the result
+against TASK-012 acceptance, corrected the workflow state to blocked, and added
+TASK-013 as a WSL follow-up. Did not edit kernel or harness implementation
+files.
+Commands: `scripts/hermes-collect.sh`; `scripts/hermes-status-from-run.sh TASK-012-20260609-154709`; inspected completed run evidence.
+Result: TASK-012 not accepted. OJ submission was skipped because the basic
+green gate failed: START/END markers appeared, but required `Testing <case> :`
+lines were missing.
+AI usage note: Local Codex performed boundary acceptance review and prepared a
+remote WSL Codex follow-up under Hermes rules.
+Commit: pending
+
+2026-06-09 19:03:51 CST
+Agent: Hermes/Codex
+Task: TASK-013
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-013`; run `TASK-013-20260609-180644`.
+Result: completed. kernel/kernel/build.rs              |  15 ++--; `TIMEOUT_SECONDS=120 ./harness/run-rv.sh`: PASS, exit 0. Output contains exact `basic` START/END markers and all required `Testing <case> :` lines from `brk` through `yield`; real case binaries ran, including `mount`/`umount` returning 0.; `TIMEOUT_SECONDS=120 ./harness/run-la.sh`: run, failed before boot. QEMU error:; LoongArch blocker: official image `qemu-system-loongarch64` rejects the README-shaped harness command using `virtio-blk-pci,...,bus=virtio-mmio-bus.0`. Next WSL follow-up should decide the truthful LoongArch QEMU command/harness adjustment.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 19:07:19 CST
+Agent: Local Codex
+Task: TASK-013 boundary review / TASK-014 dispatch
+Actions: Reviewed completed TASK-013 evidence at the task boundary, accepted
+the RISC-V basic result, saved the remote diff for local review, and added
+TASK-014 for the remaining LoongArch QEMU boot-command blocker. Did not edit
+kernel or harness implementation files locally.
+Commands: `scripts/hermes-collect.sh`; `scripts/hermes-status-from-run.sh TASK-013-20260609-180644`; `scripts/hermes-finalize-run.sh TASK-013-20260609-180644`; remote `git diff` saved to `.hermes/runs/TASK-013-20260609-180644/remote.diff.patch`.
+Result: TASK-013 RISC-V scope accepted. LoongArch remains blocked before boot
+by `Bus 'virtio-mmio-bus.0' not found`; TASK-014 queued for WSL Codex.
+AI usage note: Local Codex performed boundary acceptance review and prepared a
+remote WSL Codex follow-up under Hermes rules.
+Commit: pending
+
+2026-06-09 19:30:47 CST
+Agent: Hermes/Codex
+Task: TASK-014
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-014`; run `TASK-014-20260609-190925`.
+Result: blocked. kernel/kernel/build.rs              |  15 ++--; PASS: RISC-V basic markers and case lines found; FAIL: LoongArch output contains a failure signal.; Blocked for full green. The TASK-014 QEMU bus blocker is fixed and LoongArch now boots; full acceptance is not green because `run-la.sh` correctly fails on a real post-boot `fstat` assertion.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 19:30:47 CST
+Agent: Local Codex
+Task: TASK-014 boundary review / TASK-015 dispatch
+Actions: Reviewed completed TASK-014 evidence, marked the QEMU bus blocker as
+resolved, saved the remote diff for review, and queued TASK-015 as a WSL
+follow-up for the remaining real LoongArch `fstat` failure. Did not edit kernel
+or harness implementation files locally.
+Commands: `scripts/hermes-collect.sh`; `scripts/hermes-status-from-run.sh TASK-014-20260609-190925`; `scripts/hermes-finalize-run.sh TASK-014-20260609-190925`; remote `git diff` saved to `.hermes/runs/TASK-014-20260609-190925/remote.diff.patch`.
+Result: TASK-014 fixed the LoongArch QEMU bus blocker but full basic acceptance
+remains blocked by `Testing fstat :`, `fstat ret: -1`, and
+`--- Assert Fatal ! ---`.
+AI usage note: Local Codex performed boundary acceptance review and prepared a
+remote WSL Codex follow-up under Hermes rules.
+Commit: pending
+
+2026-06-09 20:20:16 CST
+Agent: Hermes/Codex
+Task: TASK-015
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-015`; run `TASK-015-20260609-193436`.
+Result: completed. kernel/kernel/build.rs                |  15 ++--; PASS. Required offline Docker command exited 0. `make all` produced ELF `kernel-rv` and `kernel-la`. RV basic exited 0. LA basic exited 0.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-09 20:20:16 CST
+Agent: Local Codex
+Task: TASK-015 boundary review / TASK-012 redispatch
+Actions: Reviewed completed TASK-015 evidence at the task boundary, accepted
+the RV/LA basic green result, saved the remote diff for review, and reopened
+TASK-012 for a fresh explicit green-gate/publication check. Did not edit kernel
+or harness implementation files locally.
+Commands: `scripts/hermes-collect.sh`; `scripts/hermes-status-from-run.sh TASK-015-20260609-193436`; `scripts/hermes-finalize-run.sh TASK-015-20260609-193436`; remote `git diff` saved to `.hermes/runs/TASK-015-20260609-193436/remote.diff.patch`.
+Result: TASK-015 accepted. TASK-012 may run only through its explicit packet and
+must refuse submission if the accepted changes are not committed and pushed to
+the GitLab repository link.
+AI usage note: Local Codex performed boundary acceptance review and prepared the
+explicit TASK-012 rerun under Hermes rules.
+Commit: pending
+
+2026-06-09 22:38:34 CST
+Agent: Hermes/Codex
+Task: TASK-012
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-012`; run `TASK-012-20260609-202641`.
+Result: blocked. PASS: make -B all produced ELF kernel-rv and kernel-la under --network none.; PASS: RISC-V basic markers and all case lines found.; PASS: LoongArch basic markers and all case lines found.; BLOCKED: OJ submission not performed.; main is ahead of origin/main by 1 commit.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending

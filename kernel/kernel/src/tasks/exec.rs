@@ -45,9 +45,9 @@ pub fn exec_with_process(
     let elf = if let Ok(elf) = xmas_elf::ElfFile::new(&buffer) {
         elf
     } else {
-        let mut new_args = vec!["busybox".to_string(), "sh".to_string()];
+        let mut new_args = vec!["/busybox".to_string(), "sh".to_string()];
         args.iter().for_each(|x| new_args.push(x.clone()));
-        return exec_with_process(task, curr_dir, String::from("busybox"), new_args, envp);
+        return exec_with_process(task, curr_dir, String::from("/busybox"), new_args, envp);
     };
     let elf_header = elf.header;
 

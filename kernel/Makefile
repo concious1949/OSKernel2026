@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 include scripts/config.mk
-export BOARD := qemu
+export BOARD ?= qemu
 export ROOT_MANIFEST_DIR := $(shell pwd)
 SMP := 1
 NVME := off

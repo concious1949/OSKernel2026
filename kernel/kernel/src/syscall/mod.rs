@@ -92,6 +92,13 @@ impl UserTaskContainer {
             Sysno::readv => self.sys_readv(args[0] as _, args[1].into(), args[2] as _),
             Sysno::writev => self.sys_writev(args[0] as _, args[1].into(), args[2] as _),
             Sysno::statfs => self.sys_statfs(args[0].into(), args[1].into()),
+            Sysno::statx => self.sys_statx(
+                args[0] as _,
+                args[1].into(),
+                args[2] as _,
+                args[3] as _,
+                args[4].into(),
+            ),
             Sysno::pread64 => {
                 self.sys_pread(args[0] as _, args[1].into(), args[2] as _, args[3] as _)
             }

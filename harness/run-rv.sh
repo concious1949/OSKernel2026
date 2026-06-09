@@ -1,63 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-KERNEL="${ROOT_DIR}/kernel-rv"
-TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-20}"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
-if [[ ! -f "${KERNEL}" ]]; then
-  cat >&2 <<EOF
-FAIL: ${KERNEL} does not exist.
+KERNEL="${KERNEL:-${ROOT_DIR}/kernel-rv}"
+QEMU_BIN="${QEMU_BIN:-qemu-system-riscv64}"
 
-This is expected before a real baseline/minimal kernel is selected.
-Do not create placeholder kernel-rv files to satisfy this check.
-EOF
-  exit 2
-fi
+check_kernel "${KERNEL}" "kernel-rv"
+need_command "${QEMU_BIN}"
+qemu_version_note "${QEMU_BIN}"
 
-if ! command -v qemu-system-riscv64 >/dev/null 2>&1; then
-  cat >&2 <<EOF
-FAIL: qemu-system-riscv64 was not found.
-
-Run this harness inside the official contest Docker image:
-  zhouzhouyi/os-contest:20260510
-EOF
-  exit 3
-fi
-
+TEST_IMAGE_PATH="$(resolve_test_image rv)"
 OUTPUT_FILE="$(mktemp)"
-trap 'rm -f "${OUTPUT_FILE}"' EXIT
+CLEANUP_PATHS+=("${OUTPUT_FILE}")
 
+qemu_cmd=(
+  "${QEMU_BIN}"
+  -machine virt
+  -kernel "${KERNEL}"
+  -m "${MEM}"
+  -nographic
+  -smp "${SMP}"
+  -bios default
+  -drive "file=${TEST_IMAGE_PATH},if=none,format=raw,id=x0"
+  -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+  -no-reboot
+  -device virtio-net-device,netdev=net
+  -netdev user,id=net
+  -rtc base=utc
+)
+
+if [[ -f "${ROOT_DIR}/disk.img" ]]; then
+  qemu_cmd+=(
+    -drive "file=${ROOT_DIR}/disk.img,if=none,format=raw,id=x1"
+    -device virtio-blk-device,drive=x1,bus=virtio-mmio-bus.1
+  )
+fi
+
+print_qemu_command "${qemu_cmd[@]}"
 set +e
-timeout "${TIMEOUT_SECONDS}" \
-  qemu-system-riscv64 \
-    -machine virt \
-    -kernel "${KERNEL}" \
-    -m 128M \
-    -nographic \
-    -smp 1 \
-    -bios default \
-    -no-reboot \
-  >"${OUTPUT_FILE}" 2>&1
+timeout "${TIMEOUT_SECONDS}" "${qemu_cmd[@]}" >"${OUTPUT_FILE}" 2>&1
 status=$?
 set -e
 
 cat "${OUTPUT_FILE}"
-
-if [[ ${status} -ne 0 ]]; then
-  echo "FAIL: qemu exited with status ${status}" >&2
-  exit "${status}"
-fi
-
-if ! grep -q '#### OS COMP TEST GROUP START' "${OUTPUT_FILE}"; then
-  echo "FAIL: missing OS COMP TEST GROUP START marker" >&2
-  exit 4
-fi
-
-if ! grep -q '#### OS COMP TEST GROUP END' "${OUTPUT_FILE}"; then
-  echo "FAIL: missing OS COMP TEST GROUP END marker" >&2
-  exit 5
-fi
-
-echo "PASS: RISC-V harness markers found"
-
+check_basic_output "${OUTPUT_FILE}" "${status}" "RISC-V"

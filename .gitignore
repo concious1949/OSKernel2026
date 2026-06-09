@@ -1,4 +1,7 @@
 .DS_Store
+._*
+**/._*
+.cargo-config.generated.toml
 
 # Build outputs
 kernel-rv

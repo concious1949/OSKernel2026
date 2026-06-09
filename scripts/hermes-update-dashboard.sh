@@ -9,11 +9,12 @@ STATUS_JSON="${STATUS_DIR}/current.json"
 INDEX_MD="${STATUS_DIR}/runs-index.md"
 WATCH_MODE="${1:-}"
 WATCH_INTERVAL="${2:-5}"
+PYTHON_BIN="${HERMES_PYTHON:-/usr/bin/python3}"
 
 mkdir -p "${STATUS_DIR}" "${DASHBOARD_DIR}"
 
 json_escape() {
-  python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
+  "${PYTHON_BIN}" -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
 }
 
 update_once() {
@@ -35,6 +36,10 @@ update_once() {
   last_updated="$(date '+%Y-%m-%d %H:%M:%S %Z')"
   log_tail=""
   packet=""
+  session_id=""
+  codex_model=""
+  provider=""
+  workdir=""
 
   if [[ -n "${latest_run}" ]]; then
     run_id="$(basename "${latest_run}")"
@@ -43,7 +48,13 @@ update_once() {
     remote_log="/home/lenovo/oskernel2025-x/.hermes/runs/${run_id}/codex.log"
     packet="${ROOT_DIR}/.hermes/outbox/${run_id}.md"
     [[ -f "${latest_run}/exit-status.txt" ]] && exit_status="$(tr -d '\n' < "${latest_run}/exit-status.txt")"
-    [[ -f "${local_log}" ]] && log_tail="$(tail -80 "${local_log}")"
+    if [[ -f "${local_log}" ]]; then
+      log_tail="$(tail -80 "${local_log}")"
+      session_id="$(sed -n 's/^session id: //p' "${local_log}" | head -1)"
+      codex_model="$(sed -n 's/^model: //p' "${local_log}" | head -1)"
+      provider="$(sed -n 's/^provider: //p' "${local_log}" | head -1)"
+      workdir="$(sed -n 's/^workdir: //p' "${local_log}" | head -1)"
+    fi
   fi
 
   {
@@ -55,6 +66,10 @@ update_once() {
     printf '  "localLog": %s,\n' "$(json_escape "${local_log}")"
     printf '  "remoteLog": %s,\n' "$(json_escape "${remote_log}")"
     printf '  "packet": %s,\n' "$(json_escape "${packet}")"
+    printf '  "sessionId": %s,\n' "$(json_escape "${session_id}")"
+    printf '  "model": %s,\n' "$(json_escape "${codex_model}")"
+    printf '  "provider": %s,\n' "$(json_escape "${provider}")"
+    printf '  "workdir": %s,\n' "$(json_escape "${workdir}")"
     printf '  "flow": [\n'
     printf '    {"agent":"Local Codex","role":"creates packet","state":"done"},\n'
     printf '    {"agent":"Hermes","role":"scp + ssh dispatch","state":"done"},\n'
@@ -200,6 +215,10 @@ cat > "${DASHBOARD_DIR}/index.html" <<'HTML'
             <div class="key">Task</div><div class="value" id="task"></div>
             <div class="key">Run</div><div class="value" id="run"></div>
             <div class="key">Status</div><div class="value"><span class="status" id="status"></span></div>
+            <div class="key">Session</div><div class="value" id="sessionId"></div>
+            <div class="key">Model</div><div class="value" id="model"></div>
+            <div class="key">Provider</div><div class="value" id="provider"></div>
+            <div class="key">Workdir</div><div class="value" id="workdir"></div>
             <div class="key">Packet</div><div class="value" id="packet"></div>
             <div class="key">Local Log</div><div class="value" id="localLog"></div>
             <div class="key">Remote Log</div><div class="value" id="remoteLog"></div>
@@ -224,6 +243,10 @@ cat > "${DASHBOARD_DIR}/index.html" <<'HTML'
       document.getElementById('task').textContent = data.task || '-';
       document.getElementById('run').textContent = data.runId || '-';
       document.getElementById('packet').textContent = data.packet || '-';
+      document.getElementById('sessionId').textContent = data.sessionId || '-';
+      document.getElementById('model').textContent = data.model || '-';
+      document.getElementById('provider').textContent = data.provider || '-';
+      document.getElementById('workdir').textContent = data.workdir || '-';
       document.getElementById('localLog').textContent = data.localLog || '-';
       document.getElementById('remoteLog').textContent = data.remoteLog || '-';
       const status = document.getElementById('status');

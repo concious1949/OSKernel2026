@@ -2,12 +2,26 @@
 
 Last updated: 2026-06-08 23:36 Asia/Shanghai
 
+## Hermes Automation Latest
+Last updated: 2026-06-09 22:38:34 CST
+- Last run: `TASK-012-20260609-202641`
+- Status: blocked
+- Next task: blocked on `TASK-012`; inspect the review packet before continuing.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-012-20260609-202641/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-012-20260609-202641/codex.log`
+- Summary: PASS: make -B all produced ELF kernel-rv and kernel-la under --network none.; PASS: RISC-V basic markers and all case lines found.; PASS: LoongArch basic markers and all case lines found.; BLOCKED: OJ submission not performed.; main is ahead of origin/main by 1 commit.
+
 ## Current Goal
 
-M0 baseline diligence is complete and TASK-007 imported ByteOS into the contest
-repo. Next goal is TASK-008: vendor dependencies for offline official-image
-builds, then TASK-009 wires top-level `make all` outputs `kernel-rv` and
-`kernel-la`.
+M0 baseline diligence is complete, TASK-007 imported ByteOS into the contest
+repo, TASK-008 vendored dependencies for offline official-image builds, and
+TASK-009 wired top-level `make all` outputs `kernel-rv` and `kernel-la`.
+TASK-013 made RISC-V basic green with real case execution. TASK-014 fixed the
+LoongArch QEMU bus blocker so `kernel-la` reaches basic tests. TASK-015 fixed
+the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
+pass the official-image harness. Next goal is TASK-012: fresh green-gate check,
+publication check, and possible judge submission through the explicit TASK-012
+packet.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -105,13 +119,8 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 ## Open Tasks
 
 M1 (full details in `TASK_QUEUE.md` TASK-007..012):
-- TASK-008 `cargo vendor` deps (offline + compliant; handle the lwext4 submodule).
-- TASK-009 root `make all` -> ELF kernel-rv/kernel-la, no yq, no network.
-- TASK-010 non-interactive run: scan disk, emit START/END markers, poweroff
-  (basic group first) — the hardest step.
-- TASK-011 harness uses the exact eval QEMU command + marker grep; fill
-  `ACCEPTANCE_CRITERIA.md`.
-- TASK-012 first small judge submission to prove the pipeline.
+- TASK-012 rerun first small judge submission only after the RV/LA green gate
+  and GitLab publication check.
 
 ## Last Known Checks
 

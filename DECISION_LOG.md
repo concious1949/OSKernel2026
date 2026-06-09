@@ -95,3 +95,22 @@ The contest requires both `kernel-rv` and `kernel-la`, but building one real
 boot/test loop first reduces surface area and avoids false progress. Because the
 chosen baseline (ByteOS via PolyHAL) is natively dual-arch, per-group LA alignment stays cheap
 if done continuously rather than deferred.
+
+### DECISION-003: LoongArch Harness QEMU Device Attachment
+
+Status: DECIDED 2026-06-09 by TASK-014 official-image probe.
+
+Decision:
+Use the official-image-supported LoongArch PCI virtio command in the harness:
+`qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=<basic-img>,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=udp::5555-:5555 -rtc base=utc`.
+If `disk-la.img` exists, append
+`-drive file=disk-la.img,if=none,format=raw,id=x1 -device virtio-blk-pci,drive=x1`.
+
+Reason:
+The contest README-shaped LoongArch command attaches `virtio-blk-pci` to
+`bus=virtio-mmio-bus.N`. In the official image, `qemu-system-loongarch64`
+rejects that before boot with `Bus 'virtio-mmio-bus.0' not found`.
+`qemu-system-loongarch64 -device help` reports `virtio-blk-pci` and
+`virtio-net-pci` as PCI devices, and the default LoongArch `virt` machine
+accepts them without an explicit bus. This also matches ByteOS's previously
+verified `loongarch64-qemu run` command shape.

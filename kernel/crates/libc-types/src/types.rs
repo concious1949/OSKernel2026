@@ -146,6 +146,109 @@ impl From<TimeSpec> for Duration {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+/// Linux statx 时间戳结构体。
+pub struct StatxTimestamp {
+    /// 秒（Seconds）
+    pub sec: i64,
+    /// 纳秒（Nanoseconds）
+    pub nsec: u32,
+    /// 保留字段。
+    pub __reserved: i32,
+}
+
+bitflags::bitflags! {
+    /// statx 查询/返回掩码。
+    #[derive(Debug, Clone, Copy)]
+    pub struct StatxMask: u32 {
+        /// 文件类型。
+        const TYPE        = 0x0000_0001;
+        /// 文件权限。
+        const MODE        = 0x0000_0002;
+        /// 硬链接数。
+        const NLINK       = 0x0000_0004;
+        /// 所有者 UID。
+        const UID         = 0x0000_0008;
+        /// 所有者 GID。
+        const GID         = 0x0000_0010;
+        /// 访问时间。
+        const ATIME       = 0x0000_0020;
+        /// 修改时间。
+        const MTIME       = 0x0000_0040;
+        /// 状态变更时间。
+        const CTIME       = 0x0000_0080;
+        /// inode 号。
+        const INO         = 0x0000_0100;
+        /// 文件大小。
+        const SIZE        = 0x0000_0200;
+        /// 块数。
+        const BLOCKS      = 0x0000_0400;
+        /// 基础 stat 字段。
+        const BASIC_STATS = 0x0000_07ff;
+        /// 创建时间。
+        const BTIME       = 0x0000_0800;
+        /// 挂载 ID。
+        const MNT_ID      = 0x0000_1000;
+        /// Direct I/O 对齐。
+        const DIOALIGN    = 0x0000_2000;
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+/// Linux statx 系统调用返回结构体。
+pub struct Statx {
+    /// 返回字段掩码。
+    pub mask: u32,
+    /// 首选块大小。
+    pub blksize: u32,
+    /// 文件属性。
+    pub attributes: u64,
+    /// 硬链接数。
+    pub nlink: u32,
+    /// 所有者 UID。
+    pub uid: u32,
+    /// 所有者 GID。
+    pub gid: u32,
+    /// 文件模式。
+    pub mode: u16,
+    /// 保留字段。
+    pub __spare0: [u16; 1],
+    /// inode 号。
+    pub ino: u64,
+    /// 文件大小。
+    pub size: u64,
+    /// 512 字节块数。
+    pub blocks: u64,
+    /// 支持的属性掩码。
+    pub attributes_mask: u64,
+    /// 访问时间。
+    pub atime: StatxTimestamp,
+    /// 创建时间。
+    pub btime: StatxTimestamp,
+    /// 状态变更时间。
+    pub ctime: StatxTimestamp,
+    /// 修改时间。
+    pub mtime: StatxTimestamp,
+    /// 特殊文件主设备号。
+    pub rdev_major: u32,
+    /// 特殊文件次设备号。
+    pub rdev_minor: u32,
+    /// 文件所在设备主设备号。
+    pub dev_major: u32,
+    /// 文件所在设备次设备号。
+    pub dev_minor: u32,
+    /// 挂载 ID。
+    pub mnt_id: u64,
+    /// Direct I/O 内存对齐。
+    pub dio_mem_align: u32,
+    /// Direct I/O 偏移对齐。
+    pub dio_offset_align: u32,
+    /// 保留字段。
+    pub __spare3: [u64; 12],
+}
+
+#[repr(C)]
 #[derive(Clone, Copy)]
 /// 终端窗口大小结构体
 ///

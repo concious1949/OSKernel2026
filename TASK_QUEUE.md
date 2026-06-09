@@ -249,7 +249,7 @@ Result:
 
 ### TASK-008: Vendor dependencies (offline + compliant)
 
-Status: pending
+Status: completed
 Executor: Codex
 
 Goal:
@@ -262,9 +262,17 @@ Acceptance:
   succeeds for both arches.
 - `vendor/` committed (satisfies "third-party libraries shipped as source").
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-008-20260609-095756`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-008-20260609-095756/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-008-20260609-095756/codex.log`
+- Summary: PASS: official image, --network none, no git redirection, RISC-V cargo build offline.; PASS: official image, --network none, no git redirection, LoongArch cargo build offline.; Accepted locally. vendor/ is committed in local commit d6df3ab.; git push failed: fatal: could not read Password for HTTPS remote.; Branch main is ahead of origin/main by 1 commit; needs GitLab HTTPS token/password to publish d6df3ab.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-009: Top-level `make all` -> kernel-rv / kernel-la (no yq)
 
-Status: pending
+Status: completed
 Executor: Codex
 
 Goal:
@@ -278,9 +286,17 @@ Acceptance:
   `kernel-rv` and `kernel-la`, both confirmed ELF via `file`.
 - No `yq`, no network. `harness/run-rv.sh` boots the produced `kernel-rv`.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-009-20260609-125402`
+- Status: completed after local Codex repair
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-009-20260609-125402/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-009-20260609-125402/codex.log`
+- Summary: Remote Codex was interrupted after a partial patch. Local Codex completed TASK-009 by adding a root `Makefile`, replacing `yq` config parsing with a checked-in make platform map, pinning `nightly-2025-01-18`, generating a minimal ext4 `kernel/mount.img`, and updating `harness/run-rv.sh` to boot the ELF-produced RISC-V kernel through a temporary raw image. Official image `--network none` verification passed: `make all` produced ELF `kernel-rv` and `kernel-la`; `TIMEOUT_SECONDS=8 ./harness/run-rv.sh` reached `!TEST FINISH!` and reported `PASS: RISC-V kernel booted`.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-010: Non-interactive test run (markers + scan + poweroff)
 
-Status: pending
+Status: completed
 Executor: Codex (Claude/GPT-5.5 review on exact output format)
 
 Goal:
@@ -293,9 +309,17 @@ Acceptance:
   kernel auto-prints basic START/END markers, runs basic cases, and powers off
   (QEMU exits 0, not timeout 124).
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-010-20260609-140252`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-010-20260609-140252/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-010-20260609-140252/codex.log`
+- Summary: kernel/kernel/build.rs              |  15 ++--; kernel/kernel/build.rs; docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -C kernel PLATFORM=riscv64-qemu build'; FAIL: missing OS COMP TEST GROUP START marker; No blocker for TASK-010. TASK-011 should update the harness to create/use a populated basic test image instead of the empty `kernel/mount.img`.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-011: Harness = exact eval QEMU command + marker grep
 
-Status: pending
+Status: completed
 Executor: Codex
 
 Goal:
@@ -306,9 +330,17 @@ the test image, grep START/END markers + pass lines, return pass/fail. Fill
 Acceptance:
 - Harness yields a real pass/fail for the basic group on both arches.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-011-20260609-143607`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-011-20260609-143607/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-011-20260609-143607/codex.log`
+- Summary: bash -n: PASS; run-rv.sh: FAIL, exit 5; run-la.sh: FAIL, exit 6; Harness now returns real basic pass/fail on both arches.; Current kernel/basic result: FAIL on both arches.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-012: First judge submission (prove the pipeline)
 
-Status: pending
+Status: blocked
 Executor: Hermes/user
 
 Goal:
@@ -316,6 +348,247 @@ Once `make all` + markers + >=1 basic point are green, submit the GitLab repo li
 to the OJ. Purpose: prove the end-to-end eval pipeline works on the judge machine,
 not maximize score.
 
+Submission green gates:
+- Re-run the official-image build and both basic harnesses before submission.
+- Confirm the accepted kernel/harness changes are committed and pushed to the
+  GitLab repository link that the judge will fetch. If the worktree is dirty,
+  branch is ahead of `origin/main`, or push credentials are missing, do not
+  submit; record the publication blocker instead.
+- Do not submit unless this explicit TASK-012 packet is being executed.
+
 Acceptance:
 - OJ returns a valid (even low) score; pipeline confirmed; result recorded in
   `DECISION_LOG.md` / `HANDOFF.md`.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-012-20260609-202641`
+- Status: blocked
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-012-20260609-202641/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-012-20260609-202641/codex.log`
+- Summary: PASS: make -B all produced ELF kernel-rv and kernel-la under --network none.; PASS: RISC-V basic markers and all case lines found.; PASS: LoongArch basic markers and all case lines found.; BLOCKED: OJ submission not performed.; main is ahead of origin/main by 1 commit.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Boundary review:
+- Local Codex review on 2026-06-09 for run `TASK-012-20260609-202641`: TASK-012
+  is not accepted. The official-image build and both `basic` harnesses passed,
+  but OJ submission was correctly skipped because the publication gate failed.
+- Current blocker: `main` is ahead of `origin/main`, and the worktree has
+  tracked/untracked changes. TASK-012 must remain blocked until the accepted
+  kernel/harness changes are committed and pushed to the GitLab repository that
+  the judge will fetch, then rerun through an explicit TASK-012 packet.
+
+### TASK-013: Make basic test execution actually run cases
+
+Status: completed
+Executor: Hermes/Codex
+
+Goal:
+Fix the current basic test execution path so the RISC-V kernel does more than
+print `basic` START/END markers: it must actually execute the basic test cases
+from the generated basic test image and print the expected `Testing <case> :`
+lines. Keep the harness honest and do not weaken marker or case-line checks.
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not bypass, delete, or soften the basic harness checks.
+- Do not create placeholder `Testing <case> :` output without actually running
+  the corresponding basic test executables/scripts from the test image.
+- Do not edit unrelated workflow automation scripts unless needed to preserve
+  truthful harness behavior.
+
+Acceptance:
+- In the official image with no network, `make all` succeeds and produces ELF
+  `kernel-rv` and `kernel-la`.
+- `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` exits 0 for `basic`.
+- RISC-V output contains exact `basic` START/END markers and every basic
+  `Testing <case> :` line required by `ACCEPTANCE_CRITERIA.md`.
+- `./harness/run-la.sh` is run if feasible; record whether LoongArch passes or
+  the precise blocker. Do not regress `make all` or the LoongArch artifact.
+
+Run:
+- `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=120 ./harness/run-rv.sh; TIMEOUT_SECONDS=120 ./harness/run-la.sh'`
+
+Return must include:
+- Diff stat and modified files.
+- Commands run.
+- Official-image harness output summary.
+- Whether TASK-013 acceptance passed.
+- If acceptance fails, the exact remaining blocker and next recommended WSL
+  follow-up task.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-013-20260609-180644`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-013-20260609-180644/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-013-20260609-180644/codex.log`
+- Summary: kernel/kernel/build.rs              |  15 ++--; `TIMEOUT_SECONDS=120 ./harness/run-rv.sh`: PASS, exit 0. Output contains exact `basic` START/END markers and all required `Testing <case> :` lines from `brk` through `yield`; real case binaries ran, including `mount`/`umount` returning 0.; `TIMEOUT_SECONDS=120 ./harness/run-la.sh`: run, failed before boot. QEMU error:; LoongArch blocker: official image `qemu-system-loongarch64` rejects the README-shaped harness command using `virtio-blk-pci,...,bus=virtio-mmio-bus.0`. Next WSL follow-up should decide the truthful LoongArch QEMU command/harness adjustment.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Boundary review:
+- Local Codex accepted TASK-013's RISC-V scope: official-image `make all`
+  succeeded, `kernel-rv` and `kernel-la` were ELF artifacts, and
+  `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` exited 0 with all required basic
+  case lines from real test binaries.
+- TASK-013 also exposed a LoongArch harness blocker before boot:
+  `qemu-system-loongarch64` rejects the current README-shaped command with
+  `Bus 'virtio-mmio-bus.0' not found`.
+- Remote diff captured for review at
+  `.hermes/runs/TASK-013-20260609-180644/remote.diff.patch`.
+
+### TASK-014: Fix LoongArch basic harness boot command
+
+Status: blocked
+Executor: Hermes/Codex
+
+Goal:
+Resolve the LoongArch basic harness blocker introduced by the current
+README-shaped QEMU command. Determine the truthful QEMU command supported by the
+official image for `kernel-la` plus the generated basic test image, keep the
+harness honest, and verify that LoongArch reaches the same basic markers/case
+line checks as RISC-V.
+
+Allowed files:
+- `harness/`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+- `kernel/` only if a kernel-side LoongArch boot compatibility fix is proven
+  necessary after the QEMU command is corrected.
+
+Forbidden:
+- Do not submit to the judge.
+- Do not weaken RISC-V or LoongArch basic checks.
+- Do not hide the `Bus 'virtio-mmio-bus.0' not found` failure by skipping
+  LoongArch.
+- Do not fabricate `Testing <case> :` lines or mark LoongArch green without
+  real QEMU boot output.
+
+Acceptance:
+- In the official image with no network, `make all` succeeds and produces ELF
+  `kernel-rv` and `kernel-la`.
+- `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` still exits 0 for `basic`.
+- `TIMEOUT_SECONDS=120 ./harness/run-la.sh` boots `kernel-la` instead of failing
+  before boot on the QEMU bus error.
+- LoongArch output contains exact `basic` START/END markers and every basic
+  `Testing <case> :` line required by `ACCEPTANCE_CRITERIA.md`, or the remote
+  executor records the next precise blocker after boot without weakening the
+  harness.
+
+Run:
+- `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=120 ./harness/run-rv.sh; TIMEOUT_SECONDS=120 ./harness/run-la.sh'`
+
+Return must include:
+- Diff stat and modified files.
+- Commands run.
+- Exact LoongArch QEMU command chosen and why it is truthful for the official
+  image/contest materials.
+- RV and LA harness results.
+- Whether TASK-014 acceptance passed.
+- If acceptance fails, the exact remaining blocker and next recommended WSL
+  follow-up task.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-014-20260609-190925`
+- Status: blocked
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-014-20260609-190925/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-014-20260609-190925/codex.log`
+- Summary: kernel/kernel/build.rs              |  15 ++--; PASS: RISC-V basic markers and case lines found; FAIL: LoongArch output contains a failure signal.; Blocked for full green. The TASK-014 QEMU bus blocker is fixed and LoongArch now boots; full acceptance is not green because `run-la.sh` correctly fails on a real post-boot `fstat` assertion.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Boundary review:
+- Local Codex reviewed TASK-014 at the task boundary. The QEMU bus blocker is
+  fixed: `run-la.sh` now boots `kernel-la` with the official-image-supported
+  PCI virtio form instead of failing before boot on
+  `Bus 'virtio-mmio-bus.0' not found`.
+- Full LoongArch basic is still not green because the guest reaches real basic
+  tests and fails at `Testing fstat :` with `fstat ret: -1` followed by
+  `--- Assert Fatal ! ---`.
+- Remote diff captured for review at
+  `.hermes/runs/TASK-014-20260609-190925/remote.diff.patch`.
+
+### TASK-015: Fix LoongArch basic fstat failure
+
+Status: completed
+Executor: Hermes/Codex
+
+Goal:
+Fix the real post-boot LoongArch basic failure discovered by TASK-014. The
+LoongArch basic harness now boots and runs cases, but `fstat` returns `-1` and
+prints `--- Assert Fatal ! ---`. Diagnose and fix the kernel-side LoongArch
+stat ABI/filesystem metadata path, or the precise architecture-specific cause,
+without weakening harness checks.
+
+Allowed files:
+- `kernel/`
+- `harness/` only if needed to keep checks truthful or preserve the TASK-014
+  QEMU command.
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not weaken RISC-V or LoongArch basic checks.
+- Do not suppress `--- Assert Fatal ! ---` or other failure signals.
+- Do not fabricate `Testing <case> :` lines or skip the `fstat` case.
+
+Acceptance:
+- In the official image with no network, `make all` succeeds and produces ELF
+  `kernel-rv` and `kernel-la`.
+- `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` still exits 0 for `basic`.
+- `TIMEOUT_SECONDS=120 ./harness/run-la.sh` exits 0 for `basic`.
+- LoongArch output contains exact `basic` START/END markers and every basic
+  `Testing <case> :` line required by `ACCEPTANCE_CRITERIA.md`.
+- LoongArch output has no failure signal, including no
+  `--- Assert Fatal ! ---`, and `Testing fstat :` no longer reports
+  `fstat ret: -1`.
+
+Run:
+- `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=120 ./harness/run-rv.sh; TIMEOUT_SECONDS=120 ./harness/run-la.sh'`
+
+Return must include:
+- Diff stat and modified files.
+- Commands run.
+- Root cause of the LoongArch `fstat` failure.
+- RV and LA harness results.
+- Whether TASK-015 acceptance passed.
+- If acceptance fails, the exact remaining blocker and next recommended WSL
+  follow-up task.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-015-20260609-193436`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-015-20260609-193436/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-015-20260609-193436/codex.log`
+- Summary: kernel/kernel/build.rs                |  15 ++--; PASS. Required offline Docker command exited 0. `make all` produced ELF `kernel-rv` and `kernel-la`. RV basic exited 0. LA basic exited 0.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Boundary review:
+- Local Codex reviewed TASK-015 at the task boundary. Acceptance passed:
+  official-image `make all` produced ELF `kernel-rv` and `kernel-la`,
+  `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` exited 0, and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` exited 0.
+- Root cause recorded by WSL Codex: LoongArch `basic/fstat` uses Linux `statx`
+  syscall 291 with `AT_EMPTY_PATH`, while the kernel previously lacked `statx`.
+- Remote diff captured for review at
+  `.hermes/runs/TASK-015-20260609-193436/remote.diff.patch`.
