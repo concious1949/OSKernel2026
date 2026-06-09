@@ -598,3 +598,73 @@ Boundary review:
   syscall 291 with `AT_EMPTY_PATH`, while the kernel previously lacked `statx`.
 - Remote diff captured for review at
   `.hermes/runs/TASK-015-20260609-193436/remote.diff.patch`.
+
+### TASK-016: Fix clean-checkout OJ offline Cargo git dependency
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Fix the OJ compile failure from the user's first manual submission after
+`origin/main` reached `dd574ef`: the judge's clean checkout runs `make all`,
+enters `/coursegrader/submit/kernel`, and Cargo fails in `--offline` mode trying
+to update `https://github.com/Byte-OS/timestamp.git#0394ccfa`.
+
+Observed OJ failure:
+```text
+error: failed to get `timestamp` as a dependency of package `devices v0.1.0`
+Caused by:
+Unable to update https://github.com/Byte-OS/timestamp.git#0394ccfa
+Caused by:
+can't checkout from 'https://github.com/Byte-OS/timestamp.git': you are in the offline mode (--offline)
+```
+
+Required root-cause investigation:
+- Reproduce from a fresh GitLab clean clone or equivalent clean worktree, not
+  from the warm local/Mutagen checkout.
+- Verify whether Cargo is reading repo-root `.cargo/config.toml` when `make -C
+  kernel ...` runs, and whether the source replacement key matches the exact
+  `Cargo.lock` source for `timestamp`.
+- Check all remaining git dependencies (`timestamp`, `rust-fatfs`,
+  `lose-net-stack`, `lwext4_rust`, `syscalls`) for the same clean-checkout
+  offline risk.
+
+Allowed files:
+- `.cargo/`
+- `kernel/`
+- `vendor/`
+- `Makefile`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `review_packets/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not rely on global git redirection, warm Cargo git cache, or network.
+- Do not weaken `CARGO_NET_OFFLINE=true`.
+- Do not remove the vendored-source compliance requirement.
+
+Acceptance:
+- From a fresh clone of the GitLab repository, in the official image with
+  `--network none`, `make all` succeeds and produces ELF `kernel-rv` and
+  `kernel-la`.
+- The verification must include no global git redirection and no pre-populated
+  Cargo git checkout cache.
+- `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` still exit 0 for `basic`.
+- Changes are committed locally and pushed to GitLab if credentials are
+  available; otherwise record the exact publication blocker.
+
+Run:
+- Clean clone/build command in the official image with `--network none`.
+- Existing harness command:
+  `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=120 ./harness/run-rv.sh; TIMEOUT_SECONDS=120 ./harness/run-la.sh'`
+
+Return must include:
+- Root cause.
+- Diff stat and modified files.
+- Clean-clone official-image commands run.
+- Build and harness results.
+- Publication status.
