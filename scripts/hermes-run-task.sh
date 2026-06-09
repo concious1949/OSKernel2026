@@ -25,14 +25,22 @@ mkdir -p "${LOCAL_RUN_DIR}"
 echo "Hermes task packet: ${PACKET}"
 echo "Hermes run id: ${RUN_ID}"
 
-scripts/hermes-status-from-run.sh "${RUN_ID}" running >/dev/null
-scripts/hermes-kanban-sync.sh >/dev/null || true
-echo "Kanban: ${RUN_ID} marked in_progress"
-
 set +e
-scripts/hermes-dispatch.sh "${PACKET}"
+scripts/hermes-dispatch-detached.sh "${PACKET}"
 STATUS=$?
 set -e
+
+if [[ "${STATUS}" != "0" ]]; then
+  echo "Hermes dispatch failed before remote execution started: ${RUN_ID}" >&2
+  exit "${STATUS}"
+fi
+
+echo "Hermes run started: ${RUN_ID}"
+echo "Local log: ${LOCAL_RUN_DIR}/codex.log"
+echo "Remote log: /home/lenovo/oskernel2025-x/.hermes/runs/${RUN_ID}/codex.log"
+exit 0
+
+# The remaining finalization path is kept for manual foreground dispatches.
 
 scripts/hermes-collect.sh >/dev/null 2>&1 || true
 scripts/hermes-status-from-run.sh "${RUN_ID}" >/dev/null
