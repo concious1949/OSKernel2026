@@ -1,15 +1,20 @@
 # Handoff
 
-Last updated: 2026-06-08 23:36 Asia/Shanghai
+Last updated: 2026-06-10 00:47 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-09 22:38:34 CST
-- Last run: `TASK-012-20260609-202641`
-- Status: blocked
-- Next task: blocked on `TASK-012`; inspect the review packet before continuing.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-012-20260609-202641/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-012-20260609-202641/codex.log`
-- Summary: PASS: make -B all produced ELF kernel-rv and kernel-la under --network none.; PASS: RISC-V basic markers and all case lines found.; PASS: LoongArch basic markers and all case lines found.; BLOCKED: OJ submission not performed.; main is ahead of origin/main by 1 commit.
+Last updated: 2026-06-10 00:47 CST
+- Last run: `TASK-016`
+- Status: clean-checkout offline build fixed locally; push attempted if
+  credentials are available.
+- Summary: Fresh clean checkout failure was caused by vendored source bytes not
+  being preserved by Git checkout plus ignored vendored `build/` source files.
+  Cargo did read the repo-root config and all five git source replacement keys
+  matched `Cargo.lock`. The fix adds `vendor/.gitattributes`, tracks the
+  missing vendored source files, re-stores byte-exact vendored files, and adds
+  `kernel/.cargo/config.toml` pointing at `../vendor`. Fresh-clone official
+  image verification with no network and empty `CARGO_HOME` passed `make all`
+  and both `basic` harnesses.
 
 ## Current Goal
 
@@ -21,7 +26,7 @@ LoongArch QEMU bus blocker so `kernel-la` reaches basic tests. TASK-015 fixed
 the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
 pass the official-image harness. Next goal is TASK-012: fresh green-gate check,
 publication check, and possible judge submission through the explicit TASK-012
-packet.
+packet after TASK-016 is published to GitLab.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission

@@ -371,3 +371,32 @@ Commands: `scripts/hermes-run-task.sh TASK-012`; run `TASK-012-20260609-202641`.
 Result: blocked. PASS: make -B all produced ELF kernel-rv and kernel-la under --network none.; PASS: RISC-V basic markers and all case lines found.; PASS: LoongArch basic markers and all case lines found.; BLOCKED: OJ submission not performed.; main is ahead of origin/main by 1 commit.
 AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending
+
+2026-06-10 00:47 CST
+Agent: Hermes/Codex
+Task: TASK-016
+Actions: Reproduced the OJ offline failure path from a fresh GitLab clone using
+the official image with `--network none`, empty `CARGO_HOME`, and no global git
+redirection. Confirmed Cargo reads repo-root `.cargo/config.toml` when
+`make -C kernel` runs and that all five git dependency source replacement keys
+match `Cargo.lock`. Fixed clean-checkout vendoring by preserving exact vendor
+bytes with `vendor/.gitattributes`, adding vendored source files previously
+hidden by the global `build/` ignore, and adding a kernel-local Cargo config
+for direct `/coursegrader/submit/kernel` builds.
+Commands: `git clone https://T2026104229910571@gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git /tmp/task016-gitlab`;
+`docker run --rm --network none -v /tmp/task016-gitlab:/workspace -w /workspace
+zhouzhouyi/os-contest:20260510 bash -lc 'export HOME=/tmp/empty-home
+CARGO_HOME=/tmp/empty-cargo RUSTUP_HOME=/root/.rustup
+RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; rm -rf
+"$CARGO_HOME"; mkdir -p "$HOME" "$CARGO_HOME"; git config --global
+--get-regexp "url\\..*insteadOf" && exit 99 || true; make all'`; vendor
+checksum audit against every `.cargo-checksum.json`; `cargo -Z unstable-options
+config get source` from `/workspace/kernel`; fresh-clone final Docker command
+with `make all`, `file kernel-rv kernel-la`, `run-rv.sh`, and `run-la.sh`.
+Result: completed. The first clean clone exposed missing/byte-normalized vendor
+source as the clean-checkout blocker; the fixed fresh clone passed offline
+`make all`, produced ELF `kernel-rv` and `kernel-la`, and both basic harnesses
+exited 0 with no network and no Cargo git checkout cache.
+AI usage note: Codex performed the scoped TASK-016 offline-vendor repair and
+verification under Hermes task instructions.
+Commit: pending

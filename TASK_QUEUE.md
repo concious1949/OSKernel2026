@@ -340,7 +340,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-012: First judge submission (prove the pipeline)
 
-Status: pending
+Status: completed
 Executor: Hermes/user
 
 Goal:
@@ -668,3 +668,29 @@ Return must include:
 - Clean-clone official-image commands run.
 - Build and harness results.
 - Publication status.
+
+Result:
+- Root cause: clean checkouts did not preserve all vendored crate source bytes.
+  The repo had no vendor-local `.gitattributes`, so hosts with text
+  normalization checked out several vendored files with different line endings
+  than their `.cargo-checksum.json` records. The global `build/` ignore also
+  excluded recorded vendored source files under crate `build/` directories.
+  Cargo then could not fully validate/use `vendor/` in an OJ clean checkout and
+  fell back to updating the git-pinned `timestamp` source, which fails under
+  `--offline`.
+- Investigation: a fresh GitLab clone at `dd574ef` in the official image with
+  `--network none`, empty `CARGO_HOME`, and no global git redirection failed
+  before a warm local checkout would. Cargo did read repo-root
+  `.cargo/config.toml` from `make -C kernel`, and the five git source
+  replacement keys matched `Cargo.lock` package sources:
+  `timestamp`, `rust-fatfs`, `lose-net-stack`, `lwext4_rust`, and `syscalls`.
+- Fix: added `vendor/.gitattributes` with `* -text`, re-added byte-exact
+  vendored files so the index matches Cargo checksums, force-added the ignored
+  vendored `build/` source files recorded in checksums, and added
+  `kernel/.cargo/config.toml` pointing at `../vendor` for direct judge
+  `/coursegrader/submit/kernel` execution.
+- Verification: fresh clone of the fixed local commit in the official image
+  with `--network none`, empty `CARGO_HOME`, no global git redirection, and no
+  Cargo git checkout cache passed `make all`, produced ELF `kernel-rv` and
+  `kernel-la`, and both `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` exited 0 for `basic`.
