@@ -340,7 +340,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-012: First judge submission (prove the pipeline)
 
-Status: completed
+Status: pending
 Executor: Hermes/user
 
 Goal:
@@ -383,6 +383,9 @@ Reopen:
   `origin/main` are now aligned at `b3daf75`. TASK-012 is reopened for a fresh
   green-gate check, but the user must perform the final OJ submission manually
   unless they explicitly delegate the judge submission step.
+- TASK-016 fixed the clean-checkout offline vendor failure and was published to
+  GitLab at `562091c`. TASK-012 remains pending until the user reruns/submits OJ
+  manually and reports a valid score/result.
 
 ### TASK-013: Make basic test execution actually run cases
 
@@ -601,7 +604,7 @@ Boundary review:
 
 ### TASK-016: Fix clean-checkout OJ offline Cargo git dependency
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -694,3 +697,15 @@ Result:
   Cargo git checkout cache passed `make all`, produced ELF `kernel-rv` and
   `kernel-la`, and both `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
   `TIMEOUT_SECONDS=120 ./harness/run-la.sh` exited 0 for `basic`.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-016-20260610-004709`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-016-20260610-004709/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-016-20260610-004709/codex.log`
+- Summary: clean-checkout offline Cargo failure fixed and accepted. Local Codex
+  fast-forwarded to WSL commit `4388b0b`, added Hermes helper executable-bit
+  commit `562091c`, and pushed `origin/main` successfully. GitLab publication is
+  complete at `562091c`; TASK-012 is waiting for the user's manual OJ rerun.
+<!-- HERMES-AUTO-RESULT:END -->

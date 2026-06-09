@@ -1,20 +1,20 @@
 # Handoff
 
-Last updated: 2026-06-10 00:47 Asia/Shanghai
+Last updated: 2026-06-10 02:00 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 00:47 CST
-- Last run: `TASK-016`
-- Status: clean-checkout offline build fixed locally; push attempted if
-  credentials are available.
-- Summary: Fresh clean checkout failure was caused by vendored source bytes not
-  being preserved by Git checkout plus ignored vendored `build/` source files.
-  Cargo did read the repo-root config and all five git source replacement keys
-  matched `Cargo.lock`. The fix adds `vendor/.gitattributes`, tracks the
-  missing vendored source files, re-stores byte-exact vendored files, and adds
-  `kernel/.cargo/config.toml` pointing at `../vendor`. Fresh-clone official
-  image verification with no network and empty `CARGO_HOME` passed `make all`
-  and both `basic` harnesses.
+Last updated: 2026-06-10 02:00 CST
+- Last run: `TASK-016-20260610-004709`
+- Status: completed
+- Next task: `TASK-012` is pending on the user's manual OJ rerun/submission; do
+  not auto-submit judge.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-016-20260610-004709/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-016-20260610-004709/codex.log`
+- Summary: TASK-016 fixed the OJ clean-checkout offline Cargo failure. Local
+  `main` and `origin/main` are aligned at `562091c`; GitLab publication is
+  complete. The next project boundary is the user's manual OJ result: if it
+  returns a valid score, record TASK-012 as completed; if it fails, create a
+  follow-up Hermes/WSL task and do not fix locally.
 
 ## Current Goal
 
@@ -24,9 +24,10 @@ TASK-009 wired top-level `make all` outputs `kernel-rv` and `kernel-la`.
 TASK-013 made RISC-V basic green with real case execution. TASK-014 fixed the
 LoongArch QEMU bus blocker so `kernel-la` reaches basic tests. TASK-015 fixed
 the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
-pass the official-image harness. Next goal is TASK-012: fresh green-gate check,
-publication check, and possible judge submission through the explicit TASK-012
-packet after TASK-016 is published to GitLab.
+pass the official-image harness. TASK-016 fixed the clean-checkout offline Cargo
+failure and was published to GitLab at `562091c`. Next goal is TASK-012: wait
+for the user's manual OJ rerun/submission result and record it; do not
+auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -124,13 +125,15 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 ## Open Tasks
 
 M1 (full details in `TASK_QUEUE.md` TASK-007..012):
-- TASK-012 rerun first small judge submission only after the RV/LA green gate
-  and GitLab publication check.
+- TASK-012 is pending on the user's manual OJ rerun/submission after GitLab
+  publication at `562091c`.
 
 ## Last Known Checks
 
-`./harness/run-rv.sh` still exits with status 2 because `kernel-rv` has not
-been wired into the contest repository yet. This is expected until TASK-009.
+TASK-016 verification reported that a fresh fixed clone in the official image,
+with `--network none`, empty `CARGO_HOME`, no global git redirection, and no
+Cargo git checkout cache, passed `make all`, produced ELF `kernel-rv` and
+`kernel-la`, and both basic harnesses exited 0.
 
 ## Do Not Repeat
 

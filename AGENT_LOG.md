@@ -400,3 +400,19 @@ exited 0 with no network and no Cargo git checkout cache.
 AI usage note: Codex performed the scoped TASK-016 offline-vendor repair and
 verification under Hermes task instructions.
 Commit: pending
+
+2026-06-10 01:57:41 CST
+Agent: Hermes/Codex
+Task: TASK-016
+Actions: Collected and finalized Hermes run `TASK-016-20260610-004709`, then
+reconciled local workflow state after local publication succeeded.
+Commands: `scripts/hermes-collect-run.sh TASK-016-20260610-004709`;
+`scripts/hermes-status-from-run.sh TASK-016-20260610-004709`;
+`scripts/hermes-finalize-run.sh TASK-016-20260610-004709`.
+Result: completed. WSL accepted TASK-016 at commit `4388b0b`. Local Codex later
+fast-forwarded `main`, added executable-bit commit `562091c`, and pushed
+`origin/main` successfully. TASK-012 remains pending until the user manually
+reruns/submits OJ and reports the result; local automation must not auto-submit
+judge.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
