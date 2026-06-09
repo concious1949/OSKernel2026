@@ -340,7 +340,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-012: First judge submission (prove the pipeline)
 
-Status: blocked
+Status: pending
 Executor: Hermes/user
 
 Goal:
@@ -377,6 +377,12 @@ Boundary review:
   tracked/untracked changes. TASK-012 must remain blocked until the accepted
   kernel/harness changes are committed and pushed to the GitLab repository that
   the judge will fetch, then rerun through an explicit TASK-012 packet.
+
+Reopen:
+- Local Codex pushed `main` to GitLab on 2026-06-09; local `main` and
+  `origin/main` are now aligned at `b3daf75`. TASK-012 is reopened for a fresh
+  green-gate check, but the user must perform the final OJ submission manually
+  unless they explicitly delegate the judge submission step.
 
 ### TASK-013: Make basic test execution actually run cases
 
