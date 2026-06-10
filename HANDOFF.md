@@ -1,21 +1,21 @@
 # Handoff
 
-Last updated: 2026-06-10 18:20 Asia/Shanghai
+Last updated: 2026-06-10 21:45 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 18:20 CST
+Last updated: 2026-06-10 21:45 CST
 - Last run: `TASK-018-20260610-162809`
-- Status: completed locally; publication blocked.
-- Next task: publish the local TASK-018 commit from an environment with GitLab
-  HTTPS credentials. Do not auto-submit judge.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-017-20260610-131953/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-017-20260610-131953/codex.log`
-- Summary: TASK-017 landed and was pushed at `695ba9c`, but the user's real OJ
-  rerun on 2026-06-10 around 15:53 +08:00 still scored `0.0`. TASK-018 found
-  TASK-017's false green: the harness generated only flat `/basic_testcode.sh`,
-  while available contest-like sdcard assets place `basic_testcode.sh` under
-  `/glibc` and `/musl`. The kernel has been updated to discover one-level
-  nested scripts and run them with the correct cwd.
+- Status: completed, but real OJ rerun still scores `0.0` at a later failure
+  stage.
+- Next task: TASK-019 is pending dispatch through Hermes/WSL Codex in a clean
+  remote workdir. Do not auto-submit judge.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-018-20260610-162809/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x-task018/.hermes/runs/TASK-018-20260610-162809/codex.log`
+- Summary: TASK-018 commit `b3cf5a1` is published and fixed the previous
+  `No basic_testcode` stage. The user's 2026-06-10 20:02 +08 OJ rerun enters
+  `basic-glibc`, then both architectures panic in the kernel at high virtual
+  addresses (`0xfffffffe7ffffffe` on RV, `0xfffffffe7ffffffc` on LA). TASK-019
+  should root-cause user exec/trap/signal/stack behavior.
 
 ## Current Goal
 
@@ -33,8 +33,11 @@ GitLab, but the next real OJ rerun still returned `0.0` with the same
 `No basic_testcode.sh found on root filesystem` symptom. TASK-018 identified
 the mismatch as script location/layout, not virtio enumeration or partitioning:
 root-only discovery missed nested `/glibc/basic_testcode.sh` and
-`/musl/basic_testcode.sh`. The current goal is to finish TASK-018 verification,
-commit, and publish if credentials are available; do not auto-submit judge.
+`/musl/basic_testcode.sh`. TASK-018 commit `b3cf5a1` is now on GitLab main.
+The newest OJ rerun no longer misses the script but crashes immediately after
+`#### OS COMP TEST GROUP START basic-glibc ####` with kernel page faults at
+high addresses. Current goal is TASK-019: fix that real OJ basic-glibc page
+fault; do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission

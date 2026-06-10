@@ -505,3 +505,29 @@ as layout evidence rather than a pass oracle.
 AI usage note: Codex performed the scoped TASK-018 investigation, code repair,
 harness hardening, and verification under Hermes task instructions.
 Commit: pending
+
+2026-06-10 21:23:23 CST
+Agent: Hermes/Codex
+Task: TASK-018
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-018`; run `TASK-018-20260610-162809`.
+Result: completed. - Commit: `b3cf5a1114a74df15a62f51578e13c3818fa9fd6`.; - Working tree clean; branch is ahead of `origin/main` by 1 commit.; - Publication blocked: `git push origin main` failed because GitLab HTTPS credentials are unavailable in non-interactive WSL.; - Final push error: `fatal: could not read Username for 'https://gitlab.eduxiji.net': No such device or address`.; - Do not submit to OJ until commit `b3cf5a1` is pushed.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-10 21:45 CST
+Agent: Local Codex
+Task: TASK-018 OJ review / TASK-019 prep
+Actions: Used the Edge page to extract the user's latest OJ result after
+published commit `b3cf5a1`. Confirmed the score is still `0.0`, but the failure
+advanced from missing `basic_testcode.sh` to kernel page faults after
+`basic-glibc` starts. Created TASK-019 and improved Hermes status handling so
+running status does not expose log tails and per-run remote workdirs/log paths
+are recorded.
+Commands: Edge DOM extraction via AppleScript; `git ls-remote origin
+refs/heads/main`; Hermes run collection/finalization; local workflow edits.
+Result: TASK-019 pending Hermes dispatch through WSL Codex with
+`HERMES_CODEX_REASONING_EFFORT=xhigh`.
+AI usage note: Local Codex performed boundary review, OJ evidence extraction,
+and workflow coordination only under user direction.
+Commit: pending

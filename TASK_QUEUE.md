@@ -270,6 +270,7 @@ Result:
 - Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-008-20260609-095756/codex.log`
 - Summary: PASS: official image, --network none, no git redirection, RISC-V cargo build offline.; PASS: official image, --network none, no git redirection, LoongArch cargo build offline.; Accepted locally. vendor/ is committed in local commit d6df3ab.; git push failed: fatal: could not read Password for HTTPS remote.; Branch main is ahead of origin/main by 1 commit; needs GitLab HTTPS token/password to publish d6df3ab.
 <!-- HERMES-AUTO-RESULT:END -->
+
 ### TASK-009: Top-level `make all` -> kernel-rv / kernel-la (no yq)
 
 Status: completed
@@ -973,3 +974,115 @@ Result:
   `gnutls_handshake() failed: The TLS connection was non-properly terminated`,
   then failed with `could not read Username for 'https://gitlab.eduxiji.net':
   No such device or address`.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-018-20260610-162809`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-018-20260610-162809/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-018-20260610-162809/codex.log`
+- Summary: - Commit: `b3cf5a1114a74df15a62f51578e13c3818fa9fd6`.; - Working tree clean; branch is ahead of `origin/main` by 1 commit.; - Publication blocked: `git push origin main` failed because GitLab HTTPS credentials are unavailable in non-interactive WSL.; - Final push error: `fatal: could not read Username for 'https://gitlab.eduxiji.net': No such device or address`.; - Do not submit to OJ until commit `b3cf5a1` is pushed.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Post-OJ review:
+- The user submitted the published TASK-018 commit `b3cf5a1` to OJ.
+- Submission time shown in Edge: 2026-06-10 20:02:09 +08:00.
+- OJ completed at 2026-06-10 20:04:15 +08:00 with total score `0.0`.
+- The judge no longer fails with `No basic_testcode.sh found on root filesystem`.
+  Both architectures now enter `basic-glibc` and then panic in the kernel:
+  - RISC-V: `kernel page error: 0xfffffffe7ffffffe sepc: 0xfffffffe7ffffffe`
+  - LoongArch: `kernel page error: 0xfffffffe7ffffffc sepc: 0xfffffffe7ffffffc`
+- The OJ page also shows the real testdata copy commands:
+  `cp /coursegrader/testdata/sdcard-rv.img.gz sdcard-rv.img.gz` and
+  `cp /coursegrader/testdata/sdcard-la.img.gz sdcard-la.img.gz`.
+- Continue with TASK-019. Do not treat TASK-018 as judge-ready beyond fixing
+  the script discovery layer.
+
+### TASK-019: Fix real OJ basic-glibc kernel page fault
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Fix the post-TASK-018 real OJ crash. The kernel now discovers and starts the
+judge's nested `basic-glibc` script, but both RISC-V and LoongArch immediately
+panic with an instruction/page fault at a high virtual address before any basic
+case line is counted.
+
+Observed OJ result after TASK-018 publication:
+- Published commit: `b3cf5a1114a74df15a62f51578e13c3818fa9fd6`.
+- Submission time: 2026-06-10 20:02:09 +08:00.
+- Total score: `0.0`.
+- RISC-V output:
+  `#### OS COMP TEST GROUP START basic-glibc ####`
+  `panic: 'kernel page error: 0xfffffffe7ffffffe sepc: 0xfffffffe7ffffffe'`
+- LoongArch output:
+  `#### OS COMP TEST GROUP START basic-glibc ####`
+  `panic: 'kernel page error: 0xfffffffe7ffffffc sepc: 0xfffffffe7ffffffc'`
+- This is a new failure stage: script discovery is fixed; now debug
+  userspace exec / signal / trap return / initial stack behavior.
+
+Required investigation:
+- Reproduce the new failure against the most judge-like available sdcard layout,
+  ideally copied from official `/coursegrader/testdata/sdcard-*.img.gz` if the
+  image is available inside the official container or captured assets. If not,
+  use the closest nested `/glibc` + `/musl` full sdcard asset and clearly record
+  the limitation.
+- Determine the first user program or shell path executed when entering
+  `basic-glibc`, the ELF entry/base/argv/envp, and whether the trap `sepc`
+  equals a corrupted return address, signal handler/restorer, user stack value,
+  or unmapped executable page.
+- Inspect recent local/remote diagnostic-only changes such as `OJ_DIAG` prints
+  and signal-delivery edits. Keep useful diagnostics only if they are gated or
+  removed before acceptance.
+- Check `exec_with_process`, interpreter/script fallback, user stack layout,
+  `argc/argv/envp/auxv`, signal default/ignored handling, `SIGCHLD` delivery,
+  trap return, and architecture-specific register conventions.
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+- `review_packets/`
+- `scripts/` only for Hermes/workflow evidence capture
+
+Forbidden:
+- Do not submit to the judge.
+- Do not fake pass markers or hardcode test output.
+- Do not leave noisy `OJ_DIAG` output in the accepted final path unless it is
+  explicitly gated and documented.
+- Do not weaken checks for panic/page fault/failure signals.
+- Do not rely on network, warm Cargo cache, global git redirection, or the
+  dirty Mutagen-synced WSL worktree.
+- Do not make local Mac Codex implement kernel fixes.
+
+Acceptance:
+- Root cause of the high-address page fault is written down with evidence.
+- Official-image `--network none` `make all` succeeds from a clean checkout and
+  produces ELF `kernel-rv` and `kernel-la`.
+- A judge-like nested `basic-glibc` reproduction on RISC-V and LoongArch no
+  longer panics at `0xfffffffe7ffffffe` / `0xfffffffe7ffffffc`.
+- Both architectures print basic START/END markers and at least begin counting
+  real `Testing <case> :` lines without kernel panic. Full basic pass is the
+  target; if not achieved, the task must clearly record the next failing syscall
+  or case.
+- Existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` pass, and harness checks still fail
+  on panic/page-fault output.
+- Changes are committed in WSL. Push if credentials are available; otherwise
+  record blocker so Local Codex can publish.
+
+Return must include:
+- Root cause and evidence.
+- Diff stat and modified files.
+- Exact reproduction commands.
+- RV and LA output summaries.
+- Existing harness results.
+- Commit hash.
+- Publication status.
+- If acceptance fails, exact blocker and next follow-up task proposal.

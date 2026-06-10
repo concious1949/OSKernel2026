@@ -60,6 +60,8 @@ REMOTE_RUN_DIR="${HERMES_REMOTE_WORKDIR}/.hermes/runs/${RUN_ID}"
 REMOTE_PACKET="${HERMES_REMOTE_WORKDIR}/.hermes/inbox/${PACKET_BASENAME}"
 
 mkdir -p "${LOCAL_RUN_DIR}"
+printf '%s\n' "${HERMES_REMOTE_WORKDIR}" > "${LOCAL_RUN_DIR}/remote-workdir.txt"
+printf '%s\n' "${REMOTE_RUN_DIR}/codex.log" > "${LOCAL_RUN_DIR}/remote-log.txt"
 
 ssh -n -p "${HERMES_REMOTE_PORT}" "${REMOTE}" \
   "mkdir -p '${HERMES_REMOTE_WORKDIR}/.hermes/inbox' '${REMOTE_RUN_DIR}'"

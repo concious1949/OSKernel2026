@@ -37,7 +37,11 @@ fi
 
 echo "Hermes run started: ${RUN_ID}"
 echo "Local log: ${LOCAL_RUN_DIR}/codex.log"
-echo "Remote log: /home/lenovo/oskernel2025-x/.hermes/runs/${RUN_ID}/codex.log"
+if [[ -f "${LOCAL_RUN_DIR}/remote-log.txt" ]]; then
+  echo "Remote log: $(sed -n '1p' "${LOCAL_RUN_DIR}/remote-log.txt")"
+else
+  echo "Remote log: /home/lenovo/oskernel2025-x/.hermes/runs/${RUN_ID}/codex.log"
+fi
 exit 0
 
 # The remaining finalization path is kept for manual foreground dispatches.

@@ -45,6 +45,7 @@ run_dir = root / ".hermes" / "runs" / run_id
 log_path = run_dir / "codex.log"
 exit_path = run_dir / "exit-status.txt"
 packet_path = root / ".hermes" / "outbox" / f"{run_id}.md"
+remote_log_hint_path = run_dir / "remote-log.txt"
 
 task = run_id
 if run_id.startswith("TASK-"):
@@ -77,13 +78,19 @@ def first_prefix(prefix: str) -> str:
             return line[len(prefix):].strip()
     return ""
 
+remote_log = f"/home/lenovo/oskernel2025-x/.hermes/runs/{run_id}/codex.log"
+if remote_log_hint_path.exists():
+    hinted = remote_log_hint_path.read_text(encoding="utf-8", errors="replace").strip()
+    if hinted:
+        remote_log = hinted
+
 data = {
     "lastUpdated": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
     "runId": run_id,
     "task": task,
     "status": status,
     "localLog": str(log_path),
-    "remoteLog": f"/home/lenovo/oskernel2025-x/.hermes/runs/{run_id}/codex.log",
+    "remoteLog": remote_log,
     "packet": str(packet_path),
     "sessionId": first_prefix("session id: "),
     "model": first_prefix("model: "),
@@ -103,7 +110,7 @@ data = {
             "state": "waiting" if status == "running" else "done",
         },
     ],
-    "logTail": "\n".join(log_text.splitlines()[-80:]),
+    "logTail": "" if status == "running" else "\n".join(log_text.splitlines()[-80:]),
 }
 print(json.dumps(data, ensure_ascii=False, indent=2))
 PY

@@ -19,6 +19,11 @@ if [[ -z "${RUN_ID}" ]]; then
   exit 2
 fi
 
+RUN_HINT_DIR="${ROOT_DIR}/.hermes/runs/${RUN_ID}"
+if [[ -z "${ENV_HERMES_REMOTE_WORKDIR}" && -f "${RUN_HINT_DIR}/remote-workdir.txt" ]]; then
+  ENV_HERMES_REMOTE_WORKDIR="$(sed -n '1p' "${RUN_HINT_DIR}/remote-workdir.txt")"
+fi
+
 HERMES_REMOTE_HOST="${HERMES_REMOTE_HOST:-100.92.143.96}"
 HERMES_REMOTE_PORT="${HERMES_REMOTE_PORT:-2222}"
 HERMES_REMOTE_USER="${HERMES_REMOTE_USER:-lenovo}"
