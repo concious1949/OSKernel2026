@@ -4,6 +4,7 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${HARNESS_DIR}/.." && pwd)"
 
 TEST_GROUP="${TEST_GROUP:-basic}"
+EXPECTED_GROUPS="${EXPECTED_GROUPS:-}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 MEM="${MEM:-1G}"
 SMP="${SMP:-1}"
@@ -208,14 +209,27 @@ check_basic_output() {
     fail 6 "${arch_name} QEMU exited with status ${qemu_status}."
   fi
 
-  grep -Fq '#### OS COMP TEST GROUP START basic ####' "${output_file}" \
-    || fail 4 "${arch_name} output is missing the basic START marker."
-  grep -Fq '#### OS COMP TEST GROUP END basic ####' "${output_file}" \
-    || fail 4 "${arch_name} output is missing the basic END marker."
-
-  if grep -Eiq 'panic|panicked|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|FAIL| test .* fail' "${output_file}"; then
+  if grep -Eiq 'panic|panicked|page fault|page error|kernel page error|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|FAIL| test .* fail' "${output_file}"; then
     fail 5 "${arch_name} output contains a failure signal."
   fi
+
+  local expected_groups="${EXPECTED_GROUPS:-}"
+  if [[ -z "${expected_groups}" ]]; then
+    expected_groups="$(
+      sed -n 's/.*#### OS COMP TEST GROUP START \(basic\(-glibc\|-musl\)\?\) ####.*/\1/p' "${output_file}" \
+        | awk '!seen[$0]++' \
+        | paste -sd, -
+    )"
+  fi
+  expected_groups="${expected_groups:-${TEST_GROUP}}"
+
+  local group
+  for group in ${expected_groups//,/ }; do
+    grep -Fq "#### OS COMP TEST GROUP START ${group} ####" "${output_file}" \
+      || fail 4 "${arch_name} output is missing the ${group} START marker."
+    grep -Fq "#### OS COMP TEST GROUP END ${group} ####" "${output_file}" \
+      || fail 4 "${arch_name} output is missing the ${group} END marker."
+  done
 
   local missing=0
   local test_case
@@ -236,5 +250,5 @@ check_basic_output() {
     fail 5 "${arch_name} basic group did not print all expected pass/case lines."
   fi
 
-  echo "PASS: ${arch_name} basic markers and case lines found"
+  echo "PASS: ${arch_name} ${expected_groups} markers and case lines found"
 }

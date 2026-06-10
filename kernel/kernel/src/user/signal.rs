@@ -9,6 +9,33 @@ use polyhal_trap::trapframe::TrapFrameArgs;
 
 use super::UserTaskContainer;
 
+#[cfg(target_arch = "riscv64")]
+const SIGNAL_RESTORER_CODE: [u8; 8] = [
+    0x93, 0x08, 0xb0, 0x08, // li a7, 139
+    0x73, 0x00, 0x00, 0x00, // ecall
+];
+
+#[cfg(target_arch = "loongarch64")]
+const SIGNAL_RESTORER_CODE: [u8; 8] = [
+    0x0b, 0x2c, 0x82, 0x03, // li.w $a7, 139
+    0x00, 0x00, 0x2b, 0x00, // syscall 0
+];
+
+#[cfg(not(any(target_arch = "riscv64", target_arch = "loongarch64")))]
+const SIGNAL_RESTORER_CODE: [u8; 0] = [];
+
+fn install_signal_restorer(sp: usize) -> usize {
+    let restorer = sp + size_of::<SignalUserContext>();
+    va!(restorer)
+        .slice_mut_with_len(SIGNAL_RESTORER_CODE.len())
+        .copy_from_slice(&SIGNAL_RESTORER_CODE);
+    #[cfg(target_arch = "riscv64")]
+    unsafe {
+        core::arch::asm!("fence.i");
+    }
+    restorer
+}
+
 impl UserTaskContainer {
     pub async fn handle_signal(&self, signal: SignalNum) {
         debug!(
@@ -35,8 +62,15 @@ impl UserTaskContainer {
         let cx_ref = self.task.force_cx_ref();
         // store task_mask and context.
         // alloc space for SignalUserContext at stack and align with 16 bytes.
-        let sp = (cx_ref[TrapFrameArgs::SP] - size_of::<SignalUserContext>()) & !0xF;
+        let sp = (cx_ref[TrapFrameArgs::SP]
+            - size_of::<SignalUserContext>()
+            - SIGNAL_RESTORER_CODE.len())
+            & !0xF;
         let cx = unsafe { (sp as *mut SignalUserContext).as_mut().unwrap() };
+        let restorer = match sigaction.restorer {
+            0 | 1 => install_signal_restorer(sp),
+            restorer => restorer,
+        };
 
         // change task context to do the signal.
         let mut tcb = self.task.tcb.write();
@@ -46,7 +80,7 @@ impl UserTaskContainer {
         tcb.sigmask = sigaction.mask;
         tcb.cx[TrapFrameArgs::SP] = sp;
         tcb.cx[TrapFrameArgs::SEPC] = sigaction.handler;
-        tcb.cx[TrapFrameArgs::RA] = sigaction.restorer;
+        tcb.cx[TrapFrameArgs::RA] = restorer;
         tcb.cx[TrapFrameArgs::ARG0] = signal.num();
         tcb.cx[TrapFrameArgs::ARG1] = 0;
         tcb.cx[TrapFrameArgs::ARG2] = cx as *mut SignalUserContext as usize;

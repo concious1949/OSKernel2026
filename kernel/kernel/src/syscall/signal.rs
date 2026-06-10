@@ -2,7 +2,7 @@ use super::SysResult;
 use crate::{tasks::WaitSignal, user::UserTaskContainer, utils::useref::UserRef};
 use executor::yield_now;
 use libc_types::{
-    internal::SigAction,
+    internal::KernelSigAction,
     signal::SignalNum,
     types::{SigMaskHow, SigSet},
 };
@@ -99,19 +99,22 @@ impl UserTaskContainer {
     pub fn sys_sigaction(
         &self,
         sig: usize,
-        act: UserRef<SigAction>,
-        oldact: UserRef<SigAction>,
+        act: UserRef<KernelSigAction>,
+        oldact: UserRef<KernelSigAction>,
     ) -> SysResult {
-        let signal = SignalNum::from_num(sig);
+        let signal = SignalNum::from_num(sig).ok_or(Errno::EINVAL)?;
+        if matches!(signal, SignalNum::KILL | SignalNum::STOP) {
+            return Err(Errno::EINVAL);
+        }
         debug!(
             "sys_sigaction @ sig: {:?}, act: {}, oldact: {}",
             signal, act, oldact
         );
         if oldact.is_valid() {
-            oldact.write(self.task.pcb.lock().sigaction[sig].clone());
+            oldact.write(self.task.pcb.lock().sigaction[sig].clone().into());
         }
         if act.is_valid() {
-            self.task.pcb.lock().sigaction[sig] = act.read();
+            self.task.pcb.lock().sigaction[sig] = act.read().into();
         }
         Ok(0)
     }

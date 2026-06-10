@@ -1,21 +1,22 @@
 # Handoff
 
-Last updated: 2026-06-10 21:45 Asia/Shanghai
+Last updated: 2026-06-10 22:20 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 21:45 CST
-- Last run: `TASK-018-20260610-162809`
-- Status: completed, but real OJ rerun still scores `0.0` at a later failure
-  stage.
-- Next task: TASK-019 is pending dispatch through Hermes/WSL Codex in a clean
-  remote workdir. Do not auto-submit judge.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-018-20260610-162809/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x-task018/.hermes/runs/TASK-018-20260610-162809/codex.log`
-- Summary: TASK-018 commit `b3cf5a1` is published and fixed the previous
-  `No basic_testcode` stage. The user's 2026-06-10 20:02 +08 OJ rerun enters
-  `basic-glibc`, then both architectures panic in the kernel at high virtual
-  addresses (`0xfffffffe7ffffffe` on RV, `0xfffffffe7ffffffc` on LA). TASK-019
-  should root-cause user exec/trap/signal/stack behavior.
+Last updated: 2026-06-10 22:20 CST
+- Last run: `TASK-019-20260610-213931`
+- Status: completed locally in WSL; commit/push status is recorded in
+  `TASK_QUEUE.md` and `AGENT_LOG.md`.
+- Summary: TASK-019 reproduced the real OJ high-address page fault exactly on
+  the closest full captured sdcard assets. Root cause was a RISC-V/LoongArch
+  `rt_sigaction` ABI mismatch: ByteOS interpreted the kernel sigaction layout as
+  a libc layout and loaded a bogus `sa_restorer` from the signal mask slot. The
+  first `busybox echo` in `basic-glibc` exited, delivered `SIGCHLD` to the
+  shell, and handler return jumped to `0xfffffffe7ffffffe`/`...fffc`. The fix
+  parses the kernel sigaction ABI, installs a small signal-frame `rt_sigreturn`
+  trampoline, and makes `clear_child_tid` cleanup non-panicking on stale
+  pointers. Full nested `basic-glibc` and `basic-musl` now run on both RV and
+  LA with all basic case lines and no kernel panic.
 
 ## Current Goal
 
@@ -34,10 +35,10 @@ GitLab, but the next real OJ rerun still returned `0.0` with the same
 the mismatch as script location/layout, not virtio enumeration or partitioning:
 root-only discovery missed nested `/glibc/basic_testcode.sh` and
 `/musl/basic_testcode.sh`. TASK-018 commit `b3cf5a1` is now on GitLab main.
-The newest OJ rerun no longer misses the script but crashes immediately after
-`#### OS COMP TEST GROUP START basic-glibc ####` with kernel page faults at
-high addresses. Current goal is TASK-019: fix that real OJ basic-glibc page
-fault; do not auto-submit judge.
+TASK-019 fixed the subsequent real OJ `basic-glibc` high-address page fault in
+the local WSL worktree and verified full captured nested basic execution on
+both architectures. Do not auto-submit judge; publish the TASK-019 commit first,
+then wait for the user to rerun OJ manually.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -140,6 +141,27 @@ M1 (full details in `TASK_QUEUE.md` TASK-007..018):
   sdcard root filesystem.
 
 ## Last Known Checks
+
+TASK-019 verification completed locally in WSL:
+- Official image has no `/coursegrader/testdata/sdcard-*.img.gz`; reproduction
+  used closest full captured assets from
+  `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/`.
+- Official-image `--network none` `make -B all` succeeded and produced ELF
+  `kernel-rv` and `kernel-la`.
+- Direct full sdcard QEMU commands for RISC-V and LoongArch both printed
+  `basic-glibc` and `basic-musl` START/END markers plus all real
+  `Testing <case> :` lines through `yield`, with no
+  `0xfffffffe7ffffffe`/`0xfffffffe7ffffffc` panic.
+- Exact existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` passed after copying the captured
+  full images to ignored fixed names `sdcard-rv.img` and `sdcard-la.img`.
+- Harness panic/page-fault detection was checked with a synthetic
+  `kernel page error` log and failed with exit 5.
+- A clean-checkout archive build with empty `CARGO_HOME` and no network passed
+  when using the official image's installed Rustup toolchain. A stricter probe
+  with an empty `HOME` failed because rustup tried to download the pinned
+  toolchain; that is not representative of the judge image, which provides the
+  toolchain.
 
 TASK-018 verification completed locally: clean-checkout official-image
 `--network none` build with empty `CARGO_HOME` and no global git redirection

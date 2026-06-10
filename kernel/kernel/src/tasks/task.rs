@@ -77,6 +77,21 @@ pub struct UserTask {
 }
 
 impl UserTask {
+    fn clear_child_tid(&self, uaddr: usize) {
+        if uaddr == 0 {
+            return;
+        }
+        debug!("write addr: {:#x}", uaddr);
+        if let Some((addr, _)) = self.page_table.translate(VirtAddr::from(uaddr)) {
+            unsafe {
+                addr.get_mut_ptr::<u32>().write(0);
+            }
+            futex_wake(self.pcb.lock().futex_table.clone(), uaddr, 1);
+        } else {
+            debug!("clear_child_tid address is not mapped: {:#x}", uaddr);
+        }
+    }
+
     pub fn release(&self) {
         // Ensure that the task was exited successfully.
         assert!(self.exit_code().is_some() || self.tcb.read().thread_exit_code.is_some());
@@ -243,18 +258,7 @@ impl UserTask {
     pub fn thread_exit(&self, exit_code: usize) {
         let mut tcb_writer = self.tcb.write();
         let uaddr = tcb_writer.clear_child_tid;
-        if uaddr != 0 {
-            debug!("write addr: {:#x}", uaddr);
-            let addr = self
-                .page_table
-                .translate(VirtAddr::from(uaddr))
-                .expect("can't find a valid addr")
-                .0;
-            unsafe {
-                addr.get_mut_ptr::<u32>().write(0);
-            }
-            futex_wake(self.pcb.lock().futex_table.clone(), uaddr, 1);
-        }
+        self.clear_child_tid(uaddr);
         tcb_writer.thread_exit_code = Some(exit_code as u32);
         let exit_signal = tcb_writer.exit_signal;
         drop(tcb_writer);
@@ -489,18 +493,7 @@ impl AsyncTask for UserTask {
     fn exit(&self, exit_code: usize) {
         let tcb_writer = self.tcb.write();
         let uaddr = tcb_writer.clear_child_tid;
-        if uaddr != 0 {
-            debug!("write addr: {:#x}", uaddr);
-            let addr = self
-                .page_table
-                .translate(VirtAddr::from(uaddr))
-                .expect("can't find a valid addr")
-                .0;
-            unsafe {
-                addr.get_mut_ptr::<u32>().write(0);
-            }
-            futex_wake(self.pcb.lock().futex_table.clone(), uaddr, 1);
-        }
+        self.clear_child_tid(uaddr);
         self.pcb.lock().exit_code = Some(exit_code);
         let exit_signal = tcb_writer.exit_signal;
         drop(tcb_writer);

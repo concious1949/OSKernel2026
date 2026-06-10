@@ -62,7 +62,9 @@ Result: Static clone and entry-point inspection completed. Official-image
 build/run testing is blocked until Docker daemon/WSL integration is available.
 AI usage note: Codex performed M0 environment and baseline probing under user
 direction; no baseline was finally locked from static data alone.
-Commit: pending
+Commit: TASK-019 commit created in WSL; exact hash is reported in the task
+return. Push blocked because GitLab HTTPS credentials are unavailable in
+non-interactive WSL (`terminal prompts disabled`).
 
 2026-06-08 19:20 Asia/Shanghai
 Agent: Codex
@@ -530,4 +532,30 @@ Result: TASK-019 pending Hermes dispatch through WSL Codex with
 `HERMES_CODEX_REASONING_EFFORT=xhigh`.
 AI usage note: Local Codex performed boundary review, OJ evidence extraction,
 and workflow coordination only under user direction.
+Commit: pending
+
+2026-06-10 22:20 CST
+Agent: Hermes/Codex
+Task: TASK-019
+Actions: Reproduced the real OJ `basic-glibc` high-address page fault on the
+closest full captured nested sdcard assets; added temporary diagnostics to prove
+the bad PC came from `SIGCHLD` handler return through a bogus restorer; removed
+diagnostics and fixed the kernel signal ABI/trap-return path. Also made
+`clear_child_tid` cleanup best-effort so stale/unmapped user pointers do not
+panic the kernel, and updated the harness to validate captured
+`basic-glibc`/`basic-musl` marker names while still failing on panic/page-fault
+output.
+Commands: official-image `make -B all`; direct QEMU against copied
+`/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img` and
+`sdcard-loongarch64.img`; exact
+`TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and `run-la.sh` after copying those
+assets to ignored fixed names; synthetic harness panic/page-fault check;
+clean-checkout archive build with empty `CARGO_HOME`.
+Result: completed locally. Full captured nested `basic-glibc` and `basic-musl`
+run on both RISC-V and LoongArch, printing all basic `Testing <case> :` lines
+through `yield` with no kernel panic. Official-image build produces ELF
+`kernel-rv` and `kernel-la`.
+AI usage note: Codex performed scoped TASK-019 investigation, diagnostics,
+kernel repair, harness hardening, and verification under Hermes task
+instructions.
 Commit: pending

@@ -1000,7 +1000,7 @@ Post-OJ review:
 
 ### TASK-019: Fix real OJ basic-glibc kernel page fault
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -1086,3 +1086,42 @@ Return must include:
 - Commit hash.
 - Publication status.
 - If acceptance fails, exact blocker and next follow-up task proposal.
+
+Result:
+- Root cause: the real `basic-glibc` shell installs a `SIGCHLD` handler through
+  `rt_sigaction`. ByteOS read that user pointer as libc `struct sigaction`
+  (`handler, flags, restorer, mask`), but RISC-V/LoongArch Linux
+  `rt_sigaction` uses the kernel ABI layout (`handler, flags, mask`) with no
+  `sa_restorer` field. Diagnostic prints on the captured full sdcard showed
+  `SIGCHLD handler=0x6430c` and `restorer=0xfffffffe7fffffff`; returning from
+  the handler jumped through that bogus restorer, producing exactly the OJ PCs
+  `0xfffffffe7ffffffe` on RISC-V and `0xfffffffe7ffffffc` on LoongArch.
+- Fix: parse `rt_sigaction` with an explicit kernel ABI struct, install a small
+  per-signal-frame `rt_sigreturn` trampoline for RISC-V and LoongArch, and make
+  `clear_child_tid` cleanup best-effort instead of panicking on stale/unmapped
+  user pointers. Temporary `OJ_DIAG` prints were removed before acceptance.
+- Reproduction asset: official `/coursegrader/testdata/sdcard-*.img.gz` was not
+  present inside `zhouzhouyi/os-contest:20260510`; the closest available full
+  judge-like assets were copied from
+  `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img`
+  and `sdcard-loongarch64.img`. They contain nested `/glibc` and `/musl`
+  scripts with `basic-glibc`/`basic-musl` markers.
+- Verification: official-image `--network none` forced build passed
+  `make -B all` and produced ELF `kernel-rv` and `kernel-la`; clean-checkout
+  archive build from the final commit passed with empty `CARGO_HOME`.
+- Judge-like full sdcard QEMU reproductions passed on both architectures:
+  `basic-glibc` and `basic-musl` START/END markers printed, all real
+  `Testing <case> :` lines through `yield` printed, and no high-address panic
+  or kernel panic appeared.
+- Existing exact `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` passed after the full captured
+  images were copied to ignored fixed names `sdcard-rv.img` and
+  `sdcard-la.img`. A prior exact run in the fresh workdir failed before boot
+  only because no test image or testcase directory existed there.
+- Harness still fails on panic/page-fault output; a synthetic checker input with
+  `kernel page error: 0xfffffffe7ffffffe` exited 5.
+- Commit: TASK-019 commit created in WSL; exact hash is reported in the task
+  return.
+- Publication: blocked in WSL; `GIT_TERMINAL_PROMPT=0 git push origin main`
+  failed with `fatal: could not read Username for 'https://gitlab.eduxiji.net':
+  terminal prompts disabled`.
