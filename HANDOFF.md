@@ -1,12 +1,12 @@
 # Handoff
 
-Last updated: 2026-06-10 22:20 Asia/Shanghai
+Last updated: 2026-06-10 22:38 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 22:20 CST
+Last updated: 2026-06-10 22:38 CST
 - Last run: `TASK-019-20260610-213931`
-- Status: completed locally in WSL; commit/push status is recorded in
-  `TASK_QUEUE.md` and `AGENT_LOG.md`.
+- Status: completed and published to GitLab.
+- Published commit: `5edbc79a5d548394ebb81bff4afd97016b6e0559`
 - Summary: TASK-019 reproduced the real OJ high-address page fault exactly on
   the closest full captured sdcard assets. Root cause was a RISC-V/LoongArch
   `rt_sigaction` ABI mismatch: ByteOS interpreted the kernel sigaction layout as
@@ -37,8 +37,8 @@ root-only discovery missed nested `/glibc/basic_testcode.sh` and
 `/musl/basic_testcode.sh`. TASK-018 commit `b3cf5a1` is now on GitLab main.
 TASK-019 fixed the subsequent real OJ `basic-glibc` high-address page fault in
 the local WSL worktree and verified full captured nested basic execution on
-both architectures. Do not auto-submit judge; publish the TASK-019 commit first,
-then wait for the user to rerun OJ manually.
+both architectures. Commit `5edbc79a5d548394ebb81bff4afd97016b6e0559` is now on
+GitLab `main`. Do not auto-submit judge; wait for the user to rerun OJ manually.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission

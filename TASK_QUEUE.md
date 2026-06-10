@@ -1120,8 +1120,6 @@ Result:
   only because no test image or testcase directory existed there.
 - Harness still fails on panic/page-fault output; a synthetic checker input with
   `kernel page error: 0xfffffffe7ffffffe` exited 5.
-- Commit: TASK-019 commit created in WSL; exact hash is reported in the task
-  return.
-- Publication: blocked in WSL; `GIT_TERMINAL_PROMPT=0 git push origin main`
-  failed with `fatal: could not read Username for 'https://gitlab.eduxiji.net':
-  terminal prompts disabled`.
+- Commit: `5edbc79a5d548394ebb81bff4afd97016b6e0559`.
+- Publication: completed by Local Codex at the task boundary. GitLab `main`
+  now points to `5edbc79a5d548394ebb81bff4afd97016b6e0559`.
