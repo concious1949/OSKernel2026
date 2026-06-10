@@ -31,10 +31,10 @@ The contest build path must eventually satisfy:
 The local harness must eventually verify:
 
 - The official QEMU command can boot the produced kernel.
-- The RISC-V command matches the contest README:
-  `qemu-system-riscv64 -machine virt -kernel {os_file} -m {mem} -nographic -smp {smp} -bios default -drive file={fs},if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device,netdev=net -netdev user,id=net -rtc base=utc`, with the documented optional `disk.img` drive appended only when that file exists.
-- The LoongArch command uses the official image's supported PCI virtio form:
-  `qemu-system-loongarch64 -kernel {os_file} -m {mem} -nographic -smp {smp} -drive file={fs},if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=udp::5555-:5555 -rtc base=utc`, with the optional `disk-la.img` drive appended as `-drive file=disk-la.img,if=none,format=raw,id=x1 -device virtio-blk-pci,drive=x1` only when that file exists. The contest README's LoongArch `bus=virtio-mmio-bus.N` text is not accepted by the official image QEMU and fails before boot.
+- The RISC-V harness reproduces the OJ-shaped fixed image path:
+  `qemu-system-riscv64 -machine virt -kernel kernel-rv -m 1G -nographic -smp 1 -bios default -drive file=sdcard-rv.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device,netdev=net -netdev user,id=net -rtc base=utc`.
+- The LoongArch harness reproduces the OJ-shaped fixed image path:
+  `qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=sdcard-la.img,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0 -rtc base=utc`.
 - Test output contains required group markers:
   `#### OS COMP TEST GROUP START <name> ####`
   and
@@ -49,7 +49,7 @@ False green placeholder kernels are not acceptable.
 
 | Group | Harness evidence required | Current status |
 |---|---|---|
-| basic | QEMU exits 0; output contains exact `basic` START/END markers; output contains every `Testing <case> :` line from `basic/run-all.sh` (`brk`, `chdir`, `clone`, `close`, `dup2`, `dup`, `execve`, `exit`, `fork`, `fstat`, `getcwd`, `getdents`, `getpid`, `getppid`, `gettimeofday`, `mkdir_`, `mmap`, `mount`, `munmap`, `openat`, `open`, `pipe`, `read`, `times`, `umount`, `uname`, `unlink`, `wait`, `waitpid`, `write`, `yield`); output has no failure signal. | Green for RISC-V and LoongArch in the official image as of TASK-015. |
+| basic | QEMU exits 0; output contains exact `basic` START/END markers; output contains every `Testing <case> :` line from `basic/run-all.sh` (`brk`, `chdir`, `clone`, `close`, `dup2`, `dup`, `execve`, `exit`, `fork`, `fstat`, `getcwd`, `getdents`, `getpid`, `getppid`, `gettimeofday`, `mkdir_`, `mmap`, `mount`, `munmap`, `openat`, `open`, `pipe`, `read`, `times`, `umount`, `uname`, `unlink`, `wait`, `waitpid`, `write`, `yield`); output has no failure signal. | Green for RISC-V and LoongArch in the official image, including fixed-name `sdcard-rv.img`/`sdcard-la.img` OJ reproduction, as of TASK-017. |
 | busybox | START/END `busybox`; each command in `busybox_cmd.txt` emits its success line and no fail line. | Pending. |
 | libctest | START/END `libctest`; static and dynamic libc test scripts both run to completion without failure output. | Pending. |
 | lua | START/END `lua`; each Lua script emits a success line and no fail line. | Pending. |

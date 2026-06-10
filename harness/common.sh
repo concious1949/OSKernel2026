@@ -7,6 +7,7 @@ TEST_GROUP="${TEST_GROUP:-basic}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 MEM="${MEM:-1G}"
 SMP="${SMP:-1}"
+KEEP_TEST_IMAGE="${KEEP_TEST_IMAGE:-1}"
 
 CLEANUP_PATHS=()
 
@@ -60,6 +61,7 @@ default_testcase_dir() {
 
 build_basic_test_image() {
   local arch="$1"
+  local image="${2:-}"
   local testcase_dir="${TESTCASE_DIR:-$(default_testcase_dir "${arch}")}"
   local script="${ROOT_DIR}/contest_capture/raw/github/scripts/basic/basic_testcode.sh"
 
@@ -70,11 +72,16 @@ build_basic_test_image() {
 
   need_command mkfs.ext4
 
-  local staging image image_mb
+  local staging image_mb
   staging="$(mktemp -d)"
-  image="$(mktemp "${TMPDIR:-/tmp}/oskernel-${arch}-basic.XXXXXX.img")"
+  if [[ -z "${image}" ]]; then
+    image="$(mktemp "${TMPDIR:-/tmp}/oskernel-${arch}-basic.XXXXXX.img")"
+  fi
   image_mb="${TEST_IMAGE_MB:-96}"
-  CLEANUP_PATHS+=("${staging}" "${image}")
+  CLEANUP_PATHS+=("${staging}")
+  if [[ "${KEEP_TEST_IMAGE}" != "1" ]]; then
+    CLEANUP_PATHS+=("${image}")
+  fi
 
   mkdir -p "${staging}/rootfs"
   cp -a "${testcase_dir}/busybox" "${staging}/rootfs/"
@@ -85,13 +92,24 @@ build_basic_test_image() {
   if [[ -d "${testcase_dir}/bin" ]]; then
     cp -a "${testcase_dir}/bin" "${staging}/rootfs/"
   fi
+  sed -i '/^cd basic$/d' "${staging}/rootfs/basic/run-all.sh"
   cp "${script}" "${staging}/rootfs/basic_testcode.sh"
   chmod +x "${staging}/rootfs/basic_testcode.sh"
   find "${staging}/rootfs" -name '._*' -delete
 
+  rm -f "${image}"
   dd if=/dev/zero of="${image}" bs=1M count="${image_mb}" >/dev/null 2>&1
   mkfs.ext4 -q -b 4096 -F -O ^metadata_csum_seed -d "${staging}/rootfs" "${image}"
   echo "${image}"
+}
+
+oj_image_path() {
+  local arch="$1"
+  case "${arch}" in
+    rv) echo "${ROOT_DIR}/sdcard-rv.img" ;;
+    la) echo "${ROOT_DIR}/sdcard-la.img" ;;
+    *) fail 2 "unknown harness architecture ${arch}" ;;
+  esac
 }
 
 resolve_test_image() {
@@ -106,7 +124,7 @@ resolve_test_image() {
     fail 2 "automatic image creation only supports TEST_GROUP=basic; set TEST_IMAGE for ${TEST_GROUP}."
   fi
 
-  build_basic_test_image "${arch}"
+  build_basic_test_image "${arch}" "$(oj_image_path "${arch}")"
 }
 
 print_qemu_command() {
@@ -132,7 +150,7 @@ check_basic_output() {
   grep -Fq '#### OS COMP TEST GROUP END basic ####' "${output_file}" \
     || fail 4 "${arch_name} output is missing the basic END marker."
 
-  if grep -Eiq 'panic|panicked|unknown command|could not be run|No basic_testcode|not found|FAIL| test .* fail' "${output_file}"; then
+  if grep -Eiq 'panic|panicked|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|FAIL| test .* fail' "${output_file}"; then
     fail 5 "${arch_name} output contains a failure signal."
   fi
 

@@ -6,6 +6,8 @@
 # Build outputs
 kernel-rv
 kernel-la
+sdcard-rv.img
+sdcard-la.img
 disk.img
 disk-la.img
 *.o

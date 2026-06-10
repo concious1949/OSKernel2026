@@ -24,16 +24,9 @@ qemu_cmd=(
   -device virtio-blk-pci,drive=x0
   -no-reboot
   -device virtio-net-pci,netdev=net0
-  -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=udp::5555-:5555
+  -netdev user,id=net0
   -rtc base=utc
 )
-
-if [[ -f "${ROOT_DIR}/disk-la.img" ]]; then
-  qemu_cmd+=(
-    -drive "file=${ROOT_DIR}/disk-la.img,if=none,format=raw,id=x1"
-    -device virtio-blk-pci,drive=x1
-  )
-fi
 
 print_qemu_command "${qemu_cmd[@]}"
 set +e

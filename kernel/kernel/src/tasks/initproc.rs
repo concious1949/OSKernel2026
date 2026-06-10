@@ -55,6 +55,17 @@ async fn command(cmd: &str) -> Option<usize> {
     }
 }
 
+async fn script_command(script: &str) -> Option<usize> {
+    let cmd = String::from("busybox sh ") + script;
+    match command(&cmd).await {
+        Some(code) => Some(code),
+        None => {
+            let fallback = String::from("/busybox sh ") + script;
+            command(&fallback).await
+        }
+    }
+}
+
 fn test_group(script: &str) -> Option<&str> {
     let group = script.strip_suffix("_testcode.sh")?;
     if group.is_empty() || group.starts_with("._") {
@@ -104,25 +115,12 @@ fn scan_test_scripts() -> Vec<String> {
 }
 
 async fn run_test_script(script: &str, group: &str) {
-    if group == "basic" {
-        println!("#### OS COMP TEST GROUP START basic ####");
-        let exit_code = command("busybox sh basic/run-all.sh").await;
-        if let Some(code) = exit_code {
-            info!("test script basic/run-all.sh exited with {}", code);
-        } else {
-            println!("test script basic/run-all.sh could not be run");
-        }
-        println!("#### OS COMP TEST GROUP END basic ####");
-        return;
-    }
-
     let script_prints_markers = script_contains_markers(script);
     if !script_prints_markers {
         println!("#### OS COMP TEST GROUP START {} ####", group);
     }
 
-    let cmd = String::from("busybox sh ") + script;
-    let exit_code = command(&cmd).await;
+    let exit_code = script_command(script).await;
     if let Some(code) = exit_code {
         info!("test script {} exited with {}", script, code);
     } else {

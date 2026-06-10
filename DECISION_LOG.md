@@ -102,9 +102,7 @@ Status: DECIDED 2026-06-09 by TASK-014 official-image probe.
 
 Decision:
 Use the official-image-supported LoongArch PCI virtio command in the harness:
-`qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=<basic-img>,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0,hostfwd=tcp::5555-:5555,hostfwd=udp::5555-:5555 -rtc base=utc`.
-If `disk-la.img` exists, append
-`-drive file=disk-la.img,if=none,format=raw,id=x1 -device virtio-blk-pci,drive=x1`.
+`qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=sdcard-la.img,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0 -rtc base=utc`.
 
 Reason:
 The contest README-shaped LoongArch command attaches `virtio-blk-pci` to
@@ -114,3 +112,8 @@ rejects that before boot with `Bus 'virtio-mmio-bus.0' not found`.
 `virtio-net-pci` as PCI devices, and the default LoongArch `virt` machine
 accepts them without an explicit bus. This also matches ByteOS's previously
 verified `loongarch64-qemu run` command shape.
+
+Update from TASK-017:
+The OJ run uses fixed `sdcard-la.img` as the only block device and no `hostfwd`
+arguments. The harness now mirrors that shape so local green gates cover the
+same rootfs discovery path the judge uses.

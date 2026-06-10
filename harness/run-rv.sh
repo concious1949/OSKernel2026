@@ -30,13 +30,6 @@ qemu_cmd=(
   -rtc base=utc
 )
 
-if [[ -f "${ROOT_DIR}/disk.img" ]]; then
-  qemu_cmd+=(
-    -drive "file=${ROOT_DIR}/disk.img,if=none,format=raw,id=x1"
-    -device virtio-blk-device,drive=x1,bus=virtio-mmio-bus.1
-  )
-fi
-
 print_qemu_command "${qemu_cmd[@]}"
 set +e
 timeout "${TIMEOUT_SECONDS}" "${qemu_cmd[@]}" >"${OUTPUT_FILE}" 2>&1
