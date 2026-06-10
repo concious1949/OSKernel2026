@@ -1,20 +1,21 @@
 # Handoff
 
-Last updated: 2026-06-10 16:10 Asia/Shanghai
+Last updated: 2026-06-10 18:20 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 16:10 CST
-- Last run: `TASK-017-20260610-131953`
-- Status: failed acceptance after real OJ rerun.
-- Next task: `TASK-018` is pending dispatch through Hermes/WSL Codex in a clean
-  remote workdir. Do not auto-submit judge.
+Last updated: 2026-06-10 18:20 CST
+- Last run: `TASK-018-20260610-162809`
+- Status: completed locally; publication blocked.
+- Next task: publish the local TASK-018 commit from an environment with GitLab
+  HTTPS credentials. Do not auto-submit judge.
 - Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-017-20260610-131953/codex.log`
 - Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-017-20260610-131953/codex.log`
 - Summary: TASK-017 landed and was pushed at `695ba9c`, but the user's real OJ
-  rerun on 2026-06-10 around 15:53 +08:00 still scored `0.0`. Both RISC-V and
-  LoongArch boot outputs still end with `No basic_testcode.sh found on root
-  filesystem`. TASK-017 was a false green; TASK-018 must root-cause the real
-  judge image/layout mismatch.
+  rerun on 2026-06-10 around 15:53 +08:00 still scored `0.0`. TASK-018 found
+  TASK-017's false green: the harness generated only flat `/basic_testcode.sh`,
+  while available contest-like sdcard assets place `basic_testcode.sh` under
+  `/glibc` and `/musl`. The kernel has been updated to discover one-level
+  nested scripts and run them with the correct cwd.
 
 ## Current Goal
 
@@ -29,9 +30,11 @@ failure and was published to GitLab. TASK-012 is now completed as a pipeline
 proof because OJ returned a valid completed score report, but the score is
 `0.0`. TASK-017 attempted to fix judge sdcard discovery and was pushed to
 GitLab, but the next real OJ rerun still returned `0.0` with the same
-`No basic_testcode.sh found on root filesystem` symptom. Current goal is
-TASK-018: root-cause why TASK-017 false-greened and fix the real judge
-image/layout mismatch; do not auto-submit judge.
+`No basic_testcode.sh found on root filesystem` symptom. TASK-018 identified
+the mismatch as script location/layout, not virtio enumeration or partitioning:
+root-only discovery missed nested `/glibc/basic_testcode.sh` and
+`/musl/basic_testcode.sh`. The current goal is to finish TASK-018 verification,
+commit, and publish if credentials are available; do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -128,20 +131,24 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 
 ## Open Tasks
 
-M1 (full details in `TASK_QUEUE.md` TASK-007..012):
-- TASK-017 is blocked before execution by remote WSL SSH timeout. It targets the
-  OJ runtime failure where both architectures boot but cannot find
-  `basic_testcode.sh` on the external sdcard root filesystem.
+M1 (full details in `TASK_QUEUE.md` TASK-007..018):
+- TASK-018 is in final verification. It targets the OJ runtime failure where
+  both architectures boot but cannot find `basic_testcode.sh` on the external
+  sdcard root filesystem.
 
 ## Last Known Checks
 
-TASK-016 verification reported that a fresh fixed clone in the official image,
-with `--network none`, empty `CARGO_HOME`, no global git redirection, and no
-Cargo git checkout cache, passed `make all`, produced ELF `kernel-rv` and
-`kernel-la`, and both basic harnesses exited 0.
-OJ rerun on 2026-06-10 compiled successfully and ran both QEMU commands. RISC-V
-and LoongArch both printed `No basic_testcode.sh found on root filesystem`,
-causing all basic cases and total score to be `0.0`.
+TASK-018 verification completed locally: clean-checkout official-image
+`--network none` build with empty `CARGO_HOME` and no global git redirection
+passed `make all`, produced ELF `kernel-rv` and `kernel-la`, and both
+nested-layout harness runs exited 0 with exact `basic` markers and all required
+case lines. Existing exact `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+`run-la.sh` also passed by reusing validated nested fixed-name images. Direct
+starry-next sdcard diagnostics now find nested scripts but hit a separate page
+fault before the first case, so they are recorded as layout evidence rather than
+this task's pass oracle. A local TASK-018 commit exists; push failed because
+GitLab HTTPS credentials are unavailable in this non-interactive WSL session
+after one TLS handshake failure and one username prompt failure.
 
 ## Do Not Repeat
 

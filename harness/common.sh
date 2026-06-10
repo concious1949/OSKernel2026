@@ -8,6 +8,7 @@ TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 MEM="${MEM:-1G}"
 SMP="${SMP:-1}"
 KEEP_TEST_IMAGE="${KEEP_TEST_IMAGE:-1}"
+TEST_IMAGE_LAYOUT="${TEST_IMAGE_LAYOUT:-nested}"
 
 CLEANUP_PATHS=()
 
@@ -84,23 +85,49 @@ build_basic_test_image() {
   fi
 
   mkdir -p "${staging}/rootfs"
-  cp -a "${testcase_dir}/busybox" "${staging}/rootfs/"
-  cp -a "${testcase_dir}/basic" "${staging}/rootfs/"
-  if [[ -f "${testcase_dir}/libc.so" ]]; then
-    cp -a "${testcase_dir}/libc.so" "${staging}/rootfs/"
-  fi
-  if [[ -d "${testcase_dir}/bin" ]]; then
-    cp -a "${testcase_dir}/bin" "${staging}/rootfs/"
-  fi
-  sed -i '/^cd basic$/d' "${staging}/rootfs/basic/run-all.sh"
-  cp "${script}" "${staging}/rootfs/basic_testcode.sh"
-  chmod +x "${staging}/rootfs/basic_testcode.sh"
-  find "${staging}/rootfs" -name '._*' -delete
+  case "${TEST_IMAGE_LAYOUT}" in
+    flat)
+      copy_basic_payload "${testcase_dir}" "${staging}/rootfs" "${script}" "basic"
+      ;;
+    nested)
+      copy_basic_payload "${testcase_dir}" "${staging}/rootfs/glibc" "${script}" "basic"
+      copy_basic_payload "${testcase_dir}" "${staging}/rootfs/musl" "${script}" "basic"
+      ;;
+    *)
+      fail 2 "unsupported TEST_IMAGE_LAYOUT=${TEST_IMAGE_LAYOUT}; expected flat or nested."
+      ;;
+  esac
 
   rm -f "${image}"
   dd if=/dev/zero of="${image}" bs=1M count="${image_mb}" >/dev/null 2>&1
   mkfs.ext4 -q -b 4096 -F -O ^metadata_csum_seed -d "${staging}/rootfs" "${image}"
   echo "${image}"
+}
+
+copy_basic_payload() {
+  local testcase_dir="$1"
+  local destination="$2"
+  local script="$3"
+  local marker_group="$4"
+
+  mkdir -p "${destination}"
+  cp -a "${testcase_dir}/busybox" "${destination}/"
+  cp -a "${testcase_dir}/basic" "${destination}/"
+  if [[ -f "${testcase_dir}/libc.so" ]]; then
+    cp -a "${testcase_dir}/libc.so" "${destination}/"
+  fi
+  if [[ -d "${testcase_dir}/bin" ]]; then
+    cp -a "${testcase_dir}/bin" "${destination}/"
+  fi
+
+  cp "${script}" "${destination}/basic_testcode.sh"
+  chmod +x "${destination}/basic_testcode.sh"
+  sed -i '/^cd basic$/d' "${destination}/basic/run-all.sh"
+  sed -i \
+    -e "s/#### OS COMP TEST GROUP START basic ####/#### OS COMP TEST GROUP START ${marker_group} ####/" \
+    -e "s/#### OS COMP TEST GROUP END basic ####/#### OS COMP TEST GROUP END ${marker_group} ####/" \
+    "${destination}/basic_testcode.sh"
+  find "${destination}" -name '._*' -delete
 }
 
 oj_image_path() {
@@ -116,6 +143,7 @@ resolve_test_image() {
   local arch="$1"
   if [[ -n "${TEST_IMAGE:-}" ]]; then
     [[ -f "${TEST_IMAGE}" ]] || fail 2 "TEST_IMAGE=${TEST_IMAGE} does not exist."
+    validate_test_image_layout "${TEST_IMAGE}"
     echo "${TEST_IMAGE}"
     return
   fi
@@ -124,7 +152,42 @@ resolve_test_image() {
     fail 2 "automatic image creation only supports TEST_GROUP=basic; set TEST_IMAGE for ${TEST_GROUP}."
   fi
 
-  build_basic_test_image "${arch}" "$(oj_image_path "${arch}")"
+  local testcase_dir image
+  testcase_dir="${TESTCASE_DIR:-$(default_testcase_dir "${arch}")}"
+  image="$(oj_image_path "${arch}")"
+  if [[ -d "${testcase_dir}" ]]; then
+    TESTCASE_DIR="${testcase_dir}" build_basic_test_image "${arch}" "${image}"
+    return
+  fi
+
+  if [[ -f "${image}" ]]; then
+    validate_test_image_layout "${image}"
+    echo "${image}"
+    return
+  fi
+
+  fail 2 "no TEST_IMAGE was provided, ${testcase_dir} is missing, and ${image} does not exist."
+}
+
+validate_test_image_layout() {
+  local image="$1"
+  need_command debugfs
+
+  case "${TEST_IMAGE_LAYOUT}" in
+    flat)
+      debugfs -R 'stat /basic_testcode.sh' "${image}" >/dev/null 2>&1 \
+        || fail 2 "${image} does not contain /basic_testcode.sh for TEST_IMAGE_LAYOUT=flat."
+      ;;
+    nested)
+      debugfs -R 'stat /glibc/basic_testcode.sh' "${image}" >/dev/null 2>&1 \
+        || fail 2 "${image} does not contain /glibc/basic_testcode.sh for TEST_IMAGE_LAYOUT=nested."
+      debugfs -R 'stat /musl/basic_testcode.sh' "${image}" >/dev/null 2>&1 \
+        || fail 2 "${image} does not contain /musl/basic_testcode.sh for TEST_IMAGE_LAYOUT=nested."
+      ;;
+    *)
+      fail 2 "unsupported TEST_IMAGE_LAYOUT=${TEST_IMAGE_LAYOUT}; expected flat or nested."
+      ;;
+  esac
 }
 
 print_qemu_command() {

@@ -117,3 +117,22 @@ Update from TASK-017:
 The OJ run uses fixed `sdcard-la.img` as the only block device and no `hostfwd`
 arguments. The harness now mirrors that shape so local green gates cover the
 same rootfs discovery path the judge uses.
+
+### DECISION-004: Basic Test Script Discovery Layout
+
+Status: DECIDED 2026-06-10 by TASK-018 evidence.
+
+Decision:
+Discover `*_testcode.sh` files at the root of the test filesystem and one level
+below root, including ABI subdirectories such as `/glibc` and `/musl`. Run each
+script with its containing directory as the user task cwd.
+
+Reason:
+TASK-017 only tested a flat generated image with `/basic_testcode.sh`. Available
+contest-like sdcard captures under `.m0-baselines/starry-next/` have only
+`glibc/` and `musl/` at `/`, with `basic_testcode.sh`, `busybox`, and `basic/`
+inside those directories. A root-only scan exactly explains the real OJ
+`No basic_testcode.sh found on root filesystem` output after commit `695ba9c`.
+The contest README says the judge disk is flat EXT4 with no partition table;
+diagnostic MBR/GPT images failed at EXT4 mount instead of reaching the
+`No basic_testcode` path, so partitioning is not the observed mismatch.

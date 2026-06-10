@@ -9,7 +9,7 @@ mod stack;
 mod task;
 
 use self::initproc::initproc;
-use crate::{consts::USER_WORK_DIR, syscall::NET_SERVER, user::entry::user_entry};
+use crate::{syscall::NET_SERVER, user::entry::user_entry};
 use alloc::{
     string::String,
     sync::Weak,
@@ -56,13 +56,18 @@ pub fn run_tasks() {
     DEFAULT_EXECUTOR.run()
 }
 
-pub async fn add_user_task(filename: &str, args: Vec<&str>, envp: Vec<&str>) -> TaskId {
+pub async fn add_user_task_with_cwd(
+    work_dir: PathBuf,
+    filename: &str,
+    args: Vec<&str>,
+    envp: Vec<&str>,
+) -> TaskId {
     let curr_task = current_task();
-    let task = UserTask::new(Weak::new(), USER_WORK_DIR);
+    let task = UserTask::new(Weak::new(), work_dir.clone());
     task.before_run();
     exec_with_process(
         task.clone(),
-        PathBuf::empty(),
+        work_dir,
         String::from(filename),
         args.into_iter().map(String::from).collect(),
         envp.into_iter().map(String::from).collect(),

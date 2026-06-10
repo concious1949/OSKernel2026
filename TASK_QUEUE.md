@@ -841,7 +841,7 @@ Post-result review:
 
 ### TASK-018: Root-cause real OJ sdcard discovery false green
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -931,3 +931,45 @@ Return must include:
 - Commit hash.
 - Publication status.
 - If acceptance fails, exact blocker and the next follow-up task proposal.
+
+Investigation notes:
+- Real judge sdcard images were not available in this WSL task checkout, and no
+  copied `Riscv输出 (1).txt` / `LoongArch输出 (1).txt` files were found under
+  the workspace or `/mnt/c/Users`. The task-provided OJ symptom was used as the
+  OJ-output evidence.
+- `contest_capture/raw/github/testsuits_README.md` says the judge test disk is
+  raw EXT4 with no partition table. Diagnostic MBR/GPT-partitioned images
+  failed during EXT4 mount with error `95`, not with `No basic_testcode.sh
+  found`, so partitioning is not the observed false-green cause.
+- Available captured contest-like sdcard assets under the sibling synchronized
+  workspace, including
+  `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img`,
+  have root entries `glibc/` and `musl/`; each contains `basic_testcode.sh`,
+  `busybox`, and `basic/`. TASK-017's local flat image had
+  `/basic_testcode.sh` at root, so a root-only scanner passed locally while the
+  real nested layout still printed `No basic_testcode.sh found`.
+- The TASK-018 fix scans root plus first-level directories and runs scripts
+  with their containing directory as cwd so relative `./busybox` and
+  `cd ./basic` paths resolve correctly. Harness images now default to nested
+  `/glibc` and `/musl` layout and validate that layout before reusing existing
+  `sdcard-rv.img` / `sdcard-la.img`.
+
+Result:
+- Root cause: TASK-017 false-greened because it generated only a flat
+  `/basic_testcode.sh` image. Available contest-like sdcard assets use nested
+  `/glibc/basic_testcode.sh` and `/musl/basic_testcode.sh`, so the old root-only
+  scanner still printed `No basic_testcode.sh found` on the real OJ layout.
+- Fix: kernel discovery scans root plus first-level directories; scripts run
+  with their containing directory as cwd; non-ELF script fallback locates
+  BusyBox in cwd or parent before `/busybox`; harness defaults to nested
+  `/glibc` and `/musl` images and validates reused images with `debugfs`.
+- Verification: clean-checkout official-image `--network none` build with empty
+  `CARGO_HOME` and no global git redirection passed `make all`, produced ELF
+  `kernel-rv` and `kernel-la`, and both nested-layout harness runs exited 0
+  with exact `basic` START/END markers and every required case line. Existing
+  exact `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and `run-la.sh` also passed
+  by reusing validated nested fixed-name images.
+- Publication blocked in WSL because `git push origin main` first failed with
+  `gnutls_handshake() failed: The TLS connection was non-properly terminated`,
+  then failed with `could not read Username for 'https://gitlab.eduxiji.net':
+  No such device or address`.

@@ -27,7 +27,9 @@ Commands: local file inspection; workflow file creation.
 Result: In progress.
 AI usage note: Codex generated workflow documentation and harness scaffold
 under user direction.
-Commit: pending
+Commit: local TASK-018 commit created; push blocked because GitLab HTTPS
+credentials are unavailable in this non-interactive WSL session after an
+initial TLS handshake failure and a retry reporting `could not read Username`.
 
 2026-06-09 13:58:44 CST
 Agent: Local Codex
@@ -473,4 +475,33 @@ Result: TASK-018 pending Hermes dispatch through WSL Codex with
 `HERMES_CODEX_REASONING_EFFORT=xhigh`.
 AI usage note: Local Codex performed boundary review and workflow coordination
 only under user direction.
+Commit: pending
+
+2026-06-10 16:28 CST
+Agent: Hermes/Codex
+Task: TASK-018
+Actions: Root-caused TASK-017's real-OJ false green. Inspected
+`contest_capture/`, verified no real judge sdcard images or downloaded OJ output
+text files were available in this WSL checkout, and inspected available
+contest-like sdcard captures under the sibling synchronized workspace. Found
+that the captured sdcard root contains `glibc/` and `musl/`, each with its own
+`basic_testcode.sh`, while TASK-017 only tested a flat root
+`/basic_testcode.sh`. Fixed kernel discovery to scan first-level directories,
+made test-script execution cwd-aware, and updated the harness to generate and
+validate nested `/glibc` and `/musl` images by default.
+Commands: `debugfs -R 'ls -l /' /home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img`;
+`debugfs -R 'ls -l /glibc' ...`; `debugfs -R 'ls -l /musl' ...`; official-image
+`make -B all`; nested and flat `run-rv.sh`/`run-la.sh`; direct starry-next
+sdcard QEMU diagnostics; MBR partition diagnostic.
+Result: completed. Clean-checkout official-image `--network none` build with
+empty `CARGO_HOME` and no global git redirection passed `make all`, produced
+ELF `kernel-rv` and `kernel-la`, and both nested-layout harness runs exited 0
+with exact `basic` START/END markers and all required case lines. Existing
+exact `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and `run-la.sh` also passed by
+reusing validated nested fixed-name images. Flat regression passed. Full
+starry-next sdcard diagnostics no longer miss script discovery but hit a
+separate page fault after starting the nested script, so that image is recorded
+as layout evidence rather than a pass oracle.
+AI usage note: Codex performed the scoped TASK-018 investigation, code repair,
+harness hardening, and verification under Hermes task instructions.
 Commit: pending
