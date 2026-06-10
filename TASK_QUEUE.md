@@ -718,7 +718,7 @@ Result:
 
 ### TASK-017: Fix OJ sdcard rootfs test script discovery
 
-Status: blocked
+Status: failed
 Executor: Hermes/Codex
 
 Goal:
@@ -818,3 +818,116 @@ Dispatch status:
   also timed out.
 - No remote WSL Codex run is active for TASK-017. Retry the same task when the
   WSL SSH endpoint is reachable again.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-017-20260610-131953`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-017-20260610-131953/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-017-20260610-131953/codex.log`
+- Summary: git push origin main; - `TIMEOUT_SECONDS=120 ./harness/run-rv.sh`: PASS; - `TIMEOUT_SECONDS=120 ./harness/run-la.sh`: PASS; Publication blocked: `git push origin main` failed because GitLab HTTPS credentials were unavailable:; `main` is ahead of `origin/main` by 1 commit. Do not submit to OJ until this commit is pushed.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Post-result review:
+- Local `main` and `origin/main` are aligned at commit
+  `695ba9c TASK-017 fix OJ sdcard discovery`.
+- The user reran OJ on 2026-06-10 after that push. OJ compiled successfully,
+  booted both kernels with the same QEMU command shapes, but total score
+  remained `0.0`.
+- New RISC-V and LoongArch outputs both still end with:
+  `No basic_testcode.sh found on root filesystem`.
+- Therefore TASK-017's local acceptance was a false green. Do not treat
+  TASK-017 as accepted for judge readiness. Continue with TASK-018.
+
+### TASK-018: Root-cause real OJ sdcard discovery false green
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Fix the repeated real-OJ zero score after commit `695ba9c`. TASK-017 proved
+that a locally generated OJ-shaped ext4 image can pass, but the real judge's
+`sdcard-rv.img` and `sdcard-la.img` still do not expose
+`basic_testcode.sh` to the kernel. First identify the real mismatch, then fix
+the implementation or harness so the next OJ submission is not another false
+green.
+
+Observed OJ result after TASK-017 publication:
+- Submission around 2026-06-10 15:53 +08:00.
+- Total score: `0.0`.
+- RISC-V output file:
+  `/Users/yuxuanzhang/Downloads/Riscv输出 (1).txt`
+- LoongArch output file:
+  `/Users/yuxuanzhang/Downloads/LoongArch输出 (1).txt`
+- Both outputs compile and boot, then print:
+  `start kernel tasks`
+  `No basic_testcode.sh found on root filesystem`
+- `origin/main` at the time of the submission:
+  `695ba9c0718b49ad1c7a797a101ee745f2dc75b2`.
+
+Required investigation:
+- Do not start by guessing another patch. Establish where the mismatch is:
+  image format, partition table, root mount target, script location, current
+  working directory, path lookup semantics, virtio enumeration, or judge image
+  contents/layout.
+- Inspect actual available contest assets under `contest_capture/` and any
+  downloaded/pasted OJ outputs. If real judge sdcard images are not available,
+  create multiple diagnostic reproductions that mimic plausible judge layouts:
+  flat ext4, MBR/GPT partitioned ext4, root script under `/`, scripts under
+  subdirectories, and any layout described by official tests.
+- Instrument locally only as needed inside the WSL task to list root directory
+  entries and mount/device selection, then remove or gate noisy diagnostics
+  before final acceptance unless the output is intentionally useful and safe.
+- Compare the kernel's root filesystem mount path against the exact OJ QEMU
+  device names and buses for both architectures.
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `Makefile`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+- `review_packets/`
+- `scripts/` only if Hermes/workflow evidence capture is needed
+
+Forbidden:
+- Do not submit to the judge.
+- Do not fake pass markers or hardcode test output.
+- Do not weaken checks that catch `No basic_testcode`.
+- Do not rely on network, warm Cargo cache, global git redirection, or the
+  dirty Mutagen-synced WSL worktree.
+- Do not use the local Mac Codex to implement kernel/task fixes.
+
+Acceptance:
+- Root cause is written down with evidence, including why TASK-017's local
+  reproduction passed while the real OJ still failed.
+- Official-image `--network none` `make all` succeeds from a clean checkout and
+  produces ELF `kernel-rv` and `kernel-la`.
+- RISC-V and LoongArch test runs cover the newly identified judge-like layout,
+  not only the TASK-017 flat generated image path.
+- Both architectures find and execute the real `basic_testcode.sh` path for
+  that judge-like layout; neither output contains `No basic_testcode.sh found
+  on root filesystem`.
+- Both outputs contain the exact `#### OS COMP TEST GROUP START basic ####` and
+  `#### OS COMP TEST GROUP END basic ####` markers and every required
+  `Testing <case> :` line from `ACCEPTANCE_CRITERIA.md`.
+- Existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` pass.
+- The WSL task creates a commit for accepted changes. Push if credentials are
+  available; otherwise record the publication blocker so Local Codex can land
+  and push the commit.
+
+Return must include:
+- Root cause and evidence.
+- Why TASK-017 false-greened.
+- Diff stat and modified files.
+- Exact reproduction commands, including the new judge-like layout.
+- RV and LA output summaries.
+- Existing harness results.
+- Commit hash.
+- Publication status.
+- If acceptance fails, exact blocker and the next follow-up task proposal.

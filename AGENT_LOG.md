@@ -448,3 +448,29 @@ reruns/submits OJ and reports the result; local automation must not auto-submit
 judge.
 AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending
+
+2026-06-10 15:48:54 CST
+Agent: Hermes/Codex
+Task: TASK-017
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-017`; run `TASK-017-20260610-131953`.
+Result: completed. git push origin main; - `TIMEOUT_SECONDS=120 ./harness/run-rv.sh`: PASS; - `TIMEOUT_SECONDS=120 ./harness/run-la.sh`: PASS; Publication blocked: `git push origin main` failed because GitLab HTTPS credentials were unavailable:; `main` is ahead of `origin/main` by 1 commit. Do not submit to OJ until this commit is pushed.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-10 16:10 CST
+Agent: Local Codex
+Task: TASK-017 review / TASK-018 prep
+Actions: Reviewed the user's new OJ outputs after `695ba9c` was pushed.
+Marked TASK-017 as failed acceptance because the real judge still reports
+`No basic_testcode.sh found on root filesystem` on both RISC-V and LoongArch.
+Created TASK-018 to require root-cause analysis of the false green before any
+new fix. Did not edit kernel/task implementation files locally.
+Commands: `git ls-remote origin refs/heads/main`; read
+`/Users/yuxuanzhang/Downloads/Riscv输出 (1).txt` and
+`/Users/yuxuanzhang/Downloads/LoongArch输出 (1).txt`; inspected Hermes status.
+Result: TASK-018 pending Hermes dispatch through WSL Codex with
+`HERMES_CODEX_REASONING_EFFORT=xhigh`.
+AI usage note: Local Codex performed boundary review and workflow coordination
+only under user direction.
+Commit: pending

@@ -1,23 +1,20 @@
 # Handoff
 
-Last updated: 2026-06-10 12:59 Asia/Shanghai
+Last updated: 2026-06-10 16:10 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 12:59 CST
-- Last run: `TASK-016-20260610-004709`
-- Status: completed; OJ rerun has now returned a valid `0.0` score report.
-- Next task: `TASK-017` is defined but blocked before execution because remote
-  WSL SSH `lenovo@100.92.143.96:2222` is timing out. Retry Hermes dispatch when
-  the endpoint is reachable. Do not auto-submit judge.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-016-20260610-004709/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-016-20260610-004709/codex.log`
-- Summary: TASK-016 fixed the OJ clean-checkout offline Cargo failure. Local
-  `main` and `origin/main` were aligned at `8c7bddd` before the TASK-017 prep.
-  The user reran OJ on 2026-06-10; compilation succeeded and both kernels booted,
-  but total score is `0.0` because both outputs end with
-  `No basic_testcode.sh found on root filesystem`. Local Codex attempted
-  `scripts/hermes-run-task.sh TASK-017` at 12:56 CST, but dispatch failed before
-  remote execution started due to SSH timeout.
+Last updated: 2026-06-10 16:10 CST
+- Last run: `TASK-017-20260610-131953`
+- Status: failed acceptance after real OJ rerun.
+- Next task: `TASK-018` is pending dispatch through Hermes/WSL Codex in a clean
+  remote workdir. Do not auto-submit judge.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-017-20260610-131953/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-017-20260610-131953/codex.log`
+- Summary: TASK-017 landed and was pushed at `695ba9c`, but the user's real OJ
+  rerun on 2026-06-10 around 15:53 +08:00 still scored `0.0`. Both RISC-V and
+  LoongArch boot outputs still end with `No basic_testcode.sh found on root
+  filesystem`. TASK-017 was a false green; TASK-018 must root-cause the real
+  judge image/layout mismatch.
 
 ## Current Goal
 
@@ -30,9 +27,11 @@ the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
 pass the official-image harness. TASK-016 fixed the clean-checkout offline Cargo
 failure and was published to GitLab. TASK-012 is now completed as a pipeline
 proof because OJ returned a valid completed score report, but the score is
-`0.0`. Current goal is TASK-017: make the kernel/harness find and run
-`basic_testcode.sh` under the judge's exact `sdcard-rv.img`/`sdcard-la.img`
-QEMU command shapes after WSL SSH is reachable again; do not auto-submit judge.
+`0.0`. TASK-017 attempted to fix judge sdcard discovery and was pushed to
+GitLab, but the next real OJ rerun still returned `0.0` with the same
+`No basic_testcode.sh found on root filesystem` symptom. Current goal is
+TASK-018: root-cause why TASK-017 false-greened and fix the real judge
+image/layout mismatch; do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
