@@ -4,6 +4,7 @@ use crate::{
     tasks::{elf::ElfExtra, MemType},
 };
 use alloc::{
+    format,
     string::{String, ToString},
     sync::Arc,
     vec::Vec,
@@ -15,6 +16,51 @@ use libc_types::fcntl::OpenFlags;
 use syscalls::Errno;
 use xmas_elf::program::{SegmentData, Type};
 
+fn interp_path(data: &[u8]) -> Option<String> {
+    let len = data.iter().position(|x| *x == 0).unwrap_or(data.len());
+    core::str::from_utf8(&data[..len])
+        .ok()
+        .filter(|path| !path.is_empty())
+        .map(|path| path.to_string())
+}
+
+fn basename(path: &str) -> &str {
+    path.rsplit('/').find(|part| !part.is_empty()).unwrap_or(path)
+}
+
+fn push_candidate(candidates: &mut Vec<String>, candidate: String) {
+    if !candidate.is_empty() && candidates.iter().all(|existing| existing != &candidate) {
+        candidates.push(candidate);
+    }
+}
+
+fn resolve_interpreter(curr_dir: &PathBuf, requested: &str) -> Option<String> {
+    let base = basename(requested);
+    let mut candidates = Vec::new();
+
+    push_candidate(&mut candidates, requested.to_string());
+    push_candidate(&mut candidates, base.to_string());
+    push_candidate(&mut candidates, format!("lib/{}", base));
+    push_candidate(&mut candidates, format!("../lib/{}", base));
+    push_candidate(&mut candidates, format!("../../lib/{}", base));
+    push_candidate(&mut candidates, "libc.so".to_string());
+    push_candidate(&mut candidates, "lib/libc.so".to_string());
+    push_candidate(&mut candidates, "../lib/libc.so".to_string());
+    push_candidate(&mut candidates, "../../lib/libc.so".to_string());
+
+    candidates.into_iter().find(|candidate| {
+        File::open_link(curr_dir.join(candidate.as_str()), OpenFlags::RDONLY).is_ok()
+    })
+}
+
+fn loader_program_arg(path: &str) -> String {
+    if path.starts_with('/') || path.contains('/') {
+        path.to_string()
+    } else {
+        format!("./{}", path)
+    }
+}
+
 pub fn exec_with_process(
     task: Arc<UserTask>,
     curr_dir: PathBuf,
@@ -24,7 +70,8 @@ pub fn exec_with_process(
 ) -> Result<Arc<UserTask>, Errno> {
     // copy args, avoid free before pushing.
     // let path = String::from(path);
-    let path = curr_dir.join(&path);
+    let exec_path = path;
+    let path = curr_dir.join(&exec_path);
 
     let user_task = task.clone();
     user_task.pcb.lock().memset.clear();
@@ -74,10 +121,17 @@ pub fn exec_with_process(
         .find(|ph| ph.get_type() == Ok(Type::Interp));
     if let Some(header) = header {
         if let Ok(SegmentData::Undefined(_data)) = header.get_data(&elf) {
+            let Some(interp) = interp_path(_data) else {
+                return Err(Errno::ENOEXEC);
+            };
+            let Some(loader) = resolve_interpreter(&curr_dir, &interp) else {
+                println!("dynamic interpreter not found: {}", interp);
+                return Err(Errno::ENOENT);
+            };
             drop(frame_ppn);
-            let mut new_args = vec![String::from("libc.so")];
-            new_args.extend(args);
-            return exec_with_process(task, curr_dir, new_args[0].clone(), new_args, envp);
+            let mut new_args = vec![loader.clone(), loader_program_arg(&exec_path)];
+            new_args.extend(args.into_iter().skip(1));
+            return exec_with_process(task, curr_dir, loader, new_args, envp);
         }
     }
 

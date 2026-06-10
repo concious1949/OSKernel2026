@@ -1,23 +1,25 @@
 # Handoff
 
-Last updated: 2026-06-10 23:00 Asia/Shanghai
+Last updated: 2026-06-11 00:18 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 23:00 CST
-- Last run: `TASK-019-20260610-213931`
-- Status: completed and published to GitLab; real OJ rerun still scores `0.0`
-  at a new stage.
-- Published commit: `5edbc79a5d548394ebb81bff4afd97016b6e0559`
-- Summary: TASK-019 reproduced the real OJ high-address page fault exactly on
-  the closest full captured sdcard assets. Root cause was a RISC-V/LoongArch
-  `rt_sigaction` ABI mismatch: ByteOS interpreted the kernel sigaction layout as
-  a libc layout and loaded a bogus `sa_restorer` from the signal mask slot. The
-  first `busybox echo` in `basic-glibc` exited, delivered `SIGCHLD` to the
-  shell, and handler return jumped to `0xfffffffe7ffffffe`/`...fffc`. The fix
-  parses the kernel sigaction ABI, installs a small signal-frame `rt_sigreturn`
-  trampoline, and makes `clear_child_tid` cleanup non-panicking on stale
-  pointers. Full nested `basic-glibc` and `basic-musl` now run on both RV and
-  LA with all basic case lines and no kernel panic.
+Last updated: 2026-06-11 00:18 CST
+- Last run: `TASK-020` in clean WSL worktree `/tmp/oskernel-task020`.
+- Status: completed locally; commit/publication pending at handoff update time.
+- Base commit: `e8e8974` from `origin/main`.
+- Summary: TASK-020 root-caused the post-TASK-019 OJ zero score where both
+  architectures printed `basic-glibc`/`basic-musl` markers and every
+  `Testing <case> :` prologue but no per-case result output. The captured
+  judge-like basic binaries are dynamic ELFs whose PT_INTERP values request
+  `/lib...` or `/lib64...` loaders, while the sdcard stores loaders and libc
+  under group-local `/glibc/lib` and `/musl/lib`. ByteOS ignored PT_INTERP and
+  retried `libc.so` in cwd (`/glibc/basic` or `/musl/basic`), so every dynamic
+  case failed before its own output and the old harness falsely accepted
+  prologue-only logs. The fix resolves PT_INTERP through exact and group-local
+  fallback paths, passes `./<program>` to the loader for bare relative exec
+  paths, sets group-local `LD_LIBRARY_PATH`, removes a normal LoongArch
+  shutdown false-panic, and hardens the harness to require complete per-case
+  START/END output.
 
 ## Current Goal
 
@@ -42,7 +44,8 @@ both architectures. Commit `5edbc79a5d548394ebb81bff4afd97016b6e0559` is now on
 GitLab `main`. The user's later OJ rerun used judged source HEAD `dc9f1cb` and
 no longer panicked; both RV and LA printed `basic-glibc`/`basic-musl` markers
 and all `Testing <case> :` lines, but OJ still counted every basic case as
-`pass=0`. Continue with TASK-020. Do not auto-submit judge.
+`pass=0`. TASK-020 fixed that local false green and verified real per-case
+dynamic basic output on both architectures. Do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -139,12 +142,28 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 
 ## Open Tasks
 
-M1 (full details in `TASK_QUEUE.md` TASK-007..018):
-- TASK-018 is in final verification. It targets the OJ runtime failure where
-  both architectures boot but cannot find `basic_testcode.sh` on the external
-  sdcard root filesystem.
+M1 (full details in `TASK_QUEUE.md` TASK-007..020):
+- Publish TASK-020 after commit if GitLab credentials are available, then wait
+  for the user/manual OJ rerun. Do not auto-submit judge.
 
 ## Last Known Checks
+
+TASK-020 verification completed locally in WSL:
+- Official-image `--network none` `make -B all` succeeded and produced ELF
+  `kernel-rv` and `kernel-la`.
+- Captured judge-like RISC-V and LoongArch runs used
+  `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img`
+  and `sdcard-loongarch64.img` copied to `/tmp`. Both passed with
+  `basic-glibc`/`basic-musl` START/END markers plus real case output such as
+  `========== START test_brk ==========`, `execve success.`, `getpid success.`,
+  and `Hello operating system contest.` through `yield`.
+- Exact existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` passed with real per-case output.
+- Synthetic prologue-only output failed the harness with exit 5.
+- Synthetic dynamic-loader error output failed the harness with exit 5.
+- Synthetic `kernel page error` output failed the harness with exit 5.
+- Evidence packet:
+  `review_packets/2026-06-10-TASK-020-dynamic-loader-basic-output.md`.
 
 TASK-019 verification completed locally in WSL:
 - Official image has no `/coursegrader/testdata/sdcard-*.img.gz`; reproduction

@@ -201,6 +201,10 @@ check_basic_output() {
   local output_file="$1"
   local qemu_status="$2"
   local arch_name="$3"
+  local normalized_output
+  normalized_output="$(mktemp)"
+  CLEANUP_PATHS+=("${normalized_output}")
+  tr -d '\r' <"${output_file}" >"${normalized_output}"
 
   if [[ "${qemu_status}" -eq 124 ]]; then
     fail 6 "${arch_name} QEMU timed out after ${TIMEOUT_SECONDS}s."
@@ -209,14 +213,14 @@ check_basic_output() {
     fail 6 "${arch_name} QEMU exited with status ${qemu_status}."
   fi
 
-  if grep -Eiq 'panic|panicked|page fault|page error|kernel page error|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|FAIL| test .* fail' "${output_file}"; then
+  if grep -Eiq 'panic|panicked|page fault|page error|kernel page error|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|No such file or directory|cannot open shared object file|error while loading shared libraries|execve error|FAIL| test .* fail' "${normalized_output}"; then
     fail 5 "${arch_name} output contains a failure signal."
   fi
 
   local expected_groups="${EXPECTED_GROUPS:-}"
   if [[ -z "${expected_groups}" ]]; then
     expected_groups="$(
-      sed -n 's/.*#### OS COMP TEST GROUP START \(basic\(-glibc\|-musl\)\?\) ####.*/\1/p' "${output_file}" \
+      sed -n 's/.*#### OS COMP TEST GROUP START \(basic\(-glibc\|-musl\)\?\) ####.*/\1/p' "${normalized_output}" \
         | awk '!seen[$0]++' \
         | paste -sd, -
     )"
@@ -225,11 +229,21 @@ check_basic_output() {
 
   local group
   for group in ${expected_groups//,/ }; do
-    grep -Fq "#### OS COMP TEST GROUP START ${group} ####" "${output_file}" \
+    grep -Fq "#### OS COMP TEST GROUP START ${group} ####" "${normalized_output}" \
       || fail 4 "${arch_name} output is missing the ${group} START marker."
-    grep -Fq "#### OS COMP TEST GROUP END ${group} ####" "${output_file}" \
+    grep -Fq "#### OS COMP TEST GROUP END ${group} ####" "${normalized_output}" \
       || fail 4 "${arch_name} output is missing the ${group} END marker."
   done
+
+  require_basic_case_evidence "${normalized_output}" "${arch_name}" "${expected_groups}"
+
+  echo "PASS: ${arch_name} ${expected_groups} markers and real basic case output found"
+}
+
+require_basic_case_evidence() {
+  local output_file="$1"
+  local arch_name="$2"
+  local expected_groups="$3"
 
   local missing=0
   local test_case
@@ -239,16 +253,85 @@ check_basic_output() {
     read times umount uname unlink wait waitpid write yield
   )
 
-  for test_case in "${cases[@]}"; do
-    if ! grep -Fq "Testing ${test_case} :" "${output_file}"; then
-      echo "FAIL: missing basic case line: Testing ${test_case} :" >&2
+  for group in ${expected_groups//,/ }; do
+    for test_case in "${cases[@]}"; do
+      if ! awk -v group="${group}" -v test_case="${test_case}" '
+        function finish_case() {
+          if (in_case && seen_start && seen_end) found = 1
+          in_case = 0
+          seen_start = 0
+          seen_end = 0
+        }
+        $0 == "#### OS COMP TEST GROUP START " group " ####" { in_group = 1; next }
+        $0 == "#### OS COMP TEST GROUP END " group " ####" {
+          finish_case()
+          in_group = 0
+          next
+        }
+        in_group && $0 == "Testing " test_case " :" {
+          in_case = 1
+          seen_start = 0
+          seen_end = 0
+          next
+        }
+        in_group && in_case && $0 ~ /^Testing .+ :$/ {
+          finish_case()
+          next
+        }
+        in_group && in_case && /^========== START test_/ {
+          seen_start = 1
+        }
+        in_group && in_case && /^========== END( |$)/ {
+          seen_end = 1
+        }
+        END { exit found ? 0 : 1 }
+      ' "${output_file}"; then
+        echo "FAIL: missing complete START/END output after ${group} Testing ${test_case} :" >&2
+        missing=1
+      fi
+    done
+    if ! awk -v group="${group}" '
+      function finish_case() {
+        if (in_case && !(seen_start && seen_end)) {
+          missing = case_name
+        }
+        in_case = 0
+        seen_start = 0
+        seen_end = 0
+      }
+      $0 == "#### OS COMP TEST GROUP START " group " ####" { in_group = 1; next }
+      $0 == "#### OS COMP TEST GROUP END " group " ####" {
+        finish_case()
+        in_group = 0
+        next
+      }
+      in_group && $0 ~ /^Testing .+ :$/ {
+        finish_case()
+        case_name = $0
+        in_case = 1
+        seen_start = 0
+        seen_end = 0
+        next
+      }
+      in_group && in_case && /^========== START test_/ {
+        seen_start = 1
+      }
+      in_group && in_case && /^========== END( |$)/ {
+        seen_end = 1
+      }
+      END {
+        finish_case()
+        if (missing != "") {
+          print "FAIL: missing complete START/END output after " group " " missing > "/dev/stderr"
+          exit 1
+        }
+      }
+    ' "${output_file}"; then
       missing=1
     fi
   done
 
   if [[ "${missing}" -ne 0 ]]; then
-    fail 5 "${arch_name} basic group did not print all expected pass/case lines."
+    fail 5 "${arch_name} basic group printed prologues without complete real case output."
   fi
-
-  echo "PASS: ${arch_name} ${expected_groups} markers and case lines found"
 }

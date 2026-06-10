@@ -8,12 +8,11 @@ use executor::{current_task, release_task, task::TaskType, tid2task, yield_now, 
 use fs::{file::File, FileType};
 use libc_types::fcntl::OpenFlags;
 use log::debug;
-use polyhal::instruction::shutdown;
 use vfscore::INodeInterface;
 
 use fs::pathbuf::PathBuf;
 
-use crate::tasks::add_user_task_with_cwd;
+use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 
 use super::UserTask;
 

@@ -1,7 +1,7 @@
 // use backtrace::backtrace;
 use core::panic::PanicInfo;
 
-use polyhal::instruction::shutdown;
+use crate::shutdown::shutdown;
 
 #[inline]
 fn hart_id() -> usize {

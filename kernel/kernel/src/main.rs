@@ -22,6 +22,7 @@ mod logging;
 
 mod consts;
 mod panic;
+mod shutdown;
 mod socket;
 mod syscall;
 mod tasks;

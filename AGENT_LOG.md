@@ -591,3 +591,33 @@ counts every basic case as `pass=0`. Created TASK-020 for Hermes/WSL Codex.
 AI usage note: Local Codex performed boundary review, OJ evidence extraction,
 and workflow coordination only.
 Commit: pending
+
+2026-06-10 23:22 CST
+Agent: Hermes/Codex
+Task: TASK-020
+Actions: Reproduced the OJ false-green locally with the closest captured
+judge-like sdcard images: both architectures printed `basic-glibc` and
+`basic-musl` markers plus all `Testing <case> :` prologues, but no case output,
+and the old harness passed. Inspected captured ELF PT_INTERP values and sdcard
+library layout, then fixed dynamic interpreter resolution, bare relative
+program arguments passed to loaders, and normal LoongArch shutdown. Hardened the
+harness to require complete per-case output.
+Commands: official-image `make -B all`; captured-image
+`EXPECTED_GROUPS=basic-glibc,basic-musl TEST_IMAGE=/tmp/sdcard-rv.img
+TIMEOUT_SECONDS=120 ./harness/run-rv.sh`; captured-image LoongArch equivalent;
+existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and `run-la.sh`; synthetic
+prologue-only, dynamic-loader-error, and `kernel page error` harness probes;
+`readelf -l` and `debugfs` inspections of captured basic binaries and library
+directories.
+Result: completed locally. Root cause was ByteOS ignoring PT_INTERP and retrying
+`libc.so` in `/glibc/basic` or `/musl/basic`, while captured/OJ-like loaders are
+under `/glibc/lib` and `/musl/lib`; glibc also needed `./test_echo` rather than
+bare `test_echo` when the loader handles `execve`. The fixed kernel runs real
+dynamic basic case binaries on both RISC-V and LoongArch; captured and generated
+harness runs now show complete `========== START/END test_* ==========` blocks
+and success output through `yield`. Harness now fails on prologue-only,
+dynamic-loader-error, and panic/page-fault output.
+AI usage note: Codex performed scoped TASK-020 investigation, kernel repair,
+harness hardening, documentation, and verification under Hermes task
+instructions.
+Commit: pending

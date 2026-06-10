@@ -1126,7 +1126,7 @@ Result:
 
 ### TASK-020: Fix OJ zero score after basic groups run
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -1209,3 +1209,31 @@ Return must include:
 - Commit hash.
 - Publication status.
 - If acceptance fails, exact blocker and next follow-up task proposal.
+
+Result:
+- Root cause: captured/OJ-like basic binaries are dynamic ELFs requesting
+  `/lib...` or `/lib64...` PT_INTERP paths, but the sdcard stores loaders under
+  group-local `/glibc/lib` and `/musl/lib`. ByteOS ignored PT_INTERP and retried
+  `libc.so` only in cwd (`/glibc/basic` or `/musl/basic`), so every dynamic case
+  failed before printing its own output while BusyBox continued after each
+  `Testing <case> :` prologue.
+- Fix: `exec_with_process` now resolves PT_INTERP through exact and group-local
+  `lib/` fallback paths and passes `./<program>` to the loader for bare
+  relative exec paths; the user stack `LD_LIBRARY_PATH` includes local
+  `lib` directories; normal LoongArch shutdown no longer emits a panic; the
+  harness now fails on marker/prologue-only, incomplete START/END, or dynamic
+  loader error output.
+- Evidence packet:
+  `review_packets/2026-06-10-TASK-020-dynamic-loader-basic-output.md`.
+- Official-image `--network none` `make -B all` succeeded and produced ELF
+  `kernel-rv` and `kernel-la`.
+- Judge-like captured RISC-V and LoongArch runs passed with
+  `basic-glibc`/`basic-musl` START/END markers plus real per-case output such as
+  `========== START test_brk ==========`, `execve success.`, `getpid success.`,
+  and `Hello operating system contest.` through `yield`.
+- Existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` passed with real case output.
+- Synthetic prologue-only output, synthetic dynamic-loader error output, and
+  synthetic `kernel page error` output all failed the harness with exit 5.
+- Commit: pending at record time.
+- Publication: pending at record time; no OJ submission performed.
