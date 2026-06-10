@@ -250,6 +250,25 @@ Result: blocked. Some(Arc::new(RamDiskBlock {; start: ramdisk_start as _,; size:
 AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending
 
+2026-06-10 12:49:32 CST
+Agent: Local Codex
+Task: TASK-012 OJ boundary review / TASK-017 dispatch prep
+Actions: Reviewed the user's OJ result files and converted the zero-score
+runtime failure into a scoped Hermes follow-up task. Did not edit kernel,
+harness, or task implementation files locally.
+Commands: `cat .hermes/status/current.json`; `git status --short --branch`;
+`sed -n` over `/Users/yuxuanzhang/Downloads/LoongArch输出.txt`,
+`/Users/yuxuanzhang/Downloads/Riscv输出.txt`, and the pasted OJ result files;
+`rg -n "basic_testcode|sdcard-rv|sdcard-la|No basic" ...`.
+Result: TASK-012 pipeline acceptance is now proven by a valid OJ completed
+report, but the score is `0.0`. Both RISC-V and LoongArch OJ boot outputs end
+with `No basic_testcode.sh found on root filesystem`, while compilation
+completed successfully. Prepared TASK-017 to fix the OJ-shaped sdcard/rootfs
+test script discovery gap through WSL Codex/Hermes.
+AI usage note: Local Codex performed boundary review and task dispatch
+preparation only; implementation remains delegated to remote WSL Codex.
+Commit: pending
+
 2026-06-09 14:16:35 CST
 Agent: Hermes/Codex
 Task: TASK-010

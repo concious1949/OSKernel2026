@@ -340,7 +340,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-012: First judge submission (prove the pipeline)
 
-Status: pending
+Status: completed
 Executor: Hermes/user
 
 Goal:
@@ -386,6 +386,12 @@ Reopen:
 - TASK-016 fixed the clean-checkout offline vendor failure and was published to
   GitLab at `562091c`. TASK-012 remains pending until the user reruns/submits OJ
   manually and reports a valid score/result.
+- User reran OJ on 2026-06-10 after GitLab publication. OJ compiled and ran both
+  architectures, returning a valid completed score report with total score
+  `0.0`. The pipeline is now proven, but the score is zero because both RISC-V
+  and LoongArch boot outputs end at `No basic_testcode.sh found on root
+  filesystem`. Follow-up TASK-017 must fix the OJ sdcard/rootfs discovery
+  mismatch before the next manual OJ submission.
 
 ### TASK-013: Make basic test execution actually run cases
 
@@ -709,3 +715,96 @@ Result:
   commit `562091c`, and pushed `origin/main` successfully. GitLab publication is
   complete at `562091c`; TASK-012 is waiting for the user's manual OJ rerun.
 <!-- HERMES-AUTO-RESULT:END -->
+
+### TASK-017: Fix OJ sdcard rootfs test script discovery
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Fix the zero-score OJ runtime failure after TASK-016 publication. The judge now
+compiles successfully and boots both kernels, but both OJ QEMU runs print:
+
+```text
+start kernel tasks
+No basic_testcode.sh found on root filesystem
+```
+
+Observed OJ result:
+- Submission completed on 2026-06-10 10:01:38 +08:00.
+- Total score: `0.0`.
+- All `basic` glibc/musl RV/LA cases scored 0.
+- RISC-V OJ command:
+  `qemu-system-riscv64 -machine virt -kernel kernel-rv -m 1G -nographic -smp 1 -bios default -drive file=sdcard-rv.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device,netdev=net -netdev user,id=net -rtc base=utc`
+- LoongArch OJ command:
+  `qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=sdcard-la.img,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0 -rtc base=utc`
+
+Root-cause investigation required:
+- Reproduce with OJ-shaped image names `sdcard-rv.img` and `sdcard-la.img`, not
+  only the existing harness-generated temporary image path.
+- Determine whether the kernel is scanning an embedded/empty `kernel/mount.img`,
+  an internal rootfs, or the external virtio block device passed as `x0`.
+- Compare local harness setup against the OJ command and disk image attachment
+  path. The local harness currently passed `basic`, so the false-green gap must
+  be closed.
+- Inspect how ByteOS discovers/mounts the root filesystem and how
+  `kernel/kernel/src/tasks/initproc.rs` enumerates `*_testcode.sh`.
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `Makefile`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+- `review_packets/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not fake `basic_testcode.sh` discovery by printing pass markers when the
+  script is missing.
+- Do not weaken the harness checks or remove the `No basic_testcode` failure
+  signal.
+- Do not hardcode output for the basic cases; real test binaries/scripts from
+  the mounted test image must run.
+- Do not rely on network, warm Cargo cache, or global git redirection.
+
+Acceptance:
+- In the official image with no network, `make all` succeeds and produces ELF
+  `kernel-rv` and `kernel-la`.
+- A fresh OJ-shaped reproduction creates/populates `sdcard-rv.img` and
+  `sdcard-la.img` with the basic test files and runs the exact OJ QEMU command
+  shapes above.
+- Both OJ-shaped RISC-V and LoongArch runs find `basic_testcode.sh` from the
+  mounted external test image; neither output contains `No basic_testcode.sh
+  found on root filesystem`.
+- Both outputs contain exact `#### OS COMP TEST GROUP START basic ####` and
+  `#### OS COMP TEST GROUP END basic ####` markers and every required
+  `Testing <case> :` line from `ACCEPTANCE_CRITERIA.md`.
+- Both runs exit 0 for `basic` with no failure signals.
+- The harness is updated so future local green gates include this OJ-shaped
+  sdcard/image-name path and cannot pass while OJ would print
+  `No basic_testcode.sh found on root filesystem`.
+- Changes are committed locally and pushed to GitLab if credentials are
+  available; otherwise record the exact publication blocker.
+
+Run:
+- Required official-image command shape:
+  `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; create/populate sdcard-rv.img and sdcard-la.img with basic tests; run the exact OJ RISC-V and LoongArch QEMU commands; verify markers/case lines/failure signals'`
+- Also run the existing harness after updating it:
+  `TIMEOUT_SECONDS=120 ./harness/run-rv.sh`
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh`
+
+Return must include:
+- Root cause.
+- Diff stat and modified files.
+- Exact OJ-shaped reproduction commands.
+- RV and LA OJ-shaped output summaries.
+- Existing harness results.
+- Acceptance status.
+- Publication status.
+- If acceptance fails, the exact remaining blocker and next recommended WSL
+  follow-up task.

@@ -1,20 +1,20 @@
 # Handoff
 
-Last updated: 2026-06-10 02:00 Asia/Shanghai
+Last updated: 2026-06-10 12:49 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 02:00 CST
+Last updated: 2026-06-10 12:49 CST
 - Last run: `TASK-016-20260610-004709`
-- Status: completed
-- Next task: `TASK-012` is pending on the user's manual OJ rerun/submission; do
-  not auto-submit judge.
+- Status: completed; OJ rerun has now returned a valid `0.0` score report.
+- Next task: dispatch `TASK-017` through Hermes/WSL Codex to fix OJ-shaped
+  sdcard/rootfs test script discovery. Do not auto-submit judge.
 - Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-016-20260610-004709/codex.log`
 - Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-016-20260610-004709/codex.log`
 - Summary: TASK-016 fixed the OJ clean-checkout offline Cargo failure. Local
-  `main` and `origin/main` are aligned at `562091c`; GitLab publication is
-  complete. The next project boundary is the user's manual OJ result: if it
-  returns a valid score, record TASK-012 as completed; if it fails, create a
-  follow-up Hermes/WSL task and do not fix locally.
+  `main` and `origin/main` were aligned at `8c7bddd` before the TASK-017 prep.
+  The user reran OJ on 2026-06-10; compilation succeeded and both kernels booted,
+  but total score is `0.0` because both outputs end with
+  `No basic_testcode.sh found on root filesystem`.
 
 ## Current Goal
 
@@ -25,9 +25,11 @@ TASK-013 made RISC-V basic green with real case execution. TASK-014 fixed the
 LoongArch QEMU bus blocker so `kernel-la` reaches basic tests. TASK-015 fixed
 the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
 pass the official-image harness. TASK-016 fixed the clean-checkout offline Cargo
-failure and was published to GitLab at `562091c`. Next goal is TASK-012: wait
-for the user's manual OJ rerun/submission result and record it; do not
-auto-submit judge.
+failure and was published to GitLab. TASK-012 is now completed as a pipeline
+proof because OJ returned a valid completed score report, but the score is
+`0.0`. Current goal is TASK-017: make the kernel/harness find and run
+`basic_testcode.sh` under the judge's exact `sdcard-rv.img`/`sdcard-la.img`
+QEMU command shapes; do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -125,8 +127,9 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 ## Open Tasks
 
 M1 (full details in `TASK_QUEUE.md` TASK-007..012):
-- TASK-012 is pending on the user's manual OJ rerun/submission after GitLab
-  publication at `562091c`.
+- TASK-017 is pending/ready for Hermes dispatch. It targets the OJ runtime
+  failure where both architectures boot but cannot find `basic_testcode.sh` on
+  the external sdcard root filesystem.
 
 ## Last Known Checks
 
@@ -134,6 +137,9 @@ TASK-016 verification reported that a fresh fixed clone in the official image,
 with `--network none`, empty `CARGO_HOME`, no global git redirection, and no
 Cargo git checkout cache, passed `make all`, produced ELF `kernel-rv` and
 `kernel-la`, and both basic harnesses exited 0.
+OJ rerun on 2026-06-10 compiled successfully and ran both QEMU commands. RISC-V
+and LoongArch both printed `No basic_testcode.sh found on root filesystem`,
+causing all basic cases and total score to be `0.0`.
 
 ## Do Not Repeat
 
