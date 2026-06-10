@@ -1,20 +1,23 @@
 # Handoff
 
-Last updated: 2026-06-10 12:49 Asia/Shanghai
+Last updated: 2026-06-10 12:59 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 12:49 CST
+Last updated: 2026-06-10 12:59 CST
 - Last run: `TASK-016-20260610-004709`
 - Status: completed; OJ rerun has now returned a valid `0.0` score report.
-- Next task: dispatch `TASK-017` through Hermes/WSL Codex to fix OJ-shaped
-  sdcard/rootfs test script discovery. Do not auto-submit judge.
+- Next task: `TASK-017` is defined but blocked before execution because remote
+  WSL SSH `lenovo@100.92.143.96:2222` is timing out. Retry Hermes dispatch when
+  the endpoint is reachable. Do not auto-submit judge.
 - Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-016-20260610-004709/codex.log`
 - Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-016-20260610-004709/codex.log`
 - Summary: TASK-016 fixed the OJ clean-checkout offline Cargo failure. Local
   `main` and `origin/main` were aligned at `8c7bddd` before the TASK-017 prep.
   The user reran OJ on 2026-06-10; compilation succeeded and both kernels booted,
   but total score is `0.0` because both outputs end with
-  `No basic_testcode.sh found on root filesystem`.
+  `No basic_testcode.sh found on root filesystem`. Local Codex attempted
+  `scripts/hermes-run-task.sh TASK-017` at 12:56 CST, but dispatch failed before
+  remote execution started due to SSH timeout.
 
 ## Current Goal
 
@@ -29,7 +32,7 @@ failure and was published to GitLab. TASK-012 is now completed as a pipeline
 proof because OJ returned a valid completed score report, but the score is
 `0.0`. Current goal is TASK-017: make the kernel/harness find and run
 `basic_testcode.sh` under the judge's exact `sdcard-rv.img`/`sdcard-la.img`
-QEMU command shapes; do not auto-submit judge.
+QEMU command shapes after WSL SSH is reachable again; do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
@@ -127,9 +130,9 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 ## Open Tasks
 
 M1 (full details in `TASK_QUEUE.md` TASK-007..012):
-- TASK-017 is pending/ready for Hermes dispatch. It targets the OJ runtime
-  failure where both architectures boot but cannot find `basic_testcode.sh` on
-  the external sdcard root filesystem.
+- TASK-017 is blocked before execution by remote WSL SSH timeout. It targets the
+  OJ runtime failure where both architectures boot but cannot find
+  `basic_testcode.sh` on the external sdcard root filesystem.
 
 ## Last Known Checks
 

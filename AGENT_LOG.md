@@ -269,6 +269,19 @@ AI usage note: Local Codex performed boundary review and task dispatch
 preparation only; implementation remains delegated to remote WSL Codex.
 Commit: pending
 
+2026-06-10 12:59:21 CST
+Agent: Local Codex/Hermes
+Task: TASK-017 dispatch attempt
+Actions: Attempted to dispatch TASK-017 through Hermes. The dispatch failed
+before remote WSL Codex execution started because the remote SSH endpoint timed
+out. No kernel or harness implementation files were edited locally.
+Commands: `scripts/hermes-run-task.sh TASK-017`; direct connectivity probe
+`ssh -o BatchMode=yes -o ConnectTimeout=8 -p 2222 lenovo@100.92.143.96 true`.
+Result: blocked before execution. SSH to `lenovo@100.92.143.96:2222` timed out;
+no active TASK-017 remote run exists. Retry TASK-017 when WSL SSH is reachable.
+AI usage note: Local Codex prepared and attempted Hermes dispatch only.
+Commit: pending
+
 2026-06-09 14:16:35 CST
 Agent: Hermes/Codex
 Task: TASK-010

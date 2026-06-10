@@ -718,7 +718,7 @@ Result:
 
 ### TASK-017: Fix OJ sdcard rootfs test script discovery
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 
 Goal:
@@ -808,3 +808,13 @@ Return must include:
 - Publication status.
 - If acceptance fails, the exact remaining blocker and next recommended WSL
   follow-up task.
+
+Dispatch status:
+- Local Codex attempted Hermes dispatch on 2026-06-10 12:56 CST:
+  `scripts/hermes-run-task.sh TASK-017`.
+- Dispatch failed before remote execution started. SSH to
+  `lenovo@100.92.143.96:2222` timed out, and a direct
+  `ssh -o BatchMode=yes -o ConnectTimeout=8 -p 2222 lenovo@100.92.143.96 true`
+  also timed out.
+- No remote WSL Codex run is active for TASK-017. Retry the same task when the
+  WSL SSH endpoint is reachable again.
