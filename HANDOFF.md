@@ -1,11 +1,12 @@
 # Handoff
 
-Last updated: 2026-06-10 22:38 Asia/Shanghai
+Last updated: 2026-06-10 23:00 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-10 22:38 CST
+Last updated: 2026-06-10 23:00 CST
 - Last run: `TASK-019-20260610-213931`
-- Status: completed and published to GitLab.
+- Status: completed and published to GitLab; real OJ rerun still scores `0.0`
+  at a new stage.
 - Published commit: `5edbc79a5d548394ebb81bff4afd97016b6e0559`
 - Summary: TASK-019 reproduced the real OJ high-address page fault exactly on
   the closest full captured sdcard assets. Root cause was a RISC-V/LoongArch
@@ -38,7 +39,10 @@ root-only discovery missed nested `/glibc/basic_testcode.sh` and
 TASK-019 fixed the subsequent real OJ `basic-glibc` high-address page fault in
 the local WSL worktree and verified full captured nested basic execution on
 both architectures. Commit `5edbc79a5d548394ebb81bff4afd97016b6e0559` is now on
-GitLab `main`. Do not auto-submit judge; wait for the user to rerun OJ manually.
+GitLab `main`. The user's later OJ rerun used judged source HEAD `dc9f1cb` and
+no longer panicked; both RV and LA printed `basic-glibc`/`basic-musl` markers
+and all `Testing <case> :` lines, but OJ still counted every basic case as
+`pass=0`. Continue with TASK-020. Do not auto-submit judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission

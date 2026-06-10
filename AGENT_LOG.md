@@ -573,3 +573,21 @@ Result: GitLab `main` now points to
 rerun.
 AI usage note: Local Codex performed publication and workflow-state update only.
 Commit: pending
+
+2026-06-10 23:00 CST
+Agent: Local Codex
+Task: TASK-019 OJ review / TASK-020 prep
+Actions: Extracted the user's latest OJ page and downloaded source archive.
+Confirmed the judged source archive HEAD is
+`dc9f1cb718a4c6a493d2edceb5d62971e8c385e9`, including TASK-019. Extracted
+current RV/LA raw output from page DOM `content101`/`content102`.
+Commands: Edge DOM extraction via AppleScript; source archive download through
+Edge; `git -C /tmp/oj-src-check rev-parse HEAD`; raw output grep under
+`/tmp/oj-latest-raw`.
+Result: New failure stage. OJ no longer shows the high-address signal panic.
+Both architectures print `basic-glibc` and `basic-musl` START/END markers plus
+all `Testing <case> :` lines, but no per-case success output is visible and OJ
+counts every basic case as `pass=0`. Created TASK-020 for Hermes/WSL Codex.
+AI usage note: Local Codex performed boundary review, OJ evidence extraction,
+and workflow coordination only.
+Commit: pending

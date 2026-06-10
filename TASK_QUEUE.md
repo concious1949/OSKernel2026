@@ -1123,3 +1123,89 @@ Result:
 - Commit: `5edbc79a5d548394ebb81bff4afd97016b6e0559`.
 - Publication: completed by Local Codex at the task boundary. GitLab `main`
   now points to `5edbc79a5d548394ebb81bff4afd97016b6e0559`.
+
+### TASK-020: Fix OJ zero score after basic groups run
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Fix the post-TASK-019 real OJ zero-score result. The judged source now contains
+the TASK-019 signal fix and no longer panics. Both RISC-V and LoongArch print
+`basic-glibc` and `basic-musl` START/END markers and all `Testing <case> :`
+lines, but OJ still records `pass=0` for every basic case.
+
+Observed OJ result:
+- Judged source archive git HEAD:
+  `dc9f1cb718a4c6a493d2edceb5d62971e8c385e9`.
+- Submission/start window: source time `2026-06-10 22:30:54 +08:00`, run start
+  `2026-06-10 22:39:16.248922 +08:00`, run finish
+  `2026-06-10 22:41:39.805052 +08:00`.
+- Total score: `0.0`.
+- RV raw output: no panic; prints `basic-glibc` START, all `Testing <case> :`
+  lines through `yield`, `basic-glibc` END, then the same for `basic-musl`.
+- LA raw output: same shape as RV.
+- No `PASS`, `FAIL`, `success`, per-case result text, or panic is visible in
+  the downloaded raw output.
+- Evidence packet:
+  `review_packets/2026-06-10-TASK-020-oj-zero-after-basic-output.md`.
+
+Required investigation:
+- Root-cause why the judge sees all basic cases but counts zero passes.
+- Determine whether test binaries are actually executed after each
+  `Testing <case> :` prologue, whether their output is swallowed, whether they
+  return failure, or whether expected success strings differ from the current
+  output.
+- Compare against the official testsuite scripts and expected score parser
+  strings where available. Use public testsuite sources and local/captured
+  assets only; do not reverse engineer the judge.
+- Reproduce with the most judge-like available sdcard layout in the official
+  Docker image.
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`
+- `AGENT_LOG.md`
+- `HANDOFF.md`
+- `DECISION_LOG.md`
+- `docs/`
+- `review_packets/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not fake pass markers or hardcode pass output without running real tests.
+- Do not hide real test failures.
+- Do not weaken panic/page-fault/failure checks.
+- Do not rely on network, warm Cargo cache, global git redirection, or the
+  dirty Mutagen-synced WSL worktree.
+- Do not make local Mac Codex implement kernel fixes.
+
+Acceptance:
+- Root cause of the zero-score-but-basic-output symptom is written down with
+  evidence.
+- Official-image `--network none` `make all` succeeds from a clean checkout and
+  produces ELF `kernel-rv` and `kernel-la`.
+- Judge-like RV and LA runs preserve basic START/END markers and show
+  judge-visible per-case success/failure evidence for real executed test
+  binaries, not just `Testing <case> :` prologues.
+- If full basic pass is achievable, both architectures pass `basic-glibc` and
+  `basic-musl` in the local judge-like harness. If not, the first failing case,
+  syscall, missing output, or parser mismatch is recorded exactly.
+- Existing `TIMEOUT_SECONDS=120 ./harness/run-rv.sh` and
+  `TIMEOUT_SECONDS=120 ./harness/run-la.sh` pass or are updated only to make the
+  harness catch the same false-green that OJ exposed.
+- Harness checks still fail on panic/page-fault output.
+- Changes are committed in WSL. Push if credentials are available; otherwise
+  record blocker so Local Codex can publish.
+
+Return must include:
+- Root cause and evidence.
+- Diff stat and modified files.
+- Exact reproduction commands.
+- RV and LA output summaries.
+- Existing harness results.
+- Commit hash.
+- Publication status.
+- If acceptance fails, exact blocker and next follow-up task proposal.
