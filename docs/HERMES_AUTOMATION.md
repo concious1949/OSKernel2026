@@ -29,9 +29,18 @@ Run one queued task end-to-end:
 scripts/hermes-run-task.sh TASK-008
 ```
 
-This creates the packet, marks it `in_progress` in Hermes Kanban, transfers it
-to WSL, runs remote Codex, collects logs, writes `.hermes/status/current.json`,
-and syncs the final state back to Hermes Kanban.
+This creates the packet, transfers it to WSL, starts remote Codex in detached
+mode, writes the first `.hermes/status/current.json`, and marks the run
+`in_progress` in Hermes Kanban. The active task should then be monitored only
+at task boundaries with `scripts/hermes-status-from-run.sh RUN_ID`, which
+lightly refreshes the remote `pid` and `exit-status.txt` without tailing logs.
+When the run has an exit status, collect/finalize it before dispatching the
+next task.
+
+The project dashboard refresher (`scripts/hermes-start-dashboard.sh`) updates
+`.hermes/status/current.json` from the same remote heartbeat data. It does not
+block on Kanban by default; run `scripts/hermes-kanban-sync.sh` explicitly or
+let finalization sync Kanban at task boundaries.
 
 Runtime files land under `.hermes/outbox/`, `.hermes/inbox/`, and
 `.hermes/runs/`; these are ignored by git.
@@ -68,8 +77,10 @@ Use these only when debugging the automation runner:
 scripts/hermes-create-task.sh TASK-008
 scripts/hermes-dispatch.sh .hermes/outbox/TASK-008-YYYYMMDD-HHMMSS.md
 scripts/hermes-collect.sh
+scripts/hermes-refresh-run.sh TASK-008-YYYYMMDD-HHMMSS
 scripts/hermes-status-from-run.sh TASK-008-YYYYMMDD-HHMMSS
 scripts/hermes-kanban-sync.sh
+scripts/hermes-start-dashboard.sh
 ```
 
 ## Remote Codex Contract

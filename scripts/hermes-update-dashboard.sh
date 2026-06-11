@@ -17,6 +17,21 @@ json_escape() {
   "${PYTHON_BIN}" -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$1"
 }
 
+kanban_sync_once() {
+  if [[ "${HERMES_DASHBOARD_SYNC_KANBAN:-0}" == "0" ]]; then
+    return 0
+  fi
+  "${PYTHON_BIN}" - "${HERMES_KANBAN_SYNC_TIMEOUT:-8}" \
+    "${ROOT_DIR}/scripts/hermes-kanban-sync.sh" <<'PY' >/dev/null 2>&1 || true
+import subprocess
+import sys
+
+timeout = float(sys.argv[1])
+cmd = sys.argv[2:]
+subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+PY
+}
+
 update_once() {
   latest_run=""
   if [[ -d "${RUNS_DIR}" ]]; then
@@ -29,56 +44,30 @@ update_once() {
   fi
 
   run_id=""
-  task_id=""
-  local_log=""
-  remote_log=""
-  exit_status="running"
   last_updated="$(date '+%Y-%m-%d %H:%M:%S %Z')"
-  log_tail=""
-  packet=""
-  session_id=""
-  codex_model=""
-  provider=""
-  workdir=""
 
   if [[ -n "${latest_run}" ]]; then
     run_id="$(basename "${latest_run}")"
-    task_id="$(printf '%s\n' "${run_id}" | sed -E 's/^((TASK|DRYRUN)-[0-9A-Z]+).*/\1/; s/^(TASK-[0-9]+).*/\1/')"
-    local_log="${latest_run}/codex.log"
-    remote_log="/home/lenovo/oskernel2025-x/.hermes/runs/${run_id}/codex.log"
-    packet="${ROOT_DIR}/.hermes/outbox/${run_id}.md"
-    [[ -f "${latest_run}/exit-status.txt" ]] && exit_status="$(tr -d '\n' < "${latest_run}/exit-status.txt")"
-    if [[ -f "${local_log}" ]]; then
-      log_tail="$(tail -80 "${local_log}")"
-      session_id="$(sed -n 's/^session id: //p' "${local_log}" | head -1)"
-      codex_model="$(sed -n 's/^model: //p' "${local_log}" | head -1)"
-      provider="$(sed -n 's/^provider: //p' "${local_log}" | head -1)"
-      workdir="$(sed -n 's/^workdir: //p' "${local_log}" | head -1)"
-    fi
+    "${ROOT_DIR}/scripts/hermes-status-from-run.sh" "${run_id}" >/dev/null 2>&1 || true
+  else
+    {
+      printf '{\n'
+      printf '  "lastUpdated": %s,\n' "$(json_escape "${last_updated}")"
+      printf '  "runId": "",\n'
+      printf '  "task": "",\n'
+      printf '  "status": "idle",\n'
+      printf '  "localLog": "",\n'
+      printf '  "remoteLog": "",\n'
+      printf '  "packet": "",\n'
+      printf '  "sessionId": "",\n'
+      printf '  "model": "",\n'
+      printf '  "provider": "",\n'
+      printf '  "workdir": "",\n'
+      printf '  "flow": [],\n'
+      printf '  "logTail": ""\n'
+      printf '}\n'
+    } > "${STATUS_JSON}"
   fi
-
-  {
-    printf '{\n'
-    printf '  "lastUpdated": %s,\n' "$(json_escape "${last_updated}")"
-    printf '  "runId": %s,\n' "$(json_escape "${run_id}")"
-    printf '  "task": %s,\n' "$(json_escape "${task_id}")"
-    printf '  "status": %s,\n' "$(json_escape "${exit_status}")"
-    printf '  "localLog": %s,\n' "$(json_escape "${local_log}")"
-    printf '  "remoteLog": %s,\n' "$(json_escape "${remote_log}")"
-    printf '  "packet": %s,\n' "$(json_escape "${packet}")"
-    printf '  "sessionId": %s,\n' "$(json_escape "${session_id}")"
-    printf '  "model": %s,\n' "$(json_escape "${codex_model}")"
-    printf '  "provider": %s,\n' "$(json_escape "${provider}")"
-    printf '  "workdir": %s,\n' "$(json_escape "${workdir}")"
-    printf '  "flow": [\n'
-    printf '    {"agent":"Local Codex","role":"creates packet","state":"done"},\n'
-    printf '    {"agent":"Hermes","role":"scp + ssh dispatch","state":"done"},\n'
-    printf '    {"agent":"Remote WSL Codex","role":"executes task","state":%s},\n' "$(if [[ "${exit_status}" == "running" ]]; then printf '"running"'; elif [[ "${exit_status}" == "0" ]]; then printf '"done"'; else printf '"attention"'; fi)"
-    printf '    {"agent":"Hermes","role":"collects logs/result","state":%s}\n' "$(if [[ "${exit_status}" == "running" ]]; then printf '"waiting"'; else printf '"done"'; fi)"
-    printf '  ],\n'
-    printf '  "logTail": %s\n' "$(json_escape "${log_tail}")"
-    printf '}\n'
-  } > "${STATUS_JSON}"
 
   {
     printf '# Hermes Runs\n\n'
@@ -272,10 +261,12 @@ HTML
 if [[ "${WATCH_MODE}" == "--watch" ]]; then
   while true; do
     update_once
+    kanban_sync_once
     sleep "${WATCH_INTERVAL}"
   done
 else
   update_once
+  kanban_sync_once
   echo "${STATUS_JSON}"
   echo "${DASHBOARD_DIR}/index.html"
 fi

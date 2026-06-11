@@ -32,6 +32,10 @@ if [[ -z "${RUN_ID}" ]]; then
   exit 2
 fi
 
+if [[ "${HERMES_REFRESH_REMOTE:-1}" != "0" ]]; then
+  "${ROOT_DIR}/scripts/hermes-refresh-run.sh" "${RUN_ID}" >/dev/null 2>&1 || true
+fi
+
 "${PYTHON_BIN}" - "${ROOT_DIR}" "${RUN_ID}" "${FORCED_STATUS}" > "${STATUS_JSON}" <<'PY'
 import json
 import pathlib
@@ -46,6 +50,7 @@ log_path = run_dir / "codex.log"
 exit_path = run_dir / "exit-status.txt"
 packet_path = root / ".hermes" / "outbox" / f"{run_id}.md"
 remote_log_hint_path = run_dir / "remote-log.txt"
+remote_state_path = run_dir / "remote-state.json"
 
 task = run_id
 if run_id.startswith("TASK-"):
@@ -57,10 +62,21 @@ elif run_id.startswith("DRYRUN-"):
     if len(parts) >= 2:
         task = f"{parts[0]}-{parts[1]}"
 
+remote_state = {}
+if remote_state_path.exists():
+    try:
+        remote_state = json.loads(remote_state_path.read_text(encoding="utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        remote_state = {}
+
 if forced_status:
     status = forced_status
 elif exit_path.exists():
     status = exit_path.read_text(encoding="utf-8", errors="replace").strip() or "running"
+elif remote_state.get("processAlive") is False:
+    status = "stale"
+elif remote_state.get("sshStatus") not in (None, 0):
+    status = "unknown"
 else:
     status = "running"
 
@@ -91,6 +107,7 @@ data = {
     "status": status,
     "localLog": str(log_path),
     "remoteLog": remote_log,
+    "remoteState": remote_state,
     "packet": str(packet_path),
     "sessionId": first_prefix("session id: "),
     "model": first_prefix("model: "),
