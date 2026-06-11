@@ -12,6 +12,7 @@ use crate::{
 };
 use alloc::{
     collections::BTreeMap,
+    string::String,
     sync::{Arc, Weak},
     vec::Vec,
 };
@@ -40,6 +41,7 @@ pub struct ProcessControlBlock {
     pub memset: MemSet,
     pub fd_table: FileTable,
     pub curr_dir: File,
+    pub exe_path: String,
     pub heap: usize,
     pub entry: usize,
     pub children: Vec<Arc<UserTask>>,
@@ -112,6 +114,7 @@ impl UserTask {
             memset,
             fd_table: FileTable::new(),
             curr_dir,
+            exe_path: String::new(),
             heap: 0,
             children: Vec::new(),
             entry: 0,
@@ -321,6 +324,7 @@ impl UserTask {
         new_tcb_writer.cx = self.tcb.read().cx.clone();
         new_tcb_writer.cx[TrapFrameArgs::RET] = 0;
         new_pcb.curr_dir = pcb.curr_dir.clone();
+        new_pcb.exe_path = pcb.exe_path.clone();
         pcb.children.push(new_task.clone());
         new_pcb.shms = pcb.shms.clone();
         drop(new_pcb);

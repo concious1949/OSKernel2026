@@ -1,5 +1,11 @@
+use core::cmp;
+
 use libc_types::types::{Stat, StatMode};
 use vfscore::{INodeInterface, VfsResult};
+
+const MOUNTS: &[u8] = b"/dev/vda / ext4 rw,relatime 0 0\n\
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0\n\
+devtmpfs /dev devtmpfs rw,nosuid 0 0\n";
 
 pub struct Mounts {}
 
@@ -10,8 +16,13 @@ impl Mounts {
 }
 
 impl INodeInterface for Mounts {
-    fn readat(&self, _offset: usize, _buffer: &mut [u8]) -> VfsResult<usize> {
-        Ok(0)
+    fn readat(&self, offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
+        if offset >= MOUNTS.len() {
+            return Ok(0);
+        }
+        let rsize = cmp::min(MOUNTS.len() - offset, buffer.len());
+        buffer[..rsize].copy_from_slice(&MOUNTS[offset..offset + rsize]);
+        Ok(rsize)
     }
 
     fn stat(&self, stat: &mut Stat) -> vfscore::VfsResult<()> {
@@ -21,7 +32,7 @@ impl INodeInterface for Mounts {
         stat.nlink = 1;
         stat.uid = 1000;
         stat.gid = 1000;
-        stat.size = 0;
+        stat.size = MOUNTS.len() as _;
         stat.blksize = 512;
         stat.blocks = 0;
         stat.rdev = 0; // TODO: add device id

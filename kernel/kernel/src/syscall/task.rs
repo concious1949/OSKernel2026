@@ -290,12 +290,13 @@ impl UserTaskContainer {
     /// sys_getppid() 获取父进程 id
     pub fn sys_getppid(&self) -> SysResult {
         debug!("sys_getppid @ ");
-        self.task
+        Ok(self
+            .task
             .parent
             .read()
             .upgrade()
             .map(|x| x.task_id)
-            .ok_or(Errno::EPERM)
+            .unwrap_or(1))
     }
 
     /// sys_gettid() 获取线程 id.

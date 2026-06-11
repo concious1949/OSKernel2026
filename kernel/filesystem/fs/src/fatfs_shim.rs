@@ -301,6 +301,9 @@ impl INodeInterface for FatDir {
         statfs.ffree = 0;
         statfs.fsid = 32;
         statfs.namelen = 20;
+        statfs.frsize = statfs.bsize;
+        statfs.flags = 0;
+        statfs.spare = [0; 4];
         Ok(())
     }
 

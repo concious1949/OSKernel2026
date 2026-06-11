@@ -3,6 +3,25 @@ use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use libc_types::{resource::Rlimit, utsname::UTSname};
 use log::{debug, warn};
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct KernelSysInfo {
+    uptime: isize,
+    loads: [usize; 3],
+    totalram: usize,
+    freeram: usize,
+    sharedram: usize,
+    bufferram: usize,
+    totalswap: usize,
+    freeswap: usize,
+    procs: u16,
+    pad: u16,
+    totalhigh: usize,
+    freehigh: usize,
+    mem_unit: u32,
+    padding: [u8; 0],
+}
+
 impl UserTaskContainer {
     pub fn sys_uname(&self, uts_ptr: UserRef<UTSname>) -> SysResult {
         debug!("sys_uname @ uts_ptr: {}", uts_ptr);
@@ -94,10 +113,25 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_info(&self, meminfo: UserRef<u8>) -> SysResult {
+    pub fn sys_info(&self, meminfo: UserRef<KernelSysInfo>) -> SysResult {
         debug!("sys_info: {}", meminfo);
         if meminfo.is_valid() {
-            meminfo.write(3);
+            meminfo.write(KernelSysInfo {
+                uptime: 1,
+                loads: [0; 3],
+                totalram: 1024 * 1024,
+                freeram: 512 * 1024,
+                sharedram: 0,
+                bufferram: 0,
+                totalswap: 0,
+                freeswap: 0,
+                procs: 1,
+                pad: 0,
+                totalhigh: 0,
+                freehigh: 0,
+                mem_unit: 1,
+                padding: [],
+            });
         }
         Ok(0)
     }

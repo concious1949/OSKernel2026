@@ -107,8 +107,10 @@ async fn command_in_dir(work_dir: PathBuf, cmd: &str, budget: Duration) -> Comma
             info!("exec: {}", filename);
             let mut args_extend = vec![filename];
             args_extend.extend(args.into_iter());
+            let path_env = format!("PATH={}:/:/bin:/usr/bin", work_dir.path());
             let task_id =
-                add_user_task_with_cwd(work_dir, &filename, args_extend, Vec::new()).await;
+                add_user_task_with_cwd(work_dir, &filename, args_extend, vec![path_env.as_str()])
+                    .await;
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };

@@ -172,6 +172,7 @@ impl UserTaskContainer {
                 warn!("SYS_GET_ROBUST_LIST @ ");
                 Ok(0)
             } // always ok for now
+            Sysno::set_robust_list => Ok(0),
             Sysno::ppoll => {
                 self.sys_ppoll(args[0].into(), args[1] as _, args[2].into(), args[3] as _)
                     .await

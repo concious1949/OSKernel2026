@@ -4,7 +4,7 @@ extern crate alloc;
 extern crate log;
 
 use alloc::{collections::BTreeMap, string::ToString, sync::Arc, vec::Vec};
-use libc_types::types::{Stat, StatMode};
+use libc_types::types::{Stat, StatFS, StatMode};
 use syscalls::Errno;
 use vfscore::{DirEntry, FileSystem, FileType, INodeInterface, VfsResult};
 
@@ -115,6 +115,22 @@ impl INodeInterface for DevDirContainer {
         stat.blksize = 512;
         stat.blocks = 0;
         stat.rdev = 0; // TODO: add device id
+        Ok(())
+    }
+
+    fn statfs(&self, statfs: &mut StatFS) -> VfsResult<()> {
+        statfs.ftype = 0x0102_1994;
+        statfs.bsize = 4096;
+        statfs.blocks = 0;
+        statfs.bfree = 0;
+        statfs.bavail = 0;
+        statfs.files = 32;
+        statfs.ffree = 0;
+        statfs.fsid = 0x0102_1994;
+        statfs.namelen = 255;
+        statfs.frsize = 4096;
+        statfs.flags = 0;
+        statfs.spare = [0; 4];
         Ok(())
     }
 }

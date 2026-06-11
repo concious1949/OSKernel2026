@@ -67,8 +67,8 @@ impl UserTaskContainer {
         );
 
         let dura = match clock_id {
-            0 => current_time(), // CLOCK_REALTIME
-            1 => current_time(), // CLOCK_MONOTONIC
+            0 | 5 => current_time(), // CLOCK_REALTIME / CLOCK_REALTIME_COARSE
+            1 | 4 | 6 | 7 => current_time(), // MONOTONIC / RAW / COARSE / BOOTTIME
             2 => {
                 warn!("CLOCK_PROCESS_CPUTIME_ID not implemented");
                 Duration::ZERO

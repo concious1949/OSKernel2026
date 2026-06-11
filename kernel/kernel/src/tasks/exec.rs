@@ -61,6 +61,58 @@ fn loader_program_arg(path: &str) -> String {
     }
 }
 
+fn env_value<'a>(envp: &'a [String], key: &str) -> Option<&'a str> {
+    let prefix_len = key.len() + 1;
+    envp.iter()
+        .find(|entry| entry.starts_with(key) && entry.as_bytes().get(key.len()) == Some(&b'='))
+        .map(|entry| &entry[prefix_len..])
+}
+
+fn resolve_program(curr_dir: &PathBuf, requested: &str, envp: &[String]) -> Option<String> {
+    if requested.starts_with('/') || requested.contains('/') {
+        return Some(requested.to_string());
+    }
+
+    if File::open_link(curr_dir.join(requested), OpenFlags::RDONLY).is_ok() {
+        return Some(requested.to_string());
+    }
+
+    if let Some(path) = env_value(envp, "PATH") {
+        for dir in path.split(':') {
+            let candidate = if dir.is_empty() {
+                requested.to_string()
+            } else {
+                format!("{}/{}", dir, requested)
+            };
+            if File::open_link(curr_dir.join(candidate.as_str()), OpenFlags::RDONLY).is_ok() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+fn resolve_busybox(curr_dir: &PathBuf) -> Option<String> {
+    ["busybox", "../busybox", "/busybox", "/glibc/busybox", "/musl/busybox"]
+        .into_iter()
+        .find(|candidate| {
+            File::open_link(curr_dir.join(candidate), OpenFlags::RDONLY).is_ok()
+        })
+        .map(|candidate| candidate.to_string())
+}
+
+fn busybox_applet(path: &str) -> Option<&str> {
+    let name = basename(path);
+    const APPLETS: [&str; 42] = [
+        "[", "ash", "basename", "cal", "cat", "clear", "cp", "cut", "date", "df", "dirname",
+        "dmesg", "du", "echo", "expr", "false", "find", "free", "grep", "head", "hexdump",
+        "hwclock", "kill", "ls", "md5sum", "mkdir", "more", "mv", "od", "printf", "ps", "pwd",
+        "rm", "rmdir", "sh", "sleep", "sort", "stat", "strings", "tail", "true", "wc",
+    ];
+    APPLETS.iter().any(|applet| *applet == name).then_some(name)
+}
+
 pub fn exec_with_process(
     task: Arc<UserTask>,
     curr_dir: PathBuf,
@@ -71,7 +123,8 @@ pub fn exec_with_process(
     // copy args, avoid free before pushing.
     // let path = String::from(path);
     let exec_path = path;
-    let path = curr_dir.join(&exec_path);
+    let resolved_path = resolve_program(&curr_dir, &exec_path, &envp);
+    let path = curr_dir.join(resolved_path.as_ref().unwrap_or(&exec_path));
 
     let user_task = task.clone();
     user_task.pcb.lock().memset.clear();
@@ -79,9 +132,19 @@ pub fn exec_with_process(
     user_task.page_table.change();
 
     // TODO: 运行程序的时候，判断当前的路径
-    let file = File::open_link(path.clone(), OpenFlags::RDONLY)
-        .map(Arc::new)?
-        .clone();
+    let file = match File::open_link(path.clone(), OpenFlags::RDONLY) {
+        Ok(file) => Arc::new(file).clone(),
+        Err(err) if busybox_applet(&exec_path).is_some() => {
+            let Some(busybox) = resolve_busybox(&curr_dir) else {
+                return Err(err);
+            };
+            let applet = busybox_applet(&exec_path).unwrap();
+            let mut new_args = vec![busybox.clone(), applet.to_string()];
+            new_args.extend(args.into_iter().skip(1));
+            return exec_with_process(task, curr_dir, busybox, new_args, envp);
+        }
+        Err(err) => return Err(err),
+    };
     let file_size = file.file_size()?;
     let frame_ppn = frame_alloc_much(file_size.div_ceil(PAGE_SIZE));
     let buffer = frame_ppn.as_ref().unwrap()[0].slice_mut_with_len(file_size);
@@ -92,16 +155,10 @@ pub fn exec_with_process(
     let elf = if let Ok(elf) = xmas_elf::ElfFile::new(&buffer) {
         elf
     } else {
-        let shell = if File::open_link(curr_dir.join("busybox"), OpenFlags::RDONLY).is_ok() {
-            "busybox"
-        } else if File::open_link(curr_dir.join("../busybox"), OpenFlags::RDONLY).is_ok() {
-            "../busybox"
-        } else {
-            "/busybox"
-        };
+        let shell = resolve_busybox(&curr_dir).unwrap_or_else(|| "/busybox".to_string());
         let mut new_args = vec![shell.to_string(), "sh".to_string()];
         args.iter().for_each(|x| new_args.push(x.clone()));
-        return exec_with_process(task, curr_dir, shell.to_string(), new_args, envp);
+        return exec_with_process(task, curr_dir, shell, new_args, envp);
     };
     let elf_header = elf.header;
 
@@ -148,6 +205,7 @@ pub fn exec_with_process(
     init_task_stack(
         user_task.clone(),
         args,
+        envp,
         base,
         &path.path(),
         entry_point,
@@ -170,16 +228,17 @@ pub fn exec_with_process(
             let page_count = (virt_addr + mem_size).div_ceil(PAGE_SIZE) - vpn;
             let ppn_start =
                 user_task.frame_alloc(va!(virt_addr).floor(), MemType::CodeSection, page_count);
-            let page_space = va!(virt_addr).slice_mut_with_len(file_size);
+            let page_space = va!(virt_addr).slice_mut_with_len(mem_size);
             let ppn_space = ppn_start
                 .expect("not have enough memory")
                 .add(virt_addr % PAGE_SIZE)
                 .slice_mut_with_len(file_size);
 
-            page_space.copy_from_slice(&buffer[offset..offset + file_size]);
-            assert_eq!(ppn_space, page_space);
+            page_space[..file_size].copy_from_slice(&buffer[offset..offset + file_size]);
+            page_space[file_size..].fill(0);
+            assert_eq!(ppn_space, &page_space[..file_size]);
             assert_eq!(&buffer[offset..offset + file_size], ppn_space);
-            assert_eq!(&buffer[offset..offset + file_size], page_space);
+            assert_eq!(&buffer[offset..offset + file_size], &page_space[..file_size]);
         });
     Ok(user_task)
 }

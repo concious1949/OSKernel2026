@@ -14,6 +14,7 @@ use super::UserTask;
 pub fn init_task_stack(
     user_task: Arc<UserTask>,
     args: Vec<String>,
+    envp: Vec<String>,
     base: usize,
     path: &str,
     entry_point: usize,
@@ -36,6 +37,7 @@ pub fn init_task_stack(
     user_task.inner_map(|inner| {
         inner.heap = heap_bottom;
         inner.entry = base + entry_point;
+        inner.exe_path = path.into();
     });
 
     let mut tcb = user_task.tcb.write();
@@ -47,16 +49,24 @@ pub fn init_task_stack(
     drop(tcb);
 
     // push stack
-    let envp = vec![
-        "LD_LIBRARY_PATH=./lib:../lib:../../lib:/lib:/lib64:/usr/lib:/usr/lib64:/",
-        "PS1=\x1b[1m\x1b[32mByteOS\x1b[0m:\x1b[1m\x1b[34m\\w\x1b[0m\\$ \0",
-        "PATH=/:/bin:/usr/bin",
-        "UB_BINDIR=./",
+    let mut stack_envp = vec![
+        String::from("LD_LIBRARY_PATH=./lib:../lib:../../lib:/lib:/lib64:/usr/lib:/usr/lib64:/"),
+        String::from("PS1=\x1b[1m\x1b[32mByteOS\x1b[0m:\x1b[1m\x1b[34m\\w\x1b[0m\\$ \0"),
+        String::from("PATH=/:/bin:/usr/bin"),
+        String::from("UB_BINDIR=./"),
     ];
-    let envp: Vec<usize> = envp
+    for entry in envp {
+        if let Some((key, _)) = entry.split_once('=') {
+            stack_envp.retain(|existing| {
+                !existing.starts_with(key) || existing.as_bytes().get(key.len()) != Some(&b'=')
+            });
+        }
+        stack_envp.push(entry);
+    }
+    let envp: Vec<usize> = stack_envp
         .into_iter()
         .rev()
-        .map(|x| user_task.push_str(x))
+        .map(|x| user_task.push_str(&x))
         .collect();
     let args: Vec<usize> = args
         .into_iter()

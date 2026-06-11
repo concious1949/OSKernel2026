@@ -593,6 +593,14 @@ impl UserTaskContainer {
         let buffer = buffer.slice_mut_with_len(buffer_size);
         debug!("readlinkat @ filename: {}", filename);
 
+        if filename == "/proc/self/exe" {
+            let exe_path = self.task.pcb.lock().exe_path.clone();
+            let bytes = exe_path.as_bytes();
+            let rlen = cmp::min(bytes.len(), buffer_size);
+            buffer[..rlen].copy_from_slice(&bytes[..rlen]);
+            return Ok(rlen);
+        }
+
         let ftype = self
             .task
             .fd_open(dir_fd, filename, OpenFlags::RDONLY)?

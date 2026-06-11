@@ -108,6 +108,12 @@ pub struct StatFS {
     pub fsid: u64,
     /// 支持的最大文件名长度（单位：字节）
     pub namelen: u64,
+    /// Fragment size.
+    pub frsize: u64,
+    /// Mount flags.
+    pub flags: u64,
+    /// Reserved padding matching Linux statfs64 layout.
+    pub spare: [u64; 4],
 }
 
 #[repr(C)]
