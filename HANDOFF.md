@@ -3,16 +3,13 @@
 Last updated: 2026-06-11 18:30 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-11 13:37 CST
-- Last run: `TASK-021-20260611-102609`
+Last updated: 2026-06-11 13:43:32 CST
+- Last run: `TASK-021-followup-clean-checkout`
 - Status: completed
 - Next task: `TASK-022` busybox group toward full pass.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-021-20260611-102609/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-021-20260611-102609/codex.log`
-- Summary: TASK-021 completed. Follow-up clean archive verification passed in
-  official image `zhouzhouyi/os-contest:20260510` with `--network none` and an
-  empty container-local `CARGO_HOME`: `make all` produced ELF `kernel-rv` and
-  `kernel-la`. Commit and push remain pending until publication step.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-021-followup-clean-checkout/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-021-followup-clean-checkout/codex.log`
+- Summary: Also ran `git status --short`, `git diff --name-status`, `git diff --check`, explicit `git add ...`, `git commit -m "TASK-021 unlock all test groups with watchdogs"`, and `git push origin main`.; Clean archive had no `target/`, `kernel-rv`, `kernel-la`, or `kernel/mount.img` before build. The official image ran with `--network none` and empty container-local `CARGO_HOME`.; TASK-021 follow-up acceptance passed locally. Commit created:; Push failed due missing HTTPS credentials:; The commit is left in the remote WSL worktree on `main`, ahead of `origin/main` by 1.
 
 ## Current Goal
 
@@ -31,23 +28,40 @@ TASK-021 removed that filter locally and verified full rich-image multigroup
 runs. The OJ score page has no unixbench group, so unixbench gets no investment
 beyond survivability unless later evidence changes that.
 
-Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
-2026-06-30), planned in `TASK_QUEUE.md`:
-- M2 (TASK-022..025): make busybox (022), lua (023), and libctest
-  static/dynamic (024/025) green now that TASK-021 safely unlocks all groups.
-  Worth roughly ~1.1k pts total.
-- M3 (TASK-026..027 + rolling batches): LTP. The only pool big enough for
-  50k. First make the full sweep survivable with per-case watchdogs and a
-  measured baseline (026), then batch-fix failure clusters (027, 030+),
-  recalibrating against real OJ numbers each submission.
-- M4 (TASK-028..029): loopback networking for iperf/netperf, then make the
-  performance groups (iozone/lmbench/libcbench/cyclictest) emit real
-  measurements — baseline-relative points start flowing once honest numbers
-  print.
+2026-06-11 LIVE OJ UPDATE (judged commit `5657cca`, TASK-021 lineage): the
+unlock WORKS on the real judge — lua went 36/36 green on all four
+platform-runs, busybox streamed successes, libctest musl static streamed
+`Pass!`, iperf-musl even connected over loopback — BUT the LoongArch run
+FROZE mid `ltp-glibc` (no watchdog kill, no 840s global-deadline shutdown,
+no poweroff), so the run burns the judge's 7200s budget. Full symptom
+catalog: `review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md`.
+The queue was re-planned around that evidence.
 
-Next dispatch: TASK-022 via `scripts/hermes-run-task.sh TASK-022`. After every
-accepted task: push to GitLab, then the user reruns OJ manually to lock in
-points and keep the >=8-commit cadence. Never auto-submit the judge.
+Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
+2026-06-30), planned in `TASK_QUEUE.md` (REVISED 2026-06-11):
+- TASK-022 (running in WSL): busybox toward >=45/53 per platform-run.
+- TASK-023 (P0, next): fix the executor freeze (kernel loops that never
+  yield starve initproc and both watchdog layers), add a per-task
+  wall-clock limit, make the global deadline starvation-proof, re-size all
+  group budgets (profile-A table in the card; libctest-glibc and unixbench
+  are SKIPped — not on the OJ score page), and add harness stall detection.
+- TASK-024 (P1): fix the glibc dynamic-loader chain (GLIBC_PRIVATE mixing,
+  silent libcbench-glibc death, ltp-glibc exit-139 storms; musl is healthy
+  and is the regression baseline).
+- TASK-025: LTP scoring infrastructure — empty `RUN LTP CASE` names from
+  `$(basename ...)` (likely /proc/self/exe or PATH), /proc/meminfo Linux
+  shape, writable /tmp.
+- TASK-026: libctest musl full sweep (pthread_cancel family via
+  tkill/tgkill; >=85/110 static rv target).
+- TASK-027: first full named LTP sweep + cluster table + batch #1 fixes.
+- TASK-028/029: iperf/netperf to scored results; perf groups to completion.
+- TASK-030+: rolling LTP batches off the freshest cluster table.
+
+Next dispatch: TASK-023 via `scripts/hermes-run-task.sh TASK-023` as soon
+as TASK-022 lands. CRITICAL: the user must NOT resubmit OJ until TASK-023
+is accepted — a frozen run wastes a full 2x7200s judge slot. After 023 is
+green, resume the submit-after-every-accepted-task cadence. Never
+auto-submit the judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,
@@ -141,20 +155,39 @@ all completed); the live queue is M2/M3/M4 (TASK-021..029).
 
 ## Open Tasks
 
-M2/M3/M4 (full task cards in `TASK_QUEUE.md`):
-- TASK-021: completed locally; review packet is
-  `review_packets/2026-06-11-TASK-021-multigroup-watchdogs.md`.
-- TASK-022 (NEXT): busybox toward >=45/53 per platform-run.
-- TASK-023: lua 36/36.
-- TASK-024/025: libctest static then dynamic ramp (musl thread foundations
-  that LTP reuses).
-- TASK-026/027 then rolling 030+: LTP survivable sweep, baseline, and
-  cluster batches — the 50k pool.
-- TASK-028: iperf/netperf loopback. TASK-029: perf groups emit real numbers.
-- After every accepted task: push, then the user manually reruns OJ and the
-  result is recorded as a `Post-OJ review` on the task card.
+M2/M3/M4 (full task cards in `TASK_QUEUE.md`, REVISED 2026-06-11 after the
+5657cca OJ freeze; lua needs no task — already 36/36 on the judge):
+- TASK-021: completed and judged; OJ findings packet is
+  `review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md`.
+- TASK-022 (RUNNING in WSL): busybox toward >=45/53 per platform-run.
+- TASK-023 (P0, NEXT): executor freeze fix + per-task limits +
+  starvation-proof global deadline + budget profile-A + harness stall
+  detection. OJ resubmission is BLOCKED until this is accepted.
+- TASK-024 (P1): glibc dynamic-loader chain (musl healthy = baseline).
+- TASK-025: LTP scoring infra (named cases, /proc/meminfo, /tmp).
+- TASK-026: libctest musl full sweep + pthread_cancel family.
+- TASK-027 then rolling 030+: named LTP sweeps, cluster table, batch fixes
+  — the 50k pool.
+- TASK-028: iperf/netperf to scored results. TASK-029: perf groups to
+  completion.
+- After every accepted task (except while 023 is open): push, then the user
+  manually reruns OJ and the result is recorded as a `Post-OJ review` on
+  the task card.
 
 ## Last Known Checks
+
+LIVE OJ run of judged commit `5657cca` (2026-06-11): unlock confirmed on the
+real judge (lua 36/36 x4, busybox success streams, libctest musl `Pass!`
+streams, libcbench/iozone/lmbench musl real numbers, iperf-musl loopback
+connect), but the LA run FROZE mid `ltp-glibc` with no watchdog, no global
+deadline, no poweroff — burning the judge timeout. glibc dynamic chain is
+systematically broken beyond basic/busybox/lua (GLIBC_PRIVATE, silent
+libcbench death, ltp exit-139 storms). LTP lines print EMPTY case names
+(`RUN LTP CASE ` from `$(basename ...)`), /proc/meminfo fails LTP's parser,
+/tmp is missing. Budgets misfired (libctest 30s, lmbench 30s, iperf 1s;
+unixbench wasted 4x30s while unscored). Catalog + measured seconds:
+`review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md`. Score for
+this submission TBD when the judge times out; basic should hold 408.
 
 TASK-021 verification completed locally in WSL:
 - Follow-up clean archive check passed after final edits: a fresh copy from

@@ -730,3 +730,52 @@ and `file` reported `kernel-rv` as RISC-V ELF and `kernel-la` as LoongArch ELF.
 AI usage note: Codex performed the scoped follow-up verification and
 documentation update.
 Commit: pending
+
+2026-06-11 13:43:32 CST
+Agent: Hermes/Codex
+Task: TASK-021
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-021`; run `TASK-021-followup-clean-checkout`.
+Result: completed. Also ran `git status --short`, `git diff --name-status`, `git diff --check`, explicit `git add ...`, `git commit -m "TASK-021 unlock all test groups with watchdogs"`, and `git push origin main`.; Clean archive had no `target/`, `kernel-rv`, `kernel-la`, or `kernel/mount.img` before build. The official image ran with `--network none` and empty container-local `CARGO_HOME`.; TASK-021 follow-up acceptance passed locally. Commit created:; Push failed due missing HTTPS credentials:; The commit is left in the remote WSL worktree on `main`, ahead of `origin/main` by 1.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-11 19:05 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Post-5657cca OJ analysis and P0 queue re-plan
+Actions: Analyzed the user-pasted live OJ stream for judged commit `5657cca`
+(TASK-021 lineage). Confirmed the unlock works on the real judge (lua 36/36
+on all four platform-runs, busybox success streams, libctest musl static
+Pass! streams, libcbench/iozone/lmbench musl real numbers, iperf-musl
+loopback connect) and identified the P0 failure: the LoongArch run froze mid
+ltp-glibc with no per-group watchdog kill, no 840s global-deadline shutdown,
+and no poweroff — evidence that a kernel async loop that never yields can
+starve the cooperative executor, killing both watchdog layers with their
+victims. Cataloged seven problem classes (freeze; budget misfires incl.
+iperf/netperf 1s and unscored unixbench waste; systematic glibc loader-chain
+breakage with GLIBC_PRIVATE/silent-death/exit-139 storms; empty LTP case
+names from $(basename ...); /proc/meminfo + /tmp gaps; per-case hangs like
+pthread_cancel and b_malloc_thread_stress; small surface gaps: daemon
+ENODEV, affinity EINVAL, $! pid bookkeeping) into
+`review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md` with measured
+per-group seconds. Rewrote the queue: TASK-023 is now the P0 freeze fix
+(three-layer protection: per-task limits, per-group watchdog,
+starvation-proof global deadline; budget profile-A with libctest-glibc and
+unixbench SKIPped; harness stall detection), TASK-024 glibc loader chain,
+TASK-025 LTP scoring infra, TASK-026 libctest full sweep, TASK-027 LTP
+sweep + batch #1, TASK-028/029 network/perf, TASK-030+ rolling. Original
+TASK-023 (lua) closed without work — already green on the judge. Updated
+HANDOFF accordingly, including: do NOT resubmit OJ until TASK-023 is
+accepted.
+Commands: read-only analysis of the OJ stream, captured testsuite scripts,
+and queue state; TASK_QUEUE.md tail rebuild via head+append; no kernel code
+touched on the Mac side (TASK-022 is running in WSL with Mutagen-synced
+worktree changes left untouched).
+Result: Live queue is 022(running) -> 023(P0) -> 024 -> 025 -> 026 -> 027 ->
+028 -> 029 -> 030+, each card with ordered investigation steps and
+quantified acceptance. Next dispatch after 022 lands:
+`scripts/hermes-run-task.sh TASK-023`.
+AI usage note: Claude (Fable 5) performed OJ log analysis, root-cause
+hypothesis formation, and workflow re-planning under user direction; no
+kernel implementation.
+Commit: pending
