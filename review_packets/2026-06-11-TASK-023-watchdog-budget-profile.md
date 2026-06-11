@@ -177,3 +177,77 @@ Bounded rich-image runs:
   bounded runs and synthetic probes passed, but TASK-023 acceptance should keep
   OJ submission blocked until a true LTP-containing image is available or a full
   run is performed.
+
+## Follow-Up Artifact Search
+
+Date: 2026-06-11 17:58 CST. Follow-up run:
+`TASK-023-20260611-175312`.
+
+Real LTP payload found: no.
+
+Searched locations:
+
+- Workspace artifacts: `.m0-baselines`, `.hermes`, `contest_capture`,
+  `review_packets`, `docs`, repo-root ignored images, and `kernel/mount.img`.
+- Downloads and copied artifacts already present on WSL:
+  `/home/lenovo/Downloads`, `/home/lenovo/downloads`, `/home/lenovo/下载`,
+  `/home/lenovo` sibling workspace copies, and `/tmp` task workdirs.
+- WSL-accessible Windows user files under `/mnt/c/Users` to depth 5.
+- Official image, offline:
+  `docker run --rm --network none zhouzhouyi/os-contest:20260510 ...`.
+
+Image candidates inspected with `debugfs` after copying and `e2fsck -fy` where
+journal recovery was needed:
+
+- `/home/lenovo/oskernel2025-x/sdcard-rv.img`
+- `/home/lenovo/oskernel2025-x/sdcard-la.img`
+- `/home/lenovo/oskernel2025-x/kernel/mount.img`
+- `/home/lenovo/oskernel2025-x/.hermes/task022/focus/la-busybox-glibc.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/ByteOS/mount.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/StarryOS/make/disk.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/StarryOS/rootfs-loongarch64.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/StarryOS/rootfs-riscv64.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/.arceos/disk.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-loongarch64.img`
+- `/home/lenovo/oskernel2025-x/.m0-baselines/starry-next/sdcard-riscv64.img`
+- `/home/lenovo/oskernel2025-x-task018/sdcard-rv.img`
+- `/home/lenovo/oskernel2025-x-task018/sdcard-la.img`
+- `/home/lenovo/oskernel2025-x-task018/kernel/mount.img`
+- `/home/lenovo/oskernel2025-x-task019/sdcard-rv.img`
+- `/home/lenovo/oskernel2025-x-task019/sdcard-la.img`
+- `/home/lenovo/oskernel2025-x-task019/kernel/mount.img`
+- `/tmp/oskernel-task020/sdcard-la.img`
+- `/tmp/oskernel-task020/sdcard-rv.img`
+- `/tmp/task018-clean/sdcard-la.img`
+- `/tmp/task018-clean/sdcard-rv.img`
+- `/tmp/task021-inventory/sdcard-la.img`
+- `/tmp/task021-inventory/sdcard-rv.img`
+- `/tmp/task021-inventory/sdcard-loongarch64.img`
+- `/tmp/task021-inventory/sdcard-riscv64.img`
+- `/tmp/task023-la-full.img`
+- `/tmp/task023-rv-full.img`
+- `/tmp/task023-global.img`
+- `/tmp/task023-group.img`
+- `/tmp/task023-stall.img`
+- `/tmp/task023-rv-probes.img`
+
+Negative evidence:
+
+- None of the inspected ext images had non-empty directory entries for `/ltp`,
+  `/ltp/testcases/bin`, `/glibc/ltp/testcases/bin`, or
+  `/musl/ltp/testcases/bin`.
+- None of the inspected ext images had `/ltp_testcode.sh`,
+  `/glibc/ltp_testcode.sh`, or `/musl/ltp_testcode.sh` by `debugfs stat`.
+- Archive scans found no LTP payload in
+  `.m0-baselines/byteos-deps.tar.gz` or `/tmp/task021-clean-0NP2rc/untracked.tar`.
+- The official image search found no `/coursegrader/testdata/sdcard-*.img.gz`
+  and no local LTP payload.
+- The only local LTP artifact remains the captured script
+  `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`; it does not include
+  the `ltp/testcases/bin` binaries needed to identify the 5657cca wedging case
+  or run full profile-A LTP acceptance.
+
+Blocker: TASK-023 is blocked on a true LTP-containing judge-like sdcard/rootfs.
+The user must provide an artifact containing the real `/glibc/ltp/testcases/bin`
+and `/musl/ltp/testcases/bin` trees before the wedging case can be identified
+and full profile-A RV/LA acceptance runs can be completed.

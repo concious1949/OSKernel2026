@@ -1,15 +1,44 @@
 # Handoff
 
-Last updated: 2026-06-11 18:30 Asia/Shanghai
+Last updated: 2026-06-11 17:58 Asia/Shanghai
+
+## TASK-023 WSL Codex Update
+
+TASK-023 implementation is present but not accepted. Added timer-interrupt
+global shutdown, per-child wall-clock limits, kill-aware syscall waits,
+profile-A budgets/skips, watchdog heartbeats, and harness output-stall
+detection. Focused synthetic probes passed for per-task kill, per-group kill,
+global timer deadline, and harness stall detection. Basic RV/LA still passes
+after a forced official-image rebuild.
+
+Acceptance blocker: the available local rich images do not include
+`ltp/testcases/bin` or `ltp_testcode.sh`, so the exact 5657cca LoongArch
+`ltp-glibc` wedging case cannot be identified locally. Keep OJ resubmission
+blocked until a true LTP-containing judge-like rootfs is available or a full
+LTP run is completed. Evidence:
+`review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md`.
+
+Follow-up artifact search on 2026-06-11 17:58 CST found no real local LTP
+payload in `.m0-baselines`, `.hermes`, downloads, `contest_capture`, sibling
+workspace copies, `/tmp` task images, or the official Docker image. The only
+LTP artifact found is the captured script
+`contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`; no actual
+`ltp/testcases/bin` tree exists locally. TASK-023 is blocked, not accepted.
+Do not dispatch TASK-024 or later and do not resubmit OJ until the user
+provides a true LTP-containing judge-like sdcard/rootfs.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-11 16:44:31 CST
-- Last run: `TASK-022-20260611-134623`
-- Status: completed
-- Next task: `TASK-023` Fix the executor freeze, three-layer watchdog, budget profile.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-022-20260611-134623/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-022-20260611-134623/codex.log`
-- Summary: RISC-V: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; LoongArch: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; Partial acceptance. Build and multi-group harness acceptance passed; basic stayed green and lua/libctest executed. Busybox threshold is met on rv-glibc, rv-musl, and la-musl. la-glibc remains materially lower at 27/55.; Push failed:; Unrelated pre-existing staged workflow edits remain in the worktree/index and were not included in the TASK-022 commit.
+Last updated: 2026-06-11 17:58:49 CST
+- Last run: `TASK-023-20260611-175312`
+- Status: blocked
+- Next task: none; TASK-023 remains blocked on the missing LTP-containing
+  judge image/rootfs.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-175312/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-175312/codex.log`
+- Summary: Local-only artifact search found no real `ltp/testcases/bin`
+  payload. TASK-023 cannot identify the 5657cca wedging LTP case or complete
+  full profile-A RV/LA LTP runs without the true judge-like LTP sdcard/rootfs.
+  OJ resubmission and TASK-024+ dispatch remain blocked.
 
 ## Current Goal
 
@@ -40,11 +69,10 @@ The queue was re-planned around that evidence.
 Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 2026-06-30), planned in `TASK_QUEUE.md` (REVISED 2026-06-11):
 - TASK-022 (running in WSL): busybox toward >=45/53 per platform-run.
-- TASK-023 (P0, next): fix the executor freeze (kernel loops that never
-  yield starve initproc and both watchdog layers), add a per-task
-  wall-clock limit, make the global deadline starvation-proof, re-size all
-  group budgets (profile-A table in the card; libctest-glibc and unixbench
-  are SKIPped — not on the OJ score page), and add harness stall detection.
+- TASK-023 (P0, blocked): watchdog/profile implementation exists, but
+  acceptance is blocked on the missing true LTP-containing judge image/rootfs
+  needed to identify the 5657cca wedging case and finish full profile-A RV/LA
+  runs.
 - TASK-024 (P1): fix the glibc dynamic-loader chain (GLIBC_PRIVATE mixing,
   silent libcbench-glibc death, ltp-glibc exit-139 storms; musl is healthy
   and is the regression baseline).
@@ -57,11 +85,10 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-028/029: iperf/netperf to scored results; perf groups to completion.
 - TASK-030+: rolling LTP batches off the freshest cluster table.
 
-Next dispatch: TASK-023 via `scripts/hermes-run-task.sh TASK-023` as soon
-as TASK-022 lands. CRITICAL: the user must NOT resubmit OJ until TASK-023
-is accepted — a frozen run wastes a full 2x7200s judge slot. After 023 is
-green, resume the submit-after-every-accepted-task cadence. Never
-auto-submit the judge.
+Next dispatch: none while TASK-023 is blocked. CRITICAL: the user must NOT
+resubmit OJ until TASK-023 is accepted — a frozen run wastes a full 2x7200s
+judge slot. The user must provide a true LTP-containing judge-like sdcard or
+rootfs before TASK-023 can proceed.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,
@@ -163,9 +190,11 @@ M2/M3/M4 (full task cards in `TASK_QUEUE.md`, REVISED 2026-06-11 after the
 - TASK-021: completed and judged; OJ findings packet is
   `review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md`.
 - TASK-022 (RUNNING in WSL): busybox toward >=45/53 per platform-run.
-- TASK-023 (P0, NEXT): executor freeze fix + per-task limits +
+- TASK-023 (P0, BLOCKED): executor freeze fix + per-task limits +
   starvation-proof global deadline + budget profile-A + harness stall
-  detection. OJ resubmission is BLOCKED until this is accepted.
+  detection are implemented, but acceptance is blocked on the missing
+  LTP-containing judge image/rootfs. OJ resubmission is BLOCKED until this is
+  accepted.
 - TASK-024 (P1): glibc dynamic-loader chain (musl healthy = baseline).
 - TASK-025: LTP scoring infra (named cases, /proc/meminfo, /tmp).
 - TASK-026: libctest musl full sweep + pthread_cancel family.

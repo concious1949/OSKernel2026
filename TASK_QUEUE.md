@@ -1454,7 +1454,7 @@ Post-OJ review (2026-06-11, judged commit `5657cca`):
 
 ### TASK-022: busybox group toward full pass
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -1502,9 +1502,17 @@ Return must include:
 - Diff stat, commands, harness results, commit hash, publication status.
 - Remaining failing commands with exact blockers.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-022-20260611-134623`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-022-20260611-134623/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-022-20260611-134623/codex.log`
+- Summary: RISC-V: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; LoongArch: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; Partial acceptance. Build and multi-group harness acceptance passed; basic stayed green and lua/libctest executed. Busybox threshold is met on rv-glibc, rv-musl, and la-musl. la-glibc remains materially lower at 27/55.; Push failed:; Unrelated pre-existing staged workflow edits remain in the worktree/index and were not included in the TASK-022 commit.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1623,6 +1631,16 @@ Acceptance:
   packet.
 - Committed in WSL; push or record the publication blocker.
 
+Result (2026-06-11 WSL Codex):
+- Implemented the watchdog/profile changes and harness stall detector.
+- Focused local-only synthetic probes passed for per-task, per-group, global
+  deadline, and harness stall layers.
+- Official-image forced rebuild and basic RV/LA harness passed.
+- Blocked from acceptance because available local full images do not contain
+  `ltp/testcases/bin`; exact OJ LTP wedging case cannot be identified or
+  replayed locally. See
+  `review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md`.
+
 Run:
 - `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=1200 ./harness/run-rv.sh; TIMEOUT_SECONDS=1200 ./harness/run-la.sh'`
 - Plus the OJ-shaped full-sdcard multi-group reproductions and the three
@@ -1636,6 +1654,41 @@ Return must include:
 - Synthetic probe logs proving all three protection layers.
 - Diff stat, harness results, commit hash, publication status.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-023-20260611-164603`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-164603/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-164603/codex.log`
+- Summary: git commit --only ... -m "TASK-023 add watchdog budget profile"; - Build: passed, produced ELF `kernel-rv` and `kernel-la`.; Blocked, not accepted.; Need the true LTP-containing judge-like sdcard/rootfs to identify the wedging LTP case and complete full profile-A RV/LA runs. OJ resubmission should remain blocked.; Commit: `f520256`. Publication: not pushed; existing GitLab HTTPS credential blocker remains, and unrelated pre-existing staged/dirty Hermes changes were preserved.
+<!-- HERMES-AUTO-RESULT:END -->
+
+Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):
+- Real LTP payload found: no.
+- Exhaustively searched local-only artifacts requested by the boundary review:
+  `.m0-baselines`, `.hermes`, `/home/lenovo/Downloads`, `/home/lenovo`
+  sibling workspace copies, `/tmp` task images, `contest_capture`, review/docs,
+  and the official image `zhouzhouyi/os-contest:20260510` under
+  `--network none`.
+- Inspected ext images on repaired temporary copies where needed:
+  repo-root `sdcard-rv.img`/`sdcard-la.img`, `kernel/mount.img`,
+  `.hermes/task022/focus/la-busybox-glibc.img`,
+  `.m0-baselines/ByteOS/mount.img`,
+  `.m0-baselines/StarryOS/{make/disk.img,rootfs-loongarch64.img,rootfs-riscv64.img}`,
+  `.m0-baselines/starry-next/{.arceos/disk.img,sdcard-loongarch64.img,sdcard-riscv64.img}`,
+  `/home/lenovo/oskernel2025-x-task018/*`, `/home/lenovo/oskernel2025-x-task019/*`,
+  `/tmp/oskernel-task020/*`, `/tmp/task018-clean/*`,
+  `/tmp/task021-inventory/*`, and `/tmp/task023-*`.
+- Negative evidence: none of the inspected images had non-empty ext directory
+  entries for `/ltp`, `/ltp/testcases/bin`, `/glibc/ltp/testcases/bin`, or
+  `/musl/ltp/testcases/bin`; none had `ltp_testcode.sh` by `debugfs stat`.
+  Archive scans found no LTP payload. The Docker image has no
+  `/coursegrader/testdata/sdcard-*.img.gz`; the only LTP artifact found is
+  `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries.
+- Blocked: the exact 5657cca LTP wedging case and full profile-A RV/LA LTP
+  runs cannot be completed without a true LTP-containing judge-like sdcard or
+  rootfs. Do not dispatch TASK-024+ and do not resubmit OJ until that artifact
+  is provided and TASK-023 acceptance is completed.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending
