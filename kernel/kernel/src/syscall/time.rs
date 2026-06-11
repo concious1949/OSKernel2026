@@ -46,7 +46,13 @@ impl UserTaskContainer {
         .await
         {
             executor::Either::Right(_) => Ok(0),
-            executor::Either::Left(_) => Err(Errno::EINTR),
+            executor::Either::Left(_) => {
+                if self.task.exit_code().is_some() {
+                    Ok(0)
+                } else {
+                    Err(Errno::EINTR)
+                }
+            }
         };
         if rem_ptr.is_valid() {
             rem_ptr.write(Default::default());
@@ -139,13 +145,17 @@ impl UserTaskContainer {
 
         let interval = req_ptr.read().into();
         if flags == 1 {
-            WaitUntilsec(interval).await;
+            select(WaitHandleAbleSignal(self.task.clone()), WaitUntilsec(interval)).await;
             if rem_ptr.is_valid() {
                 rem_ptr.write(Default::default());
             }
         } else {
             debug!("nano sleep {} nseconds", interval.as_nanos());
-            WaitUntilsec(current_time() + interval).await;
+            select(
+                WaitHandleAbleSignal(self.task.clone()),
+                WaitUntilsec(current_time() + interval),
+            )
+            .await;
         }
 
         Ok(0)
@@ -158,6 +168,9 @@ impl Future for WaitUntilsec {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if crate::tasks::current_user_task().is_killed() {
+            return Poll::Ready(());
+        }
         let ns = current_time();
 
         match ns > self.0 {

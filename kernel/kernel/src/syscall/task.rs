@@ -27,6 +27,10 @@ use polyhal_trap::trapframe::TrapFrameArgs;
 use syscalls::Errno;
 
 impl UserTaskContainer {
+    fn task_killed_result(&self) -> Option<SysResult> {
+        self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
+    }
+
     pub fn sys_chdir(&self, path_ptr: UserRef<i8>) -> SysResult {
         let path = path_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
         debug!("sys_chdir @ path: {}", path);
@@ -201,6 +205,9 @@ impl UserTaskContainer {
                 self.task.pcb.lock().children.iter().count()
             );
             let child_task = WaitPid(self.task.clone(), pid).await?;
+            if let Some(result) = self.task_killed_result() {
+                return result;
+            }
 
             debug!(
                 "wait ok: {}  waiter: {}",
@@ -329,6 +336,9 @@ impl UserTaskContainer {
 
         match flags {
             FutexFlags::Wait => {
+                if let Some(result) = self.task_killed_result() {
+                    return result;
+                }
                 if uaddr == value as _ {
                     let futex_table = self.task.pcb.lock().futex_table.clone();
                     let mut table = futex_table.lock();
@@ -342,12 +352,20 @@ impl UserTaskContainer {
                     let wait_func = WaitFutex(futex_table.clone(), self.tid);
                     if value2 != 0 {
                         let timeout = UserRef::<TimeSpec>::from(value2).read().into();
-                        match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
+                        let res = match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
                             executor::Either::Left((res, _)) => res,
                             executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
+                        };
+                        if let Some(result) = self.task_killed_result() {
+                            return result;
                         }
+                        res
                     } else {
-                        wait_func.await
+                        let res = wait_func.await;
+                        if let Some(result) = self.task_killed_result() {
+                            return result;
+                        }
+                        res
                     }
                     // wait_func.await
                 } else {
@@ -469,7 +487,11 @@ impl UserTaskContainer {
             None => Err(Errno::ESRCH),
         }?;
 
-        user_task.tcb.write().signal.insert(signal);
+        if matches!(signal, SignalNum::KILL) {
+            user_task.exit_with_signal(signal.num());
+        } else {
+            user_task.tcb.write().signal.insert(signal);
+        }
         yield_now().await;
 
         Ok(0)

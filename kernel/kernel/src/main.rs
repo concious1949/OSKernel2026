@@ -28,6 +28,7 @@ mod syscall;
 mod tasks;
 mod user;
 mod utils;
+mod watchdog;
 
 use crate::tasks::current_user_task;
 use crate::user::task_ilegal;
@@ -94,6 +95,7 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
         }
         TrapType::Timer => {
             set_next_timer(current_time() + Duration::from_millis(10));
+            watchdog::check_global_deadline_from_timer();
         }
         TrapType::IllegalInstruction(addr) => {
             if addr > VIRT_ADDR_START {

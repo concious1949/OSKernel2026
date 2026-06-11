@@ -16,7 +16,11 @@ use alloc::{
     sync::{Arc, Weak},
     vec::Vec,
 };
-use core::{cmp::max, mem::size_of};
+use core::{
+    cmp::max,
+    mem::size_of,
+    sync::atomic::{AtomicU64, Ordering},
+};
 use devices::PAGE_SIZE;
 use executor::{release_task, task::TaskType, task_id_alloc, AsyncTask, TaskId};
 use fs::{file::File, pathbuf::PathBuf, INodeInterface};
@@ -76,6 +80,7 @@ pub struct UserTask {
     pub pcb: Arc<Mutex<ProcessControlBlock>>,
     pub parent: RwLock<Weak<UserTask>>,
     pub tcb: RwLock<ThreadControlBlock>,
+    wall_deadline_ns: AtomicU64,
 }
 
 impl UserTask {
@@ -146,6 +151,7 @@ impl UserTask {
             parent: RwLock::new(parent),
             pcb: Arc::new(Mutex::new(inner)),
             tcb,
+            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns()),
         });
         task.pcb.lock().threads.push(Arc::downgrade(&task));
         task
@@ -307,6 +313,29 @@ impl UserTask {
     }
 
     #[inline]
+    pub fn is_killed(&self) -> bool {
+        self.exit_code().is_some()
+    }
+
+    #[inline]
+    pub fn exit_code(&self) -> Option<usize> {
+        self.pcb.lock().exit_code
+    }
+
+    fn check_wall_deadline(&self) {
+        let deadline = self.wall_deadline_ns.load(Ordering::Relaxed);
+        if deadline == 0 || self.is_killed() || crate::watchdog::current_time_ns() < deadline {
+            return;
+        }
+        self.wall_deadline_ns.store(0, Ordering::Relaxed);
+        println!(
+            "kernel watchdog: task {} exceeded wall-clock limit; killed with SIGKILL semantics",
+            self.task_id
+        );
+        self.exit(124);
+    }
+
+    #[inline]
     pub fn cow_fork(self: Arc<Self>) -> Arc<Self> {
         // Give the frame_tracker in the memset a type.
         // it will contains the frame used for page mapping、
@@ -379,6 +408,7 @@ impl UserTask {
             parent: RwLock::new(self.parent.read().clone()),
             pcb: self.pcb.clone(),
             tcb,
+            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns()),
         });
         pcb.threads.push(Arc::downgrade(&new_task));
         new_task
@@ -484,6 +514,7 @@ impl UserTask {
 
 impl AsyncTask for UserTask {
     fn before_run(&self) {
+        self.check_wall_deadline();
         self.page_table.change();
     }
 

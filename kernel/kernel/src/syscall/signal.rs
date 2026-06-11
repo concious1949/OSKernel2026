@@ -122,6 +122,9 @@ impl UserTaskContainer {
         let signal = sigset.read();
         debug!("sys_sigsuspend @ sigset: {:?} signal: {:?}", sigset, signal);
         loop {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
             self.check_timer();
             let tcb = self.task.tcb.read();
             if !tcb.signal.is_empty(None) {
@@ -138,6 +141,9 @@ impl UserTaskContainer {
     pub async fn sys_pause(&self) -> SysResult {
         debug!("sys_pause @ ");
         loop {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
             self.check_timer();
             let tcb = self.task.tcb.read();
             if !tcb.signal.is_empty(None) {
