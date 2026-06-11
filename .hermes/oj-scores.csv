@@ -1,0 +1,5 @@
+date,judged_commit,total,note
+2026-06-10,b3cf5a1,0.0,basic page fault
+2026-06-10,dc9f1cb,0.0,basic prologue-only / dynamic loader
+2026-06-11,37728d5,408.0,basic full 102x4
+2026-06-11,5657cca,TBD,unlock run; LA froze in ltp-glibc; awaiting judge timeout

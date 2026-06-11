@@ -855,3 +855,41 @@ AI usage note: Claude (Fable 5) performed artifact sourcing, transfer,
 verification, and workflow documentation under user direction; no kernel
 implementation.
 Commit: pending
+
+2026-06-11 23:05 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Full-coverage queue completion (TASK-030..034) + progress visibility
+Actions: While the TASK-023 follow-up iterates LA full runs on the real
+pre-20250615 images (v1..v5+; fixed socket backpressure, illegal hexdump,
+timer wall deadline/scan/trylock, taskmap guard, keyring stubs; v4 died at
+lmbench-glibc 541s with `panic: 'memory allocation of 144 bytes failed'`,
+v5 passed iozone both libcs and ran lmbench-glibc past 361s, zero panics),
+extended the queue to cover the full path to every score-page test point:
+TASK-030 kernel memory resilience (no-panic allocation policy, task-exit
+leak audit incl. watchdog-kill path, cache bounds, heap watermarks, soak),
+TASK-031 LTP batch #2 (cred/limits/clocks/proc, +150 musl-rv target),
+TASK-032 LTP batch #3 (memory/IPC + sweep coverage rebalance, +150 and
++25% coverage), TASK-033 perf tuning vs baselines (ranked deficit table;
+measurement-validity first — v5 printed a negative pagefault latency, so
+clock monotonicity moved into TASK-029/033 acceptance), TASK-034 final
+regression gate + docs/AI-disclosure/license compliance audit + submission
+endgame calendar (daily lock-in from 06-27, freeze 06-29), TASK-035+
+rolling. Updated dispatch order to 023 -> 024 -> 030 -> 025 -> 026 -> 027
+-> 028 -> 029 -> 031 -> 032 -> 033 -> 034. Folded new evidence into
+existing cards: busybox la-glibc 27/55 residue into TASK-024; v5 iozone/
+lmbench progress + negative-latency bug into TASK-029.
+Also built progress visibility to stop status-by-asking-Codex: new
+`scripts/hermes-progress.sh` (one-shot CLI or `--watch 30`) aggregates the
+TASK_QUEUE board, latest Hermes run state, LIVE remote processes (codex +
+QEMU etimes), newest full-run log with per-group quality counters
+(busybox/lua/libctest/LTP/panic counts, last GROUP marker), OJ score
+history (`.hermes/oj-scores.csv`, new), and a suggested next action; also
+renders auto-refreshing `.hermes/dashboard/progress.html`. Verified live
+against the running TASK-023 follow-up.
+Commands: read-only remote probes over ssh; script implementation + live
+test; TASK_QUEUE/HANDOFF edits.
+Result: Queue now runs through TASK-035+; monitoring is one command. No
+kernel files touched on the Mac side; WSL run left undisturbed.
+AI usage note: Claude (Fable 5) performed planning, tooling, and
+documentation under user direction; no kernel implementation.
+Commit: pending

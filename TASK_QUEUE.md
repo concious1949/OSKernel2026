@@ -1277,20 +1277,31 @@ per-row weights are judge-side, refine after each real submission):
   green, then pour all remaining capacity into LTP batches, and recalibrate
   the 50k feasibility against the first real LTP OJ numbers.
 
-Dispatch order (single WSL Codex worker, strictly serial), REVISED
-2026-06-11 after the first unlocked OJ run (judged 5657cca) froze mid
-`ltp-glibc` — see
-`review_packets/2026-06-11-TASK-021-oj-multigroup-findings.md`:
-021(done) -> 022(busybox, running) -> 023(P0 freeze fix + budget profile)
--> 024(glibc loader chain) -> 025(LTP scoring infra) -> 026(libctest full)
--> 027(LTP sweep + batch #1) -> 028(network) -> 029(perf groups) -> LTP
-rolling batches (TASK-030+). lua needs no task: the 5657cca OJ stream shows
-36/36 lua successes on all four platform-runs.
-After EVERY accepted task: commit, push to GitLab, and let the user manually
-rerun OJ to lock in points and keep the >=8-commit cadence. EXCEPTION: do
-not encourage an OJ rerun until TASK-023 is green — a frozen run burns the
-judge's full 7200s budget per architecture. Record each OJ result as a
-`Post-OJ review` block on the task.
+Dispatch order (single WSL Codex worker, strictly serial), REVISED AGAIN
+2026-06-11 night — the TASK-023 follow-up on the real pre-20250615 images
+is iterating LA full runs (v1..v5+) and fixing what the real payload
+exposes (socket backpressure, illegal hexdump, timer wall deadline, timer
+scan/trylock, taskmap guard, keyring stubs); its v4 run died at lmbench-
+glibc 541s with `panic: 'memory allocation of 144 bytes failed'`, which
+seeds TASK-030. Full path to "every score-page test point passing":
+
+023(real-image acceptance, running) -> 024(glibc loader chain) ->
+030(kernel memory resilience) -> 025(LTP scoring infra) -> 026(libctest
+full) -> 027(LTP sweep + batch #1) -> 028(network) -> 029(perf groups
+complete) -> 031(LTP batch #2) -> 032(LTP batch #3 + coverage) ->
+033(perf tuning vs baselines) -> 034(final regression gate + submission
+endgame) -> 035+(extra LTP batches as ROI allows).
+
+lua needs no task (36/36 on the judge). Monitoring: use
+`scripts/hermes-progress.sh` (CLI) or `scripts/hermes-progress.sh --watch
+30` (auto-refreshing `.hermes/dashboard/progress.html`) instead of asking
+Codex for status.
+After EVERY accepted task: commit, push to GitLab, and let the user
+manually rerun OJ to lock in points and keep the >=8-commit cadence.
+EXCEPTION: do not encourage an OJ rerun until TASK-023 is green — a frozen
+run burns the judge's full 7200s budget per architecture. Record each OJ
+result as a `Post-OJ review` block on the task and a row in
+`.hermes/oj-scores.csv`.
 
 Iron rules for all M2+ tasks (inherit from PLAYBOOK + TASK-013..020):
 - Ground truth: official image `zhouzhouyi/os-contest:20260510`,
@@ -1768,6 +1779,14 @@ Observed (exact lines in the findings packet):
   lua-glibc all pass — so the breakage is in the longer dependency chains
   (libm, libpthread, librt...) and/or search-path ordering, not in
   PT_INTERP resolution per se.
+- NEW EVIDENCE from TASK-022 (2026-06-11): busybox thresholds were met on
+  rv-glibc, rv-musl, and la-musl, but la-glibc sits at 27/55 — the
+  remaining failures cluster on LoongArch+glibc, consistent with the same
+  loader-chain family. Fold that residue into this task: after the chain
+  fix, re-run busybox la-glibc and record the new count (target >=45/55).
+- Also fold in any glibc-side findings the TASK-023 real-image runs logged
+  (check `/tmp/task023-real-logs/*.log` and the TASK-023 review packet for
+  glibc loader errors before starting fresh).
 
 Required investigation (in this order):
 1. On the judge-like sdcard, inventory /glibc/lib: which loader
@@ -2065,12 +2084,25 @@ Observed stuck points from 5657cca (musl side — glibc gated on TASK-024):
   hit `No such process` (pid bookkeeping, shared with TASK-028).
 - Per-task limits from TASK-023 are set to 600s for these groups — real
   fixes, not limit-kills, are the goal here.
+- PROGRESS UPDATE from the TASK-023 real-image runs (v5, 2026-06-11
+  night): iozone-glibc completes within a 180s budget and iozone-musl in
+  122s; lmbench-glibc runs past 361s emitting real numbers (fork+/bin/sh
+  171ms vs 920ms baseline — better than baseline). Re-baseline this card's
+  scope against the final TASK-023 packet before starting.
+- MEASUREMENT-VALIDITY bug observed in v5: `Pagefaults on /var/tmp/XXX:
+  -0.0176 microseconds` — a NEGATIVE latency means our clock can go
+  backwards or lacks resolution between samples. Negative/zero metrics
+  will be scored as garbage. Add a monotonicity guarantee
+  (clock_gettime/gettimeofday never regress, sufficient resolution) and
+  re-verify every lmbench line is positive and sane.
 
 Allowed files / Forbidden: same as TASK-023.
 
 Acceptance:
 - Each of the four groups completes START->END with NO group watchdog kill
   on both arches and both libcs.
+- All emitted measurements are positive and physically plausible (no
+  negative latencies, no zero bandwidths from timer artifacts).
 - Measurement coverage: iozone all 7 script invocations print tables;
   lmbench prints through the bandwidth + context-switch sections;
   libc-bench prints its full result list; cyclictest prints all 4 subtest
@@ -2086,11 +2118,255 @@ Return must include: per-group measurement tables vs baselines, fixes
 made, remaining blockers, diff stat, harness results, commit hash,
 publication status.
 
-## Rolling LTP batches (TASK-030+)
+## M5 Queue — Hardening, Score Ramp, Endgame (TASK-030..034)
 
-After TASK-029, clone the TASK-027 template as TASK-030, 031, ... — each
-batch driven by the freshest cluster table, each required to lift the
-musl-rv `: 0` count by a stated amount and to re-record all four
-platform-run counts, until LTP marginal ROI drops below remaining perf
-tuning. Re-estimate the 50k path against real OJ numbers after every
-submission and record it in the M2 score map.
+### TASK-030: Kernel memory resilience under long full-profile runs
+
+Status: pending
+Executor: Hermes/Codex
+Priority: P1 — sits right after TASK-024 in dispatch order. An OOM panic
+anywhere kills every later group on that architecture, exactly like the
+freeze did; ltp's ~8.5k cases and the perf groups are the heaviest memory
+abusers we will ever run.
+
+Goal:
+Make kernel memory exhaustion survivable and rare: an allocation failure
+must never panic the machine (kill the offending task instead), exited
+tasks must give back everything they took, and a full profile-A run must
+be repeatable back-to-back without memory creep.
+
+Observed:
+- TASK-023 real-image run v4 (2026-06-11, `/tmp/task023-real-logs/
+  la-full-v4.log`): lmbench-glibc at 541s died with
+  `panic: 'memory allocation of 144 bytes failed'` — a 144-byte allocation
+  failing means the kernel heap was exhausted or hopelessly fragmented
+  after ~9 minutes of mixed load.
+- The TASK-023 follow-up may have band-aided the direct trigger (v5 ran
+  lmbench-glibc past 361s with real output); this task is the systematic
+  close-out. Read the final TASK-023 packet first and do not redo what it
+  already fixed.
+
+Required work (in this order):
+1. Inventory the failure mode: where does Rust's allocation error path go
+   today (alloc_error_handler -> panic?). Catalog kernel allocation sites
+   reachable from user load: task structs, page tables, fd tables, pipe
+   and socket buffers, VFS/ext4 caches, console/log buffers, Vec growth in
+   syscall handlers.
+2. No-panic allocation policy: on allocation failure in a syscall/user
+   context, fail the operation (ENOMEM) or kill the offending task
+   (SIGKILL-like, truthful nonzero exit) and reclaim; reserve panic for
+   genuinely unrecoverable contexts (early boot, interrupt path). Use
+   fallible allocation (`try_reserve` or checked wrappers) on the paths a
+   user program can drive with unbounded sizes.
+3. Leak audit — for EVERY task-exit path (normal exit, exit_group, signal
+   death, per-task watchdog kill, group watchdog kill): page tables and
+   user frames freed, fd table dropped (sockets/pipes closed, buffers
+   freed), futex/robust-list and timer state cleaned, TASK_MAP entry
+   removed. The watchdog force-kill path is the most likely leaker — it
+   was added recently.
+4. Cache bounds: any block/page cache (lwext4 buffers, dentry-ish maps,
+   socket backlogs) must have an upper bound or per-group reclaim hook;
+   between-group reaping should also trigger cache trim.
+5. Instrumentation (gated, cheap): print a one-line heap watermark
+   (used/free/peak) at each group END so every future full-run log doubles
+   as a leak chart. Keep it on — it is diagnostic, not test output.
+6. Soak proof: run the full profile-A multi-group sequence TWICE
+   back-to-back inside one QEMU boot (or two consecutive boots if the
+   harness cannot loop groups) on BOTH architectures; the second pass must
+   not OOM and the per-group watermarks must not climb monotonically.
+
+Allowed files / Forbidden: same as TASK-023 (kernel/harness/docs/workflow
+files; no judge submission; no fake output; no Mac-side kernel work).
+
+Acceptance:
+- A deliberate allocation-bomb probe (local-only test binary that mmaps/
+  forks until ENOMEM) is killed cleanly: no kernel panic, other tasks and
+  the group sequence continue, memory returns to baseline afterward.
+- lmbench-glibc and lmbench-musl complete their full script within budget
+  on both architectures with zero `memory allocation ... failed` panics.
+- Soak run (step 6) passes on both architectures; watermark table recorded
+  in the review packet.
+- No regressions: basic 408 set, busybox, lua, libctest streams unchanged.
+- Build green; committed; push or record blocker.
+
+Run: same official-image command shape as TASK-023 plus the soak and
+allocation-bomb reproductions (record exact commands).
+
+Return must include: allocation-failure policy diff summary, leak-audit
+findings table (path -> leak found? -> fix), watermark tables before/after,
+soak logs, diff stat, commit hash, publication status.
+
+### TASK-031: LTP batch #2 — credentials, limits, clocks, proc surface
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Second LTP cluster pass, driven by TASK-027's measured cluster table.
+Expected dominant clusters (verify against the real table before coding):
+uid/gid/cred family (getuid/setuid/setresuid/groups), rlimit/prlimit64,
+prctl basics, sysinfo, clock family completeness (clock_getres,
+clock_nanosleep flags, timer_create/settime basics), sched_* getters,
+personality/arch_prctl no-ops, and the /proc files LTP's tst_ library
+reads per-case. Cheap graceful-error coverage counts: a syscall that
+honestly returns EPERM/EINVAL/ENOSYS in the documented way often turns a
+TBROK case chain into a clean pass elsewhere.
+
+Required work:
+1. Re-sweep musl-rv ltp with the post-027 kernel; refresh the cluster
+   table (case counts per cluster).
+2. Implement the top clusters by projected unblocked-cases-per-effort;
+   keep a strict no-panic/no-hang bar throughout.
+3. Re-sweep all four platform-runs; update counts.
+
+Allowed files / Forbidden: same as TASK-023.
+
+Acceptance:
+- musl-rv `FAIL LTP CASE <name> : 0` count improves by >= +150 over the
+  TASK-027 post-fix count (or the measured ceiling is documented with the
+  blocking clusters named); all four platform-run counts re-recorded; no
+  freezes/panics; no regressions in earlier groups; build green;
+  committed; push or record blocker; updated cluster table for batch #3.
+
+Run / Return: same shape as TASK-027.
+
+### TASK-032: LTP batch #3 — memory/IPC clusters + sweep coverage rebalance
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Third LTP cluster pass: memory and IPC semantics — mmap family edge flags
+(MAP_FIXED/MAP_POPULATE/partial unmap), mprotect/madvise semantics, shared
+memory (SysV shm*, POSIX shm_open via /dev/shm), SysV semaphores/message
+queues or honest ENOSYS, mremap basics — plus a coverage rebalance: with
+fail-fast now much faster, re-measure cases/second and raise the ltp
+budget (shrinking perf-group budgets if they finish early) so the sweep
+covers materially more of the ~8.5k bin entries per libc.
+
+Required work:
+1. Refresh cluster table post-031; implement the memory/IPC clusters.
+2. Coverage math: measured cases/second x budget => projected coverage;
+   rebalance profile budgets within the <=6600s/arch cap; record the new
+   truncation point (or full coverage) per platform-run.
+3. Full four-platform re-sweep with counts.
+
+Allowed files / Forbidden: same as TASK-023.
+
+Acceptance:
+- musl-rv pass count +150 over post-031 (or documented ceiling); sweep
+  coverage (cases attempted) increases by >= 25% per libc or reaches the
+  full bin list; no freezes/panics/regressions; build green; committed;
+  push or record blocker.
+
+Run / Return: same shape as TASK-027, plus the coverage/budget math table.
+
+### TASK-033: Performance tuning against OJ baselines
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Performance points are baseline-relative: every emitted metric that beats
+or approaches its baseline pays, every metric far below baseline leaves
+points on the table. Using TASK-029's measurement-vs-baseline table, fix
+measurement-validity bugs first, then optimize the worst ratios.
+
+Inputs and known leads:
+- TASK-029's "optimization shortlist (worst ratio first)".
+- Known invalid measurement: negative pagefault latency (clock
+  monotonicity/resolution) — must already be fixed in 029; re-verify.
+- v5 evidence says several lmbench numbers already beat baseline
+  (fork+/bin/sh 171ms vs 920ms) — do NOT waste time where we already win;
+  rank strictly by (baseline_ratio x row count).
+- Likely losers to check: iozone throughput modes (ext4 write path,
+  block-size handling, redundant flushes), bw_pipe/bw_file_rd (copy
+  counts per byte), lat_ctx (scheduler ping-pong), libc-bench
+  malloc_thread_stress wall time (futex contention), cyclictest jitter
+  (timer resolution + wakeup latency under hackbench load).
+
+Required work:
+1. Build the ranked deficit table (metric, ours, baseline, ratio, est.
+   points at stake) for all perf groups on both arches/libcs.
+2. Attack the top deficits with targeted kernel work (copy reduction,
+   cache behavior, scheduler/timer latency); re-measure after each change;
+   keep a strict no-regression gate on functional groups.
+3. Stop at diminishing returns: record the final table and the
+   not-attempted tail with reasons.
+
+Allowed files / Forbidden: same as TASK-023.
+
+Acceptance:
+- Ranked deficit table before/after in the review packet.
+- At least the top 5 deficit metrics improve measurably (>=2x toward
+  baseline or to within 20% of baseline, whichever comes first), with no
+  functional-group regression on either architecture.
+- Build green; committed; push or record blocker.
+
+Run / Return: same shape as TASK-029.
+
+### TASK-034: Final regression gate, docs compliance, submission endgame
+
+Status: pending
+Executor: Hermes/Codex (Claude/user for submission decisions)
+
+Goal:
+Convert everything into a safe final-week posture: a frozen, fully
+regression-tested kernel, complete contest-compliance documentation, and a
+submission cadence that locks points before the 2026-06-30 23:59 deadline.
+
+Required work:
+1. Full-suite regression gate (run before EVERY remaining OJ submission):
+   official-image clean-checkout `make all`; OJ-shaped full profile-A on
+   BOTH architectures on the real pre-20250615 images; harness green
+   including stall/panic detectors; total wall clock per arch within
+   budget; per-group counts not lower than the previous accepted run
+   (tracked in a counts file in the repo so regressions are mechanical to
+   spot).
+2. Docs compliance audit against the contest rules in
+   `contest_capture/比赛要求_题目设置_测试点整理.md`: design document
+   (architecture, what we changed vs the ByteOS baseline and why,
+   problems/solutions), explicit non-original-source attributions
+   (ByteOS commit, lwext4, testsuite), AI-usage disclosure summarizing
+   AGENT_LOG.md (models, scenarios, commit trailers), license statement
+   (GPL/Apache/BSD/Mulan for code, CC-BY-SA 4.0 for docs), and the >=8
+   commented-commit history check (already far exceeded — verify and
+   record the count).
+3. Submission endgame schedule (user executes the clicks):
+   - After each accepted task from now on: push + user OJ rerun + record
+     the score row in `.hermes/oj-scores.csv` and a Post-OJ review.
+   - From 2026-06-27: at most ONE risky change per day, each behind the
+     full regression gate; submit daily to lock the best score.
+   - 2026-06-29: feature freeze — only red-fix commits (regressions,
+     crashes); final OJ submission with comfortable margin before
+     2026-06-30 23:59; verify the GitLab repo visibility/state matches
+     contest requirements for the stage deadline.
+4. Risk drill: rehearse a rollback — keep the last-known-best commit
+   tagged (e.g. `best-score-NNNN`) so a bad late submission can be
+   reverted to a known-scoring state within minutes.
+
+Allowed files: all workflow/docs files, `harness/`, `scripts/`; kernel
+only for red fixes found by the gate.
+Forbidden: judge submission by automation; weakening any detector; new
+features after 2026-06-29.
+
+Acceptance:
+- Regression gate documented and executed at least once end-to-end with
+  all-green results recorded.
+- Docs compliance audit checklist fully ticked in a review packet, gaps
+  fixed (or listed with owners and dates).
+- `best-score` tag exists and the rollback drill is documented.
+- Endgame calendar acknowledged in HANDOFF.
+
+Return must include: gate results, counts file diff, docs checklist,
+tag name, calendar, commit hash, publication status.
+
+## Rolling LTP batches (TASK-035+)
+
+After TASK-034's framework is in place, keep cloning the TASK-031/032
+template as TASK-035, 036, ... whenever the schedule allows — each batch
+driven by the freshest cluster table, each lifting the musl-rv pass count
+by a stated amount with all four platform-run counts re-recorded, until
+LTP marginal ROI drops below remaining perf tuning or the freeze date.
+Re-estimate the 50k path against real OJ numbers after every submission
+and record it in the M2 score map and `.hermes/oj-scores.csv`.

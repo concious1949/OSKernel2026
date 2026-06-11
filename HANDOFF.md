@@ -82,29 +82,53 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, pending — NEXT DISPATCH): watchdog/profile implementation
-  is merged (f520256); the real LTP payload is now staged on WSL at
-  `/home/lenovo/Downloads/oscomp-sdcard/` (see TASK-023 WSL Codex Update
-  above). The follow-up run must hunt the 5657cca wedging case on the real
-  images (LA first), redo the budget math for ~8.5k LTP cases per libc,
-  and pass full profile-A acceptance on both architectures.
-- TASK-024 (P1): fix the glibc dynamic-loader chain (GLIBC_PRIVATE mixing,
-  silent libcbench-glibc death, ltp-glibc exit-139 storms; musl is healthy
-  and is the regression baseline).
+- TASK-023 (P0, RUNNING — `TASK-023-20260611-185622`): the follow-up is
+  iterating LA full runs on the real pre-20250615 images (v1..v5+),
+  fixing what the real payload exposes (socket backpressure, illegal
+  hexdump, timer wall deadline/scan/trylock, taskmap guard, keyring
+  stubs). v4 died at lmbench-glibc 541s with `panic: 'memory allocation
+  of 144 bytes failed'` (seeds TASK-030); v5 passed iozone on both libcs
+  and ran lmbench-glibc past 361s with real numbers and zero panics. Long
+  runtime is EXPECTED — it is doing the P0 anti-freeze + real-profile
+  repair loop, not stuck. Watch it with `scripts/hermes-progress.sh`.
+- TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
+  libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
+  27/55 residue; musl is the regression baseline).
+- TASK-030 (P1, after 024): kernel memory resilience — no-panic
+  allocation policy, task-exit leak audit (watchdog kill path included),
+  cache bounds, heap watermarks per group END, double-profile soak.
 - TASK-025: LTP scoring infrastructure — empty `RUN LTP CASE` names from
   `$(basename ...)` (likely /proc/self/exe or PATH), /proc/meminfo Linux
   shape, writable /tmp.
 - TASK-026: libctest musl full sweep (pthread_cancel family via
   tkill/tgkill; >=85/110 static rv target).
 - TASK-027: first full named LTP sweep + cluster table + batch #1 fixes.
-- TASK-028/029: iperf/netperf to scored results; perf groups to completion.
-- TASK-030+: rolling LTP batches off the freshest cluster table.
+- TASK-028/029: iperf/netperf to scored results; perf groups to
+  completion (029 now also owns clock monotonicity — v5 printed a
+  NEGATIVE pagefault latency).
+- TASK-031/032: LTP batches #2 (cred/limits/clocks/proc) and #3
+  (memory/IPC + sweep coverage rebalance), each with quantified pass-count
+  targets.
+- TASK-033: performance tuning against OJ baselines (ranked deficit
+  table; fix measurement-validity bugs first).
+- TASK-034: final regression gate + docs compliance audit (design doc,
+  attributions, AI disclosure, licenses) + submission endgame calendar
+  (daily lock-in from 06-27, freeze 06-29, final before 06-30 23:59).
+- TASK-035+: rolling LTP batches as ROI allows.
 
-Next dispatch: `scripts/hermes-run-task.sh TASK-023` (follow-up acceptance
-run on the staged real images; scope is in the TASK-023 card's UNBLOCKED
-section). CRITICAL: the user must NOT resubmit OJ until TASK-023 is
-accepted — a frozen run wastes a full 2x7200s judge slot. After 023 is
-green: dispatch TASK-024 and lift the OJ resubmission block.
+Monitoring (NEW): `scripts/hermes-progress.sh` gives one-shot CLI status
+(queue board, latest run, LIVE remote processes/QEMU, newest full-run log
+with per-group quality counters, OJ score history from
+`.hermes/oj-scores.csv`, suggested next action). `--watch 30` keeps
+`.hermes/dashboard/progress.html` auto-refreshing for a browser view. No
+more asking Codex what is happening.
+
+Next dispatch: nothing manual right now — TASK-023's follow-up is running.
+When it lands green: `scripts/hermes-run-task.sh TASK-024`, then follow
+the dispatch order in TASK_QUEUE.md (024 -> 030 -> 025 -> 026 -> 027 ->
+028 -> 029 -> 031 -> 032 -> 033 -> 034). CRITICAL: the user must NOT
+resubmit OJ until TASK-023 is accepted — a frozen run wastes a full
+2x7200s judge slot.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,
