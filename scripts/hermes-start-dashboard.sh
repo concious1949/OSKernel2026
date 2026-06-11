@@ -43,24 +43,13 @@ nohup "${ROOT_DIR}/scripts/hermes-update-dashboard.sh" --watch "${WATCH_INTERVAL
   > "${STATUS_DIR}/dashboard-watch.log" 2>&1 &
 echo "$!" > "${STATUS_DIR}/dashboard-watch.pid"
 
-nohup "${ROOT_DIR}/scripts/hermes-progress.sh" --watch "${WATCH_INTERVAL}" \
+nohup "${ROOT_DIR}/scripts/hermes-progress.sh" --watch-log "${WATCH_INTERVAL}" \
   > "${STATUS_DIR}/dashboard-progress.log" 2>&1 &
 echo "$!" > "${STATUS_DIR}/dashboard-progress.pid"
 
 port="${HTTP_PORT}"
 for _ in 1 2 3 4 5; do
-  if python3 - "$port" <<'PY' >/dev/null 2>&1
-import socket
-import sys
-
-port = int(sys.argv[1])
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-try:
-    sock.bind(("127.0.0.1", port))
-finally:
-    sock.close()
-PY
-  then
+  if ! lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
     break
   fi
   port=$((port + 1))

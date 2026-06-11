@@ -29,9 +29,10 @@ R_USER="${HERMES_REMOTE_USER:-lenovo}"
 R_WORKDIR="${HERMES_REMOTE_WORKDIR:-/home/lenovo/oskernel2025-x}"
 SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5"
 
-MODE="once"; INTERVAL=30; WANT_HTML=0
+MODE="once"; INTERVAL=30; WANT_HTML=0; CLEAR_SCREEN=0
 case "${1:-}" in
-  --watch) MODE="watch"; INTERVAL="${2:-30}"; WANT_HTML=1 ;;
+  --watch) MODE="watch"; INTERVAL="${2:-30}"; WANT_HTML=1; CLEAR_SCREEN=1 ;;
+  --watch-log) MODE="watch"; INTERVAL="${2:-30}"; WANT_HTML=1 ;;
   --html)  WANT_HTML=1 ;;
 esac
 
@@ -155,7 +156,9 @@ render_html() {
 if [ "${MODE}" = "watch" ]; then
   echo "Watching every ${INTERVAL}s. HTML: ${HTML_OUT} (Ctrl-C to stop)"
   while true; do
-    clear 2>/dev/null || true
+    if [ "${CLEAR_SCREEN}" = "1" ]; then
+      clear 2>/dev/null || true
+    fi
     render
     render_html
     sleep "${INTERVAL}"

@@ -18,7 +18,7 @@ json_escape() {
 }
 
 kanban_sync_once() {
-  if [[ "${HERMES_DASHBOARD_SYNC_KANBAN:-0}" == "0" ]]; then
+  if [[ "${HERMES_DASHBOARD_SYNC_KANBAN:-1}" == "0" ]]; then
     return 0
   fi
   "${PYTHON_BIN}" - "${HERMES_KANBAN_SYNC_TIMEOUT:-8}" \
