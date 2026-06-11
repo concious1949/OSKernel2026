@@ -32,9 +32,8 @@ qemu_cmd=(
 
 print_qemu_command "${qemu_cmd[@]}"
 set +e
-timeout "${TIMEOUT_SECONDS}" "${qemu_cmd[@]}" >"${OUTPUT_FILE}" 2>&1
+run_qemu_streaming "${OUTPUT_FILE}" "${qemu_cmd[@]}"
 status=$?
 set -e
 
-cat "${OUTPUT_FILE}"
 check_basic_output "${OUTPUT_FILE}" "${status}" "RISC-V"

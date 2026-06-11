@@ -1,7 +1,6 @@
 use core::{cmp, future::Future, pin::Pin, task::Poll};
 
 use alloc::{sync::Arc, vec::Vec};
-use executor::AsyncTask;
 use sync::Mutex;
 use syscalls::Errno;
 
@@ -16,6 +15,9 @@ impl Future for WaitPid {
     type Output = Result<Arc<UserTask>, Errno>;
 
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
+        if self.0.is_killed() {
+            return Poll::Ready(Err(Errno::EINTR));
+        }
         let inner = self.0.pcb.lock();
         let res = inner
             .children
@@ -36,6 +38,9 @@ impl Future for WaitSignal {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
+        if self.0.is_killed() {
+            return Poll::Ready(());
+        }
         match self.0.tcb.read().signal.is_empty(None) {
             false => Poll::Ready(()),
             true => Poll::Pending,
@@ -57,7 +62,16 @@ impl Future for WaitFutex {
     type Output = Result<usize, Errno>;
 
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
-        let signal = current_user_task().tcb.read().signal.clone();
+        let task = current_user_task();
+        if task.is_killed() {
+            self.0
+                .lock()
+                .values_mut()
+                .find(|x| x.contains(&self.1))
+                .map(|x| x.retain(|x| *x != self.1));
+            return Poll::Ready(Err(Errno::EINTR));
+        }
+        let signal = task.tcb.read().signal.clone();
         match in_futex(self.0.clone(), self.1) {
             true => {
                 if !signal.is_empty(None) {
@@ -83,6 +97,9 @@ impl Future for WaitHandleAbleSignal {
 
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
         let task = &self.0;
+        if task.is_killed() {
+            return Poll::Ready(());
+        }
         let sig_mask = task.tcb.read().sigmask;
         let has_signal = !task.tcb.read().signal.is_empty(Some(sig_mask));
 

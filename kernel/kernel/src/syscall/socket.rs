@@ -59,6 +59,10 @@ pub struct SocketAddrIn {
 }
 
 impl UserTaskContainer {
+    fn socket_killed_result(&self) -> Option<SysResult> {
+        self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
+    }
+
     pub fn sys_socket(&self, domain: usize, net_type: usize, protocol: usize) -> SysResult {
         debug!(
             "[task {}] sys_socket @ domain: {:#x}, net_type: {:#x}, protocol: {:#x}",
@@ -188,6 +192,9 @@ impl UserTaskContainer {
         debug!("flags: {:?}", file.flags.lock());
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
         loop {
+            if let Some(result) = self.socket_killed_result() {
+                return result;
+            }
             if let Ok(new_socket) = socket.inner.accept() {
                 self.task.set_fd(
                     fd,
@@ -230,6 +237,9 @@ impl UserTaskContainer {
         let socket_addr = socket_addr.read();
         let remote = SocketAddrV4::new(socket_addr.addr, socket_addr.in_port.to_be());
         loop {
+            if let Some(result) = self.socket_killed_result() {
+                return result;
+            }
             match socket.inner.clone().connect(remote) {
                 Err(NetServerError::Blocking) => {}
                 _ => break,
@@ -260,6 +270,9 @@ impl UserTaskContainer {
             .map_err(|_| Errno::EINVAL)?;
 
         let (data, remote) = loop {
+            if let Some(result) = self.socket_killed_result() {
+                return result;
+            }
             let res = socket.recv_from();
 
             match res {
@@ -483,6 +496,9 @@ impl UserTaskContainer {
             .map_err(|_| Errno::EINVAL)?;
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
         loop {
+            if let Some(result) = self.socket_killed_result() {
+                return result;
+            }
             if let Ok(new_socket) = socket.inner.accept() {
                 socket_addr.with_mut(|sa| {
                     sa.family = 2;
