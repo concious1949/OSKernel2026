@@ -158,12 +158,51 @@ class HermesKanbanSyncTest(unittest.TestCase):
             self.assertNotIn("oskernel-TASK-023-20260611-185622", ids)
 
             active = next(row for row in rows if row[0] == "oskernel-TASK-023")
-            self.assertEqual(active[2], "in_progress")
+            self.assertEqual(active[2], "running")
             self.assertIn("Run: TASK-023-20260611-185622", active[3])
             self.assertIn("RUN LTP CASE block_dev", active[3])
 
             pending = next(row for row in rows if row[0] == "oskernel-TASK-024")
-            self.assertEqual(pending[2], "pending")
+            self.assertEqual(pending[2], "todo")
+
+    def test_archives_historical_cards_before_active_queue(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            status_path = write_fixture(root)
+            db_path = root / "kanban.db"
+            create_db(db_path)
+            conn = sqlite3.connect(db_path)
+            try:
+                now = 1
+                conn.execute(
+                    "insert into tasks (id,title,status,created_at,workspace_kind) values (?,?,?,?,?)",
+                    ("oskernel-TASK-014", "TASK-014 old blocked", "blocked", now, "existing"),
+                )
+                conn.execute(
+                    "insert into tasks (id,title,status,created_at,workspace_kind) values (?,?,?,?,?)",
+                    ("oskernel-TASK-008-20260609-001415", "TASK-008 old run", "blocked", now, "existing"),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            result = subprocess.run(
+                ["/usr/bin/python3", str(SYNC), str(status_path), str(db_path), str(root)],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            conn = sqlite3.connect(db_path)
+            try:
+                rows = dict(conn.execute("select id, status from tasks").fetchall())
+            finally:
+                conn.close()
+
+            self.assertEqual(rows["oskernel-TASK-014"], "done")
+            self.assertEqual(rows["oskernel-TASK-008-20260609-001415"], "done")
 
 
 if __name__ == "__main__":

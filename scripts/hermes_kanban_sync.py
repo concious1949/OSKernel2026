@@ -5,13 +5,20 @@ import re
 import sqlite3
 import sys
 import time
+import os
 from pathlib import Path
 
 
 TASK_RE = re.compile(r"^### (TASK-\d+):\s*(.*)$")
+ACTIVE_QUEUE_START = os.environ.get("HERMES_KANBAN_ACTIVE_QUEUE_START", "TASK-023")
 STATUS_MAP = {
-    "pending": "pending",
-    "in_progress": "in_progress",
+    "pending": "todo",
+    "todo": "todo",
+    "ready": "ready",
+    "scheduled": "scheduled",
+    "review": "review",
+    "in_progress": "running",
+    "running": "running",
     "blocked": "blocked",
     "failed": "blocked",
     "completed": "done",
@@ -55,12 +62,12 @@ def parse_queue(root: Path) -> list[dict]:
 
 def kanban_status(queue_status: str, active_task: str, task: str, raw_run_status: str) -> str:
     if task == active_task and raw_run_status == "running":
-        return "in_progress"
+        return "running"
     if task == active_task and raw_run_status == "0":
         return "done"
     if task == active_task and raw_run_status not in ("", "running", "0"):
         return "blocked"
-    return STATUS_MAP.get(queue_status, "pending")
+    return STATUS_MAP.get(queue_status, "todo")
 
 
 def build_task_body(task: dict, status_data: dict, is_active: bool) -> tuple[str, str | None]:
@@ -95,7 +102,7 @@ def build_task_body(task: dict, status_data: dict, is_active: bool) -> tuple[str
 def upsert_task(cur: sqlite3.Cursor, *, task_id: str, title: str, body: str, status: str,
                 root: str, now: int, result: str | None, current_run_id: int | None) -> None:
     completed_at = now if status == "done" else None
-    started_at = now if status == "in_progress" else None
+    started_at = now if status == "running" else None
     cur.execute(
         """
         insert into tasks (
@@ -121,7 +128,7 @@ def upsert_task(cur: sqlite3.Cursor, *, task_id: str, title: str, body: str, sta
             task_id,
             title,
             body,
-            "Remote WSL Codex" if status == "in_progress" else "Local/Hermes",
+            "Remote WSL Codex" if status == "running" else "Local/Hermes",
             status,
             1,
             "Hermes automation",
@@ -217,7 +224,7 @@ def mark_old_run_cards_done(cur: sqlite3.Cursor, now: int) -> None:
         update tasks
            set status='done', completed_at=coalesce(completed_at, ?), last_heartbeat_at=?
          where id glob 'oskernel-TASK-[0-9][0-9][0-9]-*'
-           and status='in_progress'
+           and status!='done'
         """,
         (now, now),
     )
@@ -226,9 +233,22 @@ def mark_old_run_cards_done(cur: sqlite3.Cursor, now: int) -> None:
         update task_runs
            set status='done', ended_at=coalesce(ended_at, ?), outcome=coalesce(outcome, 'historical-run-card-closed'), last_heartbeat_at=?
          where task_id glob 'oskernel-TASK-[0-9][0-9][0-9]-*'
-           and status='running'
+           and status!='done'
         """,
         (now, now),
+    )
+
+
+def archive_historical_queue_cards(cur: sqlite3.Cursor, now: int) -> None:
+    cur.execute(
+        """
+        update tasks
+           set status='done', completed_at=coalesce(completed_at, ?), last_heartbeat_at=?
+         where id glob 'oskernel-TASK-[0-9][0-9][0-9]'
+           and id < ?
+           and status!='done'
+        """,
+        (now, now, f"oskernel-{ACTIVE_QUEUE_START}"),
     )
 
 
@@ -245,6 +265,7 @@ def main() -> int:
     try:
         cur = conn.cursor()
         mark_old_run_cards_done(cur, now)
+        archive_historical_queue_cards(cur, now)
         active_run_db_id: int | None = None
         if active_task:
             active_run_db_id = upsert_active_run(
@@ -254,6 +275,8 @@ def main() -> int:
                 now=now,
             )
         for task in queue_tasks:
+            if task["task"] < ACTIVE_QUEUE_START:
+                continue
             stable_id = f"oskernel-{task['task']}"
             is_active = task["task"] == active_task
             status = kanban_status(task.get("status", "pending"), active_task, task["task"], raw_run_status)
