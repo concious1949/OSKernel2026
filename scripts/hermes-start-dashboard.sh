@@ -36,11 +36,16 @@ stop_pid_file() {
 }
 
 stop_pid_file "${STATUS_DIR}/dashboard-watch.pid" "dashboard watch"
+stop_pid_file "${STATUS_DIR}/dashboard-progress.pid" "dashboard progress"
 stop_pid_file "${STATUS_DIR}/dashboard-http.pid" "dashboard http"
 
 nohup "${ROOT_DIR}/scripts/hermes-update-dashboard.sh" --watch "${WATCH_INTERVAL}" \
   > "${STATUS_DIR}/dashboard-watch.log" 2>&1 &
 echo "$!" > "${STATUS_DIR}/dashboard-watch.pid"
+
+nohup "${ROOT_DIR}/scripts/hermes-progress.sh" --watch "${WATCH_INTERVAL}" \
+  > "${STATUS_DIR}/dashboard-progress.log" 2>&1 &
+echo "$!" > "${STATUS_DIR}/dashboard-progress.pid"
 
 port="${HTTP_PORT}"
 for _ in 1 2 3 4 5; do
@@ -61,12 +66,54 @@ PY
   port=$((port + 1))
 done
 
-(
-  cd "${ROOT_DIR}/.hermes"
-  exec python3 -m http.server "${port}" --bind 127.0.0.1
-) > "${STATUS_DIR}/dashboard-http.log" 2>&1 &
+HERMES_HTTP_ROOT="${ROOT_DIR}/.hermes" HERMES_HTTP_PORT="${port}" \
+  node <<'NODE' > "${STATUS_DIR}/dashboard-http.log" 2>&1 &
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+
+const root = path.resolve(process.env.HERMES_HTTP_ROOT);
+const port = Number(process.env.HERMES_HTTP_PORT);
+const types = new Map([
+  [".html", "text/html; charset=utf-8"],
+  [".json", "application/json; charset=utf-8"],
+  [".md", "text/markdown; charset=utf-8"],
+  [".txt", "text/plain; charset=utf-8"],
+]);
+
+function send(res, status, body, type = "text/plain; charset=utf-8") {
+  res.writeHead(status, {"Content-Type": type});
+  res.end(body);
+}
+
+const server = http.createServer((req, res) => {
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
+  } catch {
+    return send(res, 400, "bad request\n");
+  }
+  if (urlPath === "/" || urlPath === "/dashboard/") {
+    urlPath = "/dashboard/index.html";
+  }
+  const file = path.resolve(root, "." + urlPath);
+  if (!file.startsWith(root + path.sep) && file !== root) {
+    return send(res, 403, "forbidden\n");
+  }
+  fs.readFile(file, (err, data) => {
+    if (err) return send(res, 404, "not found\n");
+    send(res, 200, data, types.get(path.extname(file)) || "application/octet-stream");
+  });
+});
+
+server.listen(port, "127.0.0.1", () => {
+  console.log(`Hermes project dashboard HTTP server listening on http://127.0.0.1:${port}/dashboard/`);
+});
+NODE
 echo "$!" > "${STATUS_DIR}/dashboard-http.pid"
 printf '%s\n' "${port}" > "${STATUS_DIR}/dashboard-http.port"
 
 echo "Hermes project dashboard watch pid: $(cat "${STATUS_DIR}/dashboard-watch.pid")"
+echo "Hermes project progress watch pid: $(cat "${STATUS_DIR}/dashboard-progress.pid")"
 echo "Hermes project dashboard URL: http://127.0.0.1:${port}/dashboard/"
+echo "Hermes live progress URL: http://127.0.0.1:${port}/dashboard/progress.html"

@@ -42,6 +42,18 @@ The project dashboard refresher (`scripts/hermes-start-dashboard.sh`) updates
 block on Kanban by default; run `scripts/hermes-kanban-sync.sh` explicitly or
 let finalization sync Kanban at task boundaries.
 
+There are two different dashboards:
+
+- Hermes Agent Kanban, usually `http://127.0.0.1:9119`, is the generic card
+  board. It is useful for broad task state, but it does not show live QEMU
+  group progress.
+- The project live dashboard is served by `scripts/hermes-start-dashboard.sh`.
+  Open the printed `Hermes live progress URL`, or run
+  `scripts/hermes-progress.sh --watch 30` and open
+  `.hermes/dashboard/progress.html`. This page shows remote Codex/QEMU
+  processes, newest full-run log, current group marker, panic counts, and the
+  suggested next action.
+
 Runtime files land under `.hermes/outbox/`, `.hermes/inbox/`, and
 `.hermes/runs/`; these are ignored by git.
 

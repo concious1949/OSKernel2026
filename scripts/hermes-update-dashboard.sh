@@ -123,6 +123,16 @@ cat > "${DASHBOARD_DIR}/index.html" <<'HTML'
     }
     h1 { font-size: 22px; margin: 0; font-weight: 700; }
     .stamp { color: var(--muted); font-size: 12px; }
+    .links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+    .links a {
+      color: var(--blue);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 7px 10px;
+      text-decoration: none;
+      font-size: 12px;
+      background: rgba(125,183,255,.06);
+    }
     .grid {
       display: grid;
       grid-template-columns: 1fr 1.35fr;
@@ -196,6 +206,11 @@ cat > "${DASHBOARD_DIR}/index.html" <<'HTML'
       <h1>Hermes Dashboard</h1>
       <div class="stamp" id="updated">loading</div>
     </header>
+    <nav class="links">
+      <a href="progress.html">Live Progress</a>
+      <a href="../status/current.json">Raw Status JSON</a>
+      <a href="../status/runs-index.md">Runs Index</a>
+    </nav>
     <div class="grid">
       <div>
         <section>
