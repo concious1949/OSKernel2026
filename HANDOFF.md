@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-06-11 08:55 Asia/Shanghai
+Last updated: 2026-06-11 12:05 Asia/Shanghai
 
 ## Hermes Automation Latest
 Last updated: 2026-06-11 08:55 CST
@@ -24,39 +24,43 @@ Last updated: 2026-06-11 08:55 CST
 
 ## Current Goal
 
-M0 baseline diligence is complete, TASK-007 imported ByteOS into the contest
-repo, TASK-008 vendored dependencies for offline official-image builds, and
-TASK-009 wired top-level `make all` outputs `kernel-rv` and `kernel-la`.
-TASK-013 made RISC-V basic green with real case execution. TASK-014 fixed the
-LoongArch QEMU bus blocker so `kernel-la` reaches basic tests. TASK-015 fixed
-the LoongArch `statx`/`fstat` ABI gap, so both RISC-V and LoongArch `basic` now
-pass the official-image harness. TASK-016 fixed the clean-checkout offline Cargo
-failure and was published to GitLab. TASK-012 is now completed as a pipeline
-proof because OJ returned a valid completed score report, but the score is
-`0.0`. TASK-017 attempted to fix judge sdcard discovery and was pushed to
-GitLab, but the next real OJ rerun still returned `0.0` with the same
-`No basic_testcode.sh found on root filesystem` symptom. TASK-018 identified
-the mismatch as script location/layout, not virtio enumeration or partitioning:
-root-only discovery missed nested `/glibc/basic_testcode.sh` and
-`/musl/basic_testcode.sh`. TASK-018 commit `b3cf5a1` is now on GitLab main.
-TASK-019 fixed the subsequent real OJ `basic-glibc` high-address page fault in
-the local WSL worktree and verified full captured nested basic execution on
-both architectures. Commit `5edbc79a5d548394ebb81bff4afd97016b6e0559` is now on
-GitLab `main`. The user's later OJ rerun used judged source HEAD `dc9f1cb` and
-no longer panicked; both RV and LA printed `basic-glibc`/`basic-musl` markers
-and all `Testing <case> :` lines, but OJ still counted every basic case as
-`pass=0`. TASK-020 fixed that local false green and verified real per-case
-dynamic basic output on both architectures. Commit
-`36efc5adb295186bbf764476c13ed36109f289b8` is now on GitLab `main`. Do not
-auto-submit judge; wait for the user to rerun OJ manually.
+M1 IS CLOSED WITH A REAL SCORE. The user's OJ submission on 2026-06-11
+08:56:45 (TASK-020 lineage, GitLab `main` at `37728d5`) returned
+**Accepted, total score 408.0**: basic is FULL on all four platform-runs
+(glibc/musl x rv/la, 102 each, all 32 cases). The whole M1 chain — offline
+`make all` -> ELF `kernel-rv`/`kernel-la`, OJ compile, dual-arch boot, nested
+sdcard discovery, dynamic-ELF execution via PT_INTERP, markers, clean
+poweroff — is proven on the real judge.
+
+Every other group (busybox, lua, libctest, ltp, iozone, lmbench, libcbench,
+cyclictest, iperf, netperf) scored 0 for a known, intentional reason:
+`kernel/kernel/src/tasks/initproc.rs` still filters
+`scripts.retain(|s| s.group == "basic")`, so non-basic `*_testcode.sh` never
+run, and unrun groups score zero by contest rule. The OJ score page has no
+unixbench group, so unixbench gets no investment.
+
+Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
+2026-06-30), planned in `TASK_QUEUE.md`:
+- M2 (TASK-021..025): unlock ALL groups safely (watchdogs, ENOSYS-not-panic,
+  between-group reaping — TASK-021), then make busybox (022), lua (023), and
+  libctest static/dynamic (024/025) green. Worth roughly ~1.1k pts total.
+- M3 (TASK-026..027 + rolling batches): LTP. The only pool big enough for
+  50k. First make the full sweep survivable with per-case watchdogs and a
+  measured baseline (026), then batch-fix failure clusters (027, 030+),
+  recalibrating against real OJ numbers each submission.
+- M4 (TASK-028..029): loopback networking for iperf/netperf, then make the
+  performance groups (iozone/lmbench/libcbench/cyclictest) emit real
+  measurements — baseline-relative points start flowing once honest numbers
+  print.
+
+Next dispatch: TASK-021 via `scripts/hermes-run-task.sh TASK-021`. After every
+accepted task: push to GitLab, then the user reruns OJ manually to lock in
+points and keep the >=8-commit cadence. Never auto-submit the judge.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
-lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
-strategy). M1 task breakdown is in `TASK_QUEUE.md` (TASK-007..012).
-
-Submission decision (2026-06-08): do NOT submit to the judge yet. ByteOS is now
-imported, but repo root still has no `make all` -> `kernel-rv`/`kernel-la`.
-Keep pushing to GitLab continuously; the first judge submission is TASK-012.
+lessons (environment iron rules, the ByteOS unblock spell, landmines,
+submission strategy). M1 history is in `TASK_QUEUE.md` (TASK-007..020,
+all completed); the live queue is M2/M3/M4 (TASK-021..029).
 
 ## Current State
 
@@ -145,11 +149,27 @@ Keep pushing to GitLab continuously; the first judge submission is TASK-012.
 
 ## Open Tasks
 
-M1 (full details in `TASK_QUEUE.md` TASK-007..020):
-- Publish TASK-020 after commit if GitLab credentials are available, then wait
-  for the user/manual OJ rerun. Do not auto-submit judge.
+M2/M3/M4 (full task cards in `TASK_QUEUE.md`):
+- TASK-021 (NEXT): unlock all test groups in initproc with group ordering,
+  per-group watchdogs, global deadline, between-group reaping, and
+  ENOSYS-instead-of-panic hardening. This gates every later point.
+- TASK-022: busybox toward >=45/53 per platform-run.
+- TASK-023: lua 36/36.
+- TASK-024/025: libctest static then dynamic ramp (musl thread foundations
+  that LTP reuses).
+- TASK-026/027 then rolling 030+: LTP survivable sweep, baseline, and
+  cluster batches — the 50k pool.
+- TASK-028: iperf/netperf loopback. TASK-029: perf groups emit real numbers.
+- After every accepted task: push, then the user manually reruns OJ and the
+  result is recorded as a `Post-OJ review` on the task card.
 
 ## Last Known Checks
+
+OJ submission 2026-06-11 08:56:45 +08:00 (GitLab `main` `37728d5`,
+TASK-020 lineage): **Accepted, total 408.0.** basic 102/102/102/102 across
+glibc-la/glibc-rv/musl-la/musl-rv; all other groups 0 because initproc still
+runs only `basic` (see Current Goal). Compile log clean on both arches; run
+window 08:57:13-08:59:54 (+08:00), well inside the judge budget.
 
 TASK-020 verification completed locally in WSL:
 - Official-image `--network none` `make -B all` succeeded and produced ELF

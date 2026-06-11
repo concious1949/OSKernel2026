@@ -1239,3 +1239,436 @@ Result:
 - Publication: completed by Local Codex at the task boundary. GitLab `main`
   now points to `36efc5adb295186bbf764476c13ed36109f289b8`. No OJ submission
   was performed.
+
+Post-OJ review (2026-06-11):
+- The user submitted commit `37728d5` lineage (TASK-020 fix included) to OJ.
+  Source time `2026-06-11 08:56:45`, run `08:57:13` to `08:59:54 +08:00`.
+- OJ status: **Accepted. Total score 408.0** — first non-zero judge score.
+- `basic` is FULL: glibc-la 102, glibc-rv 102, musl-la 102, musl-rv 102.
+  All 32 cases pass on all four platform combinations.
+- Every other group is `0`: busybox, lua, libctest (musl-only on the score
+  page; glibc column is `-`), ltp, iozone, lmbench, libcbench, cyclictest,
+  iperf, netperf. The score page has NO unixbench group — do not invest there.
+- Root cause of the zeros is known and intentional:
+  `kernel/kernel/src/tasks/initproc.rs` still does
+  `scripts.retain(|s| s.group == "basic")`, so non-basic `*_testcode.sh` are
+  never executed. Unrun groups score zero by contest rule.
+- M1 is hereby CLOSED: `make all` -> ELF `kernel-rv`/`kernel-la`, OJ compile,
+  dual-arch boot, sdcard discovery, dynamic-ELF basic execution, markers, and
+  clean poweroff are all proven end-to-end on the real judge.
+
+## M2 Queue — Unlock All Groups, Functional Green (TASK-021..025)
+
+Mission: climb from 408 toward the 50,000-point goal. Deadline 2026-06-30.
+
+Score map inferred from the 2026-06-11 OJ score page (row counts; exact
+per-row weights are judge-side, refine after each real submission):
+- basic 408 — DONE.
+- busybox: 53 cmds x4 platform-runs — order of ~200 pts. Cheap, next.
+- lua: 9 scripts x4 — order of ~40 pts. Cheapest full group.
+- libctest: musl-only, ~110 static + ~110 dynamic, x2 arch — order of ~440.
+- Performance groups (iozone 20, lmbench 36, libcbench 27, cyclictest 4,
+  iperf 6, netperf 5 rows; x2 libc; scored relative to baselines) — order of
+  a few hundred to ~1-2k pts total once they emit parseable numbers.
+- ltp: score table is empty until something runs; LTP `testcases/bin` holds
+  on the order of a thousand cases x4 platform-runs. This is the ONLY pool
+  big enough to carry a 50k goal. Functional + performance groups fully green
+  are worth only ~2-3k. Therefore: unlock groups fast, make functional groups
+  green, then pour all remaining capacity into LTP batches, and recalibrate
+  the 50k feasibility against the first real LTP OJ numbers.
+
+Dispatch order (single WSL Codex worker, strictly serial):
+021 -> 022 -> 023 -> 024 -> 025 -> 026 -> 027 -> 028 -> 029 -> LTP rolling
+batches (TASK-030+). After EVERY accepted task: commit, push to GitLab, and
+let the user manually rerun OJ to lock in points and keep the >=8-commit
+cadence. Record each OJ result as a `Post-OJ review` block on the task.
+
+Iron rules for all M2+ tasks (inherit from PLAYBOOK + TASK-013..020):
+- Ground truth: official image `zhouzhouyi/os-contest:20260510`,
+  `--network none`, clean checkout, `RUSTUP_TOOLCHAIN=nightly-2025-01-18`,
+  `CARGO_NET_OFFLINE=true`.
+- Never panic on untrusted input: a kernel panic in ANY group kills every
+  later group on that architecture. ENOSYS beats panic. Watchdogs beat hangs.
+- Never fake test output; never weaken harness failure detection.
+- Kernel implementation work happens in WSL Codex tasks, not local Mac Codex.
+- Do not submit to the judge from automation; the user submits manually.
+
+### TASK-021: Unlock all test groups with watchdogs and ENOSYS hardening
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Remove the `basic`-only filter in `initproc.rs` so every discovered
+`*_testcode.sh` group runs serially on both architectures, with the safety
+mechanics that make this survivable: deterministic group ordering, per-group
+watchdog kill, a global shutdown deadline, between-group process cleanup, and
+no-panic hardening for unknown/unimplemented syscalls. This task is the gate
+that converts every later task into OJ points.
+
+Observed:
+- OJ 2026-06-11 returned 408.0: basic full, all other groups 0 because
+  `initproc.rs` retains only `group == "basic"`.
+- OJ QEMU timeout budget is large (`qemu.timeout: 7200` per architecture),
+  but the 408 run finished in ~2.5 minutes total. Unlocked groups (especially
+  ltp and the perf groups) can hang or run very long; a single hung command
+  without a watchdog would burn the whole budget and lose every later group.
+
+Required investigation:
+- Inventory the real test assets: mount/inspect repo-root `sdcard-rv.img` and
+  `sdcard-la.img` (and captured starry-next sdcard images if richer) with
+  `debugfs`/loop mounts; list every `*_testcode.sh` and the binaries present
+  under `/glibc` and `/musl`. Record the inventory in a review packet — later
+  tasks plan against it.
+- Audit the syscall dispatch path for unknown syscall numbers and for
+  `unimplemented!()`/`todo!()`/`expect`/`unwrap` panics reachable from user
+  requests; unknown numbers must return `-ENOSYS` (log once per number),
+  not panic.
+- Verify `kill_all_tasks()` (initproc.rs) is safe as a between-group reaper
+  (must not kill initproc itself; must reap daemonized leftovers like
+  `iperf3 -s -D`, `netserver`, background `hackbench`).
+- Decide group order. Recommended: `basic` first (protect the 408), then
+  busybox, lua, libctest, libcbench, iozone, lmbench, cyclictest, iperf,
+  netperf, and ltp LAST (biggest time black hole, isolated at the end).
+  Within a group, run the glibc copy then the musl copy.
+- Watchdog design: per-group wall-clock budget enforced from initproc's wait
+  loop (timestamp-based, kill the group's task tree on expiry, print a
+  diagnostic line, continue to the next group), plus a global deadline after
+  which initproc skips remaining groups and shuts down cleanly. Budgets must
+  be tuned from measured per-group runtimes; record the numbers.
+- Marker integrity on kill: scripts that print their own START marker but die
+  to the watchdog must still get a truthful END marker for their group name
+  (group boundary repair only — never any fabricated case output).
+
+Allowed files:
+- `kernel/`
+- `harness/`
+- `ACCEPTANCE_CRITERIA.md`
+- `TASK_QUEUE.md`, `AGENT_LOG.md`, `HANDOFF.md`, `DECISION_LOG.md`
+- `docs/`, `review_packets/`
+
+Forbidden:
+- Do not submit to the judge.
+- Do not fake pass markers, case lines, or test output.
+- Do not weaken harness panic/page-fault/prologue-only detection.
+- Do not regress basic: the 408-point path is the crown jewel.
+- Do not rely on network, warm Cargo cache, global git redirection, or the
+  dirty Mutagen-synced WSL worktree.
+- Do not make local Mac Codex implement kernel fixes.
+
+Acceptance:
+- Official-image `--network none` clean-checkout `make all` produces ELF
+  `kernel-rv` and `kernel-la`.
+- OJ-shaped runs on both architectures with the judge-like sdcard images:
+  - `basic-glibc` and `basic-musl` remain fully green (no regression of any
+    of the 32 cases) on both architectures.
+  - busybox and lua groups actually execute and emit real per-case lines
+    (`testcase busybox <cmd> success|fail`, `testcase lua <script>
+    success|fail`); partial fails are fine, silent/empty groups are not.
+  - Every discovered group is attempted serially; any hung/over-budget group
+    is demonstrably killed by the watchdog and the run continues to the next
+    group; after the last group the kernel powers off and QEMU exits 0.
+  - Zero kernel panics / `kernel page error` lines anywhere in either
+    architecture's full multi-group run.
+- A measured per-group wall-clock table for both architectures is recorded in
+  a review packet, with the chosen per-group budgets and global deadline.
+- Harness is extended to drive the multi-group run (configurable
+  `EXPECTED_GROUPS`), still hard-failing on panic/page-fault output, basic
+  regression, or marker-only/empty basic groups.
+- Changes are committed in WSL. Push if credentials are available; otherwise
+  record the publication blocker so Local Codex can publish.
+
+Run:
+- `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=900 ./harness/run-rv.sh; TIMEOUT_SECONDS=900 ./harness/run-la.sh'`
+- Plus the OJ-shaped full-sdcard multi-group reproduction commands the task
+  defines (record them exactly).
+
+Return must include:
+- Sdcard asset inventory summary (groups + binaries present per libc dir).
+- Diff stat and modified files.
+- Group order, per-group budgets, global deadline, and measured runtimes.
+- RV and LA multi-group output summaries (per-group: ran / killed / panic).
+- ENOSYS audit findings (which syscall numbers user programs actually hit).
+- Existing harness results.
+- Commit hash and publication status.
+- Next-task recommendation with the first failing thing per unlocked group.
+
+### TASK-022: busybox group toward full pass
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make the busybox group pass as many of its 53 scored commands as possible on
+all four platform-runs. The script `busybox_testcode.sh` evals each line of
+`busybox_cmd.txt` via `busybox sh` and prints `testcase busybox <line>
+success|fail` based on the exit status, so this is a syscall-surface task,
+not an output-format task.
+
+Observed:
+- After TASK-021 unlocks the group, the first run will produce a real
+  per-command pass/fail baseline. Expected kernel-side gaps (verify, don't
+  assume): procfs content for `ps`/`free`/`uptime`/`dmesg` (klogctl),
+  `statfs` for `df`/`du`, RTC device/ioctl for `hwclock`, `utimensat` for
+  `touch`, signal delivery for `kill`, pipes for `sort | uniq`, tty ioctls
+  for `clear`/`more`.
+
+Required investigation:
+- Run the unlocked busybox group on both architectures and both libcs; build
+  the per-command failure table (command, errno/symptom, suspected kernel
+  gap) BEFORE patching. Then fix the highest-frequency kernel gaps first.
+- Check what `/proc` entries ByteOS procfs already serves vs what busybox
+  `ps`/`free`/`uptime`/`df` actually read (strace-style via syscall logs).
+
+Allowed files: same as TASK-021.
+
+Forbidden: same as TASK-021 (judge, fakes, harness weakening, regressions,
+network, Mac Codex).
+
+Acceptance:
+- Official-image build green as usual.
+- OJ-shaped runs: `>=45/53` lines print `testcase busybox ... success` on
+  each of rv-glibc, rv-musl, la-glibc, la-musl (if a platform is materially
+  lower, the exact per-command blockers are recorded).
+- basic stays fully green on both architectures; lua/libctest groups still
+  execute (no new hangs/panics anywhere in the multi-group run).
+- Per-command result table recorded in a review packet.
+- Committed in WSL; push or record publication blocker.
+
+Run: same official-image command shape as TASK-021.
+
+Return must include:
+- Per-command pass/fail table for all four platform-runs (before vs after).
+- Kernel gaps fixed (syscall/procfs/devfs surface) with file references.
+- Diff stat, commands, harness results, commit hash, publication status.
+- Remaining failing commands with exact blockers.
+
+### TASK-023: lua group full green
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Pass all 9 lua scripts (date, file_io, max_min, random, remove, round_num,
+sin30, sort, strings) on all four platform-runs: 36/36 `testcase lua ...
+success` lines. The lua interpreter needs little kernel surface (file I/O,
+unlink for remove.lua, time for date/random seeding, exit codes through
+`test.sh`), so this should be the cheapest full-group win after busybox.
+
+Required investigation:
+- Baseline the unlocked lua group; for each failing script capture the lua
+  error text and the underlying syscall result. Fix kernel gaps only — lua
+  itself is correct.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- 36/36 `testcase lua <script> success` across rv/la x glibc/musl in the
+  OJ-shaped runs; basic and busybox results do not regress; build green;
+  committed; push or record blocker.
+
+Return must include: per-script before/after table, kernel gaps fixed, diff
+stat, harness results, commit hash, publication status.
+
+### TASK-024: libctest static ramp (musl thread foundations)
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make `run-static.sh` (runtest.exe -w entry-static.exe <case>, ~110 musl
+static cases) pass broadly on both architectures. This is the task that
+builds the musl thread/signal foundations (futex, clone-thread TLS,
+set_tid_address, exit_group, robust lists, sigaltstack, clock surface,
+mprotect) that LTP will reuse — treat failures as clusters, not single cases.
+
+Required investigation:
+- Baseline the unlocked libctest static run; collect runtest's own per-case
+  `Pass`/`FAIL` lines into a table; cluster failures by missing/broken
+  syscall; fix the biggest clusters first (expected: futex ops, clone TLS,
+  tkill/tgkill, sigaltstack, robust_list, clock_gettime/clock_nanosleep
+  variants, pipe2/dup3, mprotect on stack guards).
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- Official-image build green; OJ-shaped runs show `>=70/110` static passes
+  on musl-rv and `>=55/110` on musl-la (record exact counts and the per-case
+  table); no regression in basic/busybox/lua; no panics or unkilled hangs;
+  committed; push or record blocker.
+
+Return must include: per-case pass table before/after, failure clusters with
+root causes, syscalls implemented/fixed, diff stat, harness results, commit
+hash, publication status, recommended next cluster for TASK-025/LTP.
+
+### TASK-025: libctest dynamic ramp
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make `run-dynamic.sh` (~110 musl dynamic cases) pass broadly on both
+architectures, building on TASK-020's PT_INTERP loader work. Dynamic-only
+surface: dlopen of shared objects, dynamic TLS (`tls_get_new_dtv`,
+`tls_init`, `tls_local_exec`), and any loader-visible mmap semantics.
+
+Required investigation:
+- Baseline after TASK-024; diff static-vs-dynamic failures for the same case
+  name — those gaps are loader/TLS/mmap semantics, not the case logic.
+- Verify dlopen works from the group-local `lib/` directory layout that
+  TASK-020 mapped.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- `>=70/110` dynamic passes on musl-rv and `>=55/110` on musl-la with exact
+  counts and per-case table; no regression in basic/busybox/lua/static;
+  build green; committed; push or record blocker.
+
+Return must include: same shape as TASK-024.
+
+## M3 Queue — LTP Score Ramp (TASK-026..027, then rolling)
+
+LTP is the only pool big enough for the 50k goal. The ltp script walks
+`ltp/testcases/bin/*` and for each file prints `RUN LTP CASE <name>` then
+`FAIL LTP CASE <name> : <ret>`; scoring keys off the printed return value, so
+the kernel's job is (a) never panic, (b) never hang, (c) make `ret` be 0 for
+as many real cases as possible. After TASK-027, keep cloning batch tasks
+(TASK-030, TASK-031, ...) from the TASK-027 template, each driven by the
+freshest failure-cluster table, until LTP marginal ROI drops below the
+remaining perf-group work.
+
+### TASK-026: LTP runner foundations (survive the full sweep)
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make the ltp group survivable end-to-end on musl-rv first, then verify on the
+other three platform-runs: full sweep of `ltp/testcases/bin` with zero kernel
+panics, zero unkilled hangs, bounded total runtime, and a recorded baseline
+of how many cases already return 0. Produce the failure-cluster table that
+feeds every later LTP batch task.
+
+Required investigation:
+- Count and inventory `ltp/testcases/bin` in the judge-like sdcard images
+  (expect on the order of a thousand entries; record the real number).
+- Per-case watchdog: the test script cannot time out cases itself, so the
+  kernel must bound them — e.g. a configurable per-user-task CPU/wall budget
+  active during the ltp window (or an initproc-level child-reaper strategy).
+  It must NOT break long-running perf groups (iozone/lmbench run minutes per
+  process) — scope or parameterize it per group.
+- Total-time math: measured per-case average x case count must fit the OJ
+  budget alongside all other groups; record the measured sweep time and how
+  the global deadline from TASK-021 interacts with it.
+- Classify failures into clusters: ENOSYS syscalls (which numbers, how many
+  cases each), wrong-semantics returns, missing /proc//dev/shm
+  infrastructure, signal/timer gaps. Rank clusters by cases-unblocked per
+  unit of work.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- musl-rv full ltp sweep completes: every case prints its RUN/FAIL lines or
+  is watchdog-killed with a truthful nonzero ret; no panic; kernel reaches
+  later groups (or shutdown) afterward; total sweep time recorded.
+- Same survivability demonstrated on la-musl and both glibc runs (counts may
+  differ; crashes/hangs may not).
+- Baseline pass count (`: 0` lines) recorded per platform-run.
+- Failure-cluster table (cluster -> example cases -> suspected kernel gap ->
+  estimated unblocked cases) recorded in a review packet.
+- No regression in basic/busybox/lua/libctest; build green; committed; push
+  or record blocker.
+
+Return must include: case count, sweep times, per-platform baseline pass
+counts, the cluster table, watchdog design and its group scoping, diff stat,
+harness results, commit hash, publication status.
+
+### TASK-027: LTP batch #1 — top failure clusters
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Implement the top failure clusters from TASK-026's table (expected
+candidates: credential/uid/gid surface, rlimit/prlimit, prctl, sysinfo,
+clock/timer family, sched_* getters, statfs/xattr graceful errors, /dev/shm
++ tmpfs surface). Target the clusters that unblock the most cases per unit
+of work; leave per-case rarities for later batches.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- musl-rv `: 0` pass count improves by at least +100 cases or 2x over the
+  TASK-026 baseline (whichever is smaller), with the other three
+  platform-runs improving and recorded; no panics/hangs; no regressions in
+  earlier groups; build green; committed; push or record blocker; updated
+  cluster table for the next batch.
+
+Return must include: before/after pass counts per platform-run, clusters
+implemented with syscall/file references, updated cluster table, diff stat,
+harness results, commit hash, publication status.
+
+## M4 Queue — Network and Performance Groups (TASK-028..029)
+
+### TASK-028: Loopback networking for iperf and netperf
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make the iperf and netperf groups produce real scored results over loopback
+`127.0.0.1` on both architectures: the scripts daemonize a server (`iperf3
+-s -p 5001 -D`, `./netserver -D -L 127.0.0.1 -p 12865 &`) then run client
+transfers (TCP/UDP stream, parallel, reverse, RR/CRR).
+
+Required investigation:
+- Assess what `lose-net-stack` + ByteOS socket syscalls already support:
+  loopback device, TCP+UDP over 127.0.0.1, listen/accept/connect,
+  setsockopt surface iperf3/netperf need, poll/select on sockets, plus the
+  process-side needs: `-D` daemonization (fork+setsid), shell `&` background
+  jobs with `$!`, and `kill` of the server at group end (TASK-021's reaper
+  helps).
+- If the loopback gap is structural, record the smallest honest in-kernel
+  loopback path proposal and deliver the partial result truthfully.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- OJ-shaped runs: `>=4/6` iperf subtests and `>=3/5` netperf subtests print
+  `end: success` with real transfer numbers on both architectures (per
+  libc), or the exact protocol-level blocker per subtest is recorded with a
+  partial count; no regressions; no leftover server tasks blocking shutdown;
+  build green; committed; push or record blocker.
+
+Return must include: per-subtest results, socket-stack gaps found/fixed,
+diff stat, harness results, commit hash, publication status.
+
+### TASK-029: Performance groups emit real numbers
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Make iozone, lmbench, libcbench, and cyclictest run to completion and emit
+their real measurement lines on both architectures (scores are
+baseline-relative, so any honest completed run starts earning; optimization
+comes later). Key risks: iozone multi-process throughput (fork + file I/O
+stability), lmbench's wide surface (lat_sig prot, lat_pagefault, lat_ctx,
+lmdd, bw_*), libcbench malloc/pthread stress, cyclictest's clock_nanosleep
+precision plus hackbench survival.
+
+Allowed files / Forbidden: same as TASK-021.
+
+Acceptance:
+- Each of the four groups runs START->END without watchdog kill on both
+  architectures and both libcs, emitting parseable measurement lines for at
+  least: iozone all 7 throughput modes, lmbench's latency+bandwidth set,
+  libc-bench full run, cyclictest all 4 configs (hackbench stress included);
+  per-line values recorded next to the OJ baselines; any unreachable line
+  has its exact blocker recorded; no regressions; build green; committed;
+  push or record blocker.
+
+Return must include: per-group measurement tables vs baselines, gaps fixed,
+diff stat, harness results, commit hash, publication status, and an
+optimization shortlist (which lines are furthest from baseline and why).

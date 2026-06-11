@@ -641,3 +641,28 @@ rerun.
 AI usage note: Local Codex performed boundary status repair, publication, and
 workflow-state update only.
 Commit: pending
+
+2026-06-11 12:05 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: M2/M3/M4 planning after the first scored OJ run
+Actions: Recorded the 2026-06-11 OJ result (Accepted, total 408.0; basic full
+102x4; all other groups 0) as a Post-OJ review on TASK-020 and closed M1.
+Diagnosed the zeros: `initproc.rs` still retains only `group == "basic"`, so
+non-basic `*_testcode.sh` never run. Analyzed the score-page group structure
+(no unixbench; libctest musl-only; ltp is the only pool large enough for the
+50k goal) and the captured testsuite scripts' kernel-surface dependencies.
+Wrote the M2/M3/M4 queue into TASK_QUEUE.md: TASK-021 unlock-all-groups with
+per-group watchdogs/global deadline/reaping/ENOSYS hardening, TASK-022
+busybox, TASK-023 lua, TASK-024/025 libctest static/dynamic, TASK-026/027 LTP
+foundations and batch #1 (rolling 030+), TASK-028 loopback iperf/netperf,
+TASK-029 perf groups emit real numbers. Updated HANDOFF.md goal/open-tasks.
+Also synced local main: stashed stale TASK-019-era local drafts
+(`pre-TASK-021` stash) and fast-forwarded `802583f` -> `37728d5`.
+Commands: `git stash push -u`; `git merge --ff-only origin/main`; read-only
+inspection of initproc.rs, harness, contest_capture scripts, OJ score report.
+Result: Live queue is TASK-021..029 with quantified acceptance per task; next
+dispatch is `scripts/hermes-run-task.sh TASK-021`. No kernel code changed on
+the Mac side, per division-of-labor rules.
+AI usage note: Claude (Fable 5) performed score analysis, planning, and
+workflow documentation under user direction; no kernel implementation.
+Commit: pending
