@@ -1235,5 +1235,7 @@ Result:
   `TIMEOUT_SECONDS=120 ./harness/run-la.sh` passed with real case output.
 - Synthetic prologue-only output, synthetic dynamic-loader error output, and
   synthetic `kernel page error` output all failed the harness with exit 5.
-- Commit: pending at record time.
-- Publication: pending at record time; no OJ submission performed.
+- Commit: `36efc5adb295186bbf764476c13ed36109f289b8`.
+- Publication: completed by Local Codex at the task boundary. GitLab `main`
+  now points to `36efc5adb295186bbf764476c13ed36109f289b8`. No OJ submission
+  was performed.

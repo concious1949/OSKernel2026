@@ -620,4 +620,24 @@ dynamic-loader-error, and panic/page-fault output.
 AI usage note: Codex performed scoped TASK-020 investigation, kernel repair,
 harness hardening, documentation, and verification under Hermes task
 instructions.
+Commit: `36efc5adb295186bbf764476c13ed36109f289b8`
+
+2026-06-11 08:55 CST
+Agent: Local Codex
+Task: TASK-020 publication
+Actions: Found Hermes had a stale `running` status even though the remote
+process had exited with status 0. Finalized the run, fetched the clean WSL
+TASK-020 commit, and pushed it directly to GitLab `main`.
+Commands: remote pid/exit-status check; `scripts/hermes-status-from-run.sh
+TASK-020-20260610-225752`; `scripts/hermes-finalize-run.sh
+TASK-020-20260610-225752`; `git fetch
+ssh://lenovo@100.92.143.96:2222/tmp/oskernel-task020
+task020-fix:refs/remotes/wsl-task020/task020-fix`; `git push origin
+refs/remotes/wsl-task020/task020-fix:refs/heads/main`; `git ls-remote origin
+refs/heads/main`.
+Result: GitLab `main` now points to
+`36efc5adb295186bbf764476c13ed36109f289b8`. Ready for the user's manual OJ
+rerun.
+AI usage note: Local Codex performed boundary status repair, publication, and
+workflow-state update only.
 Commit: pending

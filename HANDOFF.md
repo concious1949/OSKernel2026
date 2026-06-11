@@ -1,12 +1,13 @@
 # Handoff
 
-Last updated: 2026-06-11 00:18 Asia/Shanghai
+Last updated: 2026-06-11 08:55 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-11 00:18 CST
+Last updated: 2026-06-11 08:55 CST
 - Last run: `TASK-020` in clean WSL worktree `/tmp/oskernel-task020`.
-- Status: completed locally; commit/publication pending at handoff update time.
+- Status: completed and published to GitLab.
 - Base commit: `e8e8974` from `origin/main`.
+- Published commit: `36efc5adb295186bbf764476c13ed36109f289b8`.
 - Summary: TASK-020 root-caused the post-TASK-019 OJ zero score where both
   architectures printed `basic-glibc`/`basic-musl` markers and every
   `Testing <case> :` prologue but no per-case result output. The captured
@@ -45,7 +46,9 @@ GitLab `main`. The user's later OJ rerun used judged source HEAD `dc9f1cb` and
 no longer panicked; both RV and LA printed `basic-glibc`/`basic-musl` markers
 and all `Testing <case> :` lines, but OJ still counted every basic case as
 `pass=0`. TASK-020 fixed that local false green and verified real per-case
-dynamic basic output on both architectures. Do not auto-submit judge.
+dynamic basic output on both architectures. Commit
+`36efc5adb295186bbf764476c13ed36109f289b8` is now on GitLab `main`. Do not
+auto-submit judge; wait for the user to rerun OJ manually.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines, submission
