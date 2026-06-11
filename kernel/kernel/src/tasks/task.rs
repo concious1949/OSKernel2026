@@ -422,14 +422,16 @@ impl UserTask {
 
     pub fn get_fd(&self, index: usize) -> Option<Arc<File>> {
         let pcb = self.pcb.lock();
-        (index < pcb.rlimits[7])
+        (index < pcb.rlimits[7] && index < pcb.fd_table.len())
             .then(|| pcb.fd_table[index].clone())
             .flatten()
     }
 
     pub fn set_fd(&self, index: usize, value: Arc<File>) {
         let mut pcb = self.pcb.lock();
-        (index < pcb.rlimits[7]).then(|| pcb.fd_table[index] = Some(value));
+        if index < pcb.rlimits[7] && index < pcb.fd_table.len() {
+            pcb.fd_table[index] = Some(value);
+        }
     }
 
     pub fn clear_fd(&self, index: usize) {

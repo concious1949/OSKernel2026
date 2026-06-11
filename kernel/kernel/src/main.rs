@@ -72,13 +72,6 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
         TrapType::StorePageFault(addr)
         | TrapType::InstructionPageFault(addr)
         | TrapType::LoadPageFault(addr) => {
-            if addr > VIRT_ADDR_START {
-                panic!(
-                    "kernel page error: {:#x} sepc: {:#x}",
-                    addr,
-                    cx_ref[TrapFrameArgs::SEPC]
-                );
-            }
             // judge whether it is trigger by a user_task handler.
             if let Some(task) = current_task().downcast_arc::<UserTask>().ok() {
                 let cx_ref = task.force_cx_ref();
@@ -89,6 +82,12 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
                     }
                 }
                 user_cow_int(task, cx_ref, va!(addr));
+            } else if addr > VIRT_ADDR_START {
+                panic!(
+                    "kernel page error: {:#x} sepc: {:#x}",
+                    addr,
+                    cx_ref[TrapFrameArgs::SEPC]
+                );
             } else {
                 panic!("page fault: {:#x?}", trap_type);
             }

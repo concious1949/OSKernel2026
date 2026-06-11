@@ -436,7 +436,7 @@ impl UserTaskContainer {
         debug!("sys_umount @ special: {}, flags: {}", special, flags);
         match special.starts_with("/dev") {
             true => {
-                todo!("unmount dev");
+                return Err(Errno::ENOSYS);
                 // let dev = dentry_open(dentry_root(), special, OpenFlags::NONE).map_err(from_vfs)?;
                 // dev.node.umount().map_err(from_vfs)?;
             }
@@ -452,7 +452,7 @@ impl UserTaskContainer {
             self.tid, fd, buf_ptr, len
         );
 
-        let file = self.task.get_fd(fd).unwrap();
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
 
         let buffer = buf_ptr.slice_mut_with_len(len);
         file.getdents(buffer)

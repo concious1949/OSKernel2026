@@ -14,7 +14,7 @@ use log::info;
 use polyhal::{hart_id, PageTable};
 use sync::{LazyInit, Mutex};
 
-use crate::task::{AsyncTask, AsyncTaskItem, PinedFuture};
+use crate::task::{AsyncTask, AsyncTaskItem, PinedFuture, TaskType};
 
 pub type TaskId = usize;
 
@@ -78,6 +78,11 @@ impl Executor {
         let task = TASK_QUEUE.lock().pop_front();
         if let Some(task_item) = task {
             let AsyncTaskItem { task, mut future } = task_item;
+            if task.get_task_type() != TaskType::BlankKernel && task.exit_code().is_some() {
+                TASK_MAP.lock().remove(&task.get_task_id());
+                return;
+            }
+
             task.before_run();
             *self.cores[hart_id()].lock() = Some(task.clone());
             // Create Waker
@@ -89,7 +94,14 @@ impl Executor {
 
             match future.as_mut().poll(&mut context) {
                 Poll::Ready(()) => {} // task done
-                Poll::Pending => TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task }),
+                Poll::Pending => {
+                    if task.get_task_type() != TaskType::BlankKernel && task.exit_code().is_some()
+                    {
+                        TASK_MAP.lock().remove(&task.get_task_id());
+                    } else {
+                        TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task });
+                    }
+                }
             }
         }
     }

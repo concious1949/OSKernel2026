@@ -8,10 +8,12 @@ mod task;
 mod time;
 pub mod types;
 
+use alloc::vec::Vec;
 use libc_types::fcntl::OpenFlags;
 #[cfg(target_arch = "x86_64")]
 use libc_types::fcntl::AT_FDCWD;
 pub use socket::NET_SERVER;
+use sync::Mutex;
 use syscalls::{Errno, Sysno};
 
 use log::warn;
@@ -20,9 +22,22 @@ use crate::user::UserTaskContainer;
 
 type SysResult = Result<usize, Errno>;
 
+static UNSUPPORTED_SYSCALLS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+fn unsupported_syscall(call_id: usize) -> SysResult {
+    let mut logged = UNSUPPORTED_SYSCALLS.lock();
+    if logged.iter().all(|seen| *seen != call_id) {
+        warn!("unsupported syscall {} -> ENOSYS", call_id);
+        logged.push(call_id);
+    }
+    Err(Errno::ENOSYS)
+}
+
 impl UserTaskContainer {
     pub async fn syscall(&self, call_id: usize, args: [usize; 6]) -> Result<usize, Errno> {
-        let sysno = Sysno::new(call_id).ok_or(Errno::EINVAL)?;
+        let Some(sysno) = Sysno::new(call_id) else {
+            return unsupported_syscall(call_id);
+        };
         match sysno {
             Sysno::getcwd => self.sys_getcwd(args[0].into(), args[1] as _),
             Sysno::chdir => self.sys_chdir(args[0].into()),
@@ -369,10 +384,7 @@ impl UserTaskContainer {
             Sysno::dup2 => self.sys_dup2(args[0], args[1]),
             #[cfg(target_arch = "x86_64")]
             Sysno::sync | Sysno::access => Ok(0),
-            _ => {
-                warn!("unsupported syscall: {}", call_id);
-                Err(Errno::EPERM)
-            }
+            _ => unsupported_syscall(call_id),
         }
     }
 }

@@ -417,7 +417,13 @@ impl UserTaskContainer {
 
         debug!("send");
 
-        if socket.inner.get_local().unwrap().port() == 0 {
+        if socket
+            .inner
+            .get_local()
+            .map_err(|_| Errno::ENOTCONN)?
+            .port()
+            == 0
+        {
             socket
                 .inner
                 .clone()
@@ -435,7 +441,7 @@ impl UserTaskContainer {
             None
         };
 
-        let wlen = socket.inner.sendto(buffer, remote).expect("buffer");
+        let wlen = socket.inner.sendto(buffer, remote).map_err(|_| Errno::EIO)?;
         Ok(wlen)
     }
 
@@ -444,15 +450,13 @@ impl UserTaskContainer {
             "[task {}] sys_shutdown socket_fd: {:#x}, how: {:#x}",
             self.tid, socket_fd, how
         );
-        let _ = self
+        let _socket = self
             .task
             .get_fd(socket_fd)
             .ok_or(Errno::EINVAL)?
             .get_bare_file()
             .downcast_arc::<Socket>()
-            .map_err(|_| Errno::EINVAL)?
-            .inner
-            .close();
+            .map_err(|_| Errno::EINVAL)?;
         Ok(0)
     }
 

@@ -666,3 +666,67 @@ the Mac side, per division-of-labor rules.
 AI usage note: Claude (Fable 5) performed score analysis, planning, and
 workflow documentation under user direction; no kernel implementation.
 Commit: pending
+
+2026-06-11 18:30 CST
+Agent: Hermes/Codex
+Task: TASK-021
+Actions: Removed the `basic`-only initproc filter and made all discovered
+`*_testcode.sh` groups run serially with deterministic ordering, `/glibc`
+before `/musl`, per-group wall-clock watchdogs, an 840s global deadline,
+between-group reaping, watchdog END-marker repair, and ENOSYS hardening for
+unknown syscall numbers. Hardened executor cleanup for already-exited user
+tasks and several user-reachable panic paths hit while unlocking benchmark and
+network groups. Extended the harness with configurable `EXPECTED_GROUPS`,
+strict panic/page-fault detection, complete basic case-block validation, and
+real busybox/lua testcase-line checks.
+Commands: required official-image command with `make all`, `file kernel-rv
+kernel-la`, `TIMEOUT_SECONDS=900 ./harness/run-rv.sh`, and
+`TIMEOUT_SECONDS=900 ./harness/run-la.sh`; full rich-image RISC-V run using
+`.m0-baselines/starry-next/sdcard-riscv64.img` and `EXPECTED_GROUPS=...`;
+full rich-image LoongArch run using
+`.m0-baselines/starry-next/sdcard-loongarch64.img` and the same expected group
+list; `debugfs` plus temporary-copy `e2fsck` inventory of repo-root and rich
+sdcard images; `rg` audit for syscall panic surfaces.
+Result: completed locally. Required official-image basic regression passed.
+Final full rich-image multigroup runs on both architectures passed the harness,
+attempted every discovered group, watchdog-killed over-budget groups, powered
+off with QEMU exit 0, and had zero panic/page-fault lines. No unsupported
+syscall numbers were hit in final full logs. Review packet:
+`review_packets/2026-06-11-TASK-021-multigroup-watchdogs.md`.
+AI usage note: Codex performed scoped TASK-021 kernel/harness implementation,
+inventory, audit, verification, and workflow documentation under Hermes task
+instructions.
+Commit: pending
+
+2026-06-11 13:32:06 CST
+Agent: Hermes/Codex
+Task: TASK-021
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-021`; run `TASK-021-20260611-102609`.
+Result: completed. Note: official-image workspace build/run passed. A completely separate clean-checkout clone/archive build was not re-run after final edits. If strict acceptance requires that literal check, do it before committing or mention workspace official-image verification only.; git commit -m "TASK-021 unlock all test groups with watchdogs"; git push origin main; If push fails due credentials/network, record publication blocker in final answer.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-11 13:37 CST
+Agent: Hermes/Codex
+Task: TASK-021 follow-up
+Actions: Verified the current dirty worktree file set is scoped to TASK-021,
+then created a clean archive copy from `HEAD` plus the final TASK-021 patch and
+untracked review packet. Re-ran the missing acceptance check in the official
+image with `--network none` and an empty container-local `CARGO_HOME`, with no
+workspace `target/`, `kernel-rv`, `kernel-la`, or `mount.img` present before
+build.
+Commands: `git status --short`; `git diff --name-status`; `git diff --check`;
+`git archive --format=tar HEAD | tar -x -C "$CLEAN_DIR"` plus `git apply` of
+the final patch; `docker run --rm --network none -v
+/tmp/task021-clean-0NP2rc/oskernel2025-x:/workspace -w /workspace
+zhouzhouyi/os-contest:20260510 bash -lc 'set -euo pipefail; export
+CARGO_HOME=/tmp/task021-empty-cargo-home; rm -rf "$CARGO_HOME"; mkdir -p
+"$CARGO_HOME"; make all; file kernel-rv kernel-la; file kernel-rv kernel-la |
+grep -Eq "kernel-rv: .*ELF"; file kernel-rv kernel-la | grep -Eq
+"kernel-la: .*ELF"'`.
+Result: passed. Clean archive `make all` built both architectures from scratch
+and `file` reported `kernel-rv` as RISC-V ELF and `kernel-la` as LoongArch ELF.
+AI usage note: Codex performed the scoped follow-up verification and
+documentation update.
+Commit: pending

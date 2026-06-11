@@ -4,10 +4,12 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
+use core::time::Duration;
 use executor::{current_task, release_task, task::TaskType, tid2task, yield_now, TASK_MAP};
 use fs::{file::File, FileType};
 use libc_types::fcntl::OpenFlags;
 use log::debug;
+use polyhal::timer::current_time;
 use vfscore::INodeInterface;
 
 use fs::pathbuf::PathBuf;
@@ -16,27 +18,89 @@ use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 
 use super::UserTask;
 
-async fn kill_all_tasks() {
-    TASK_MAP.lock().values().into_iter().for_each(|task| {
-        task.upgrade().inspect(|x| {
-            if x.get_task_type() == TaskType::MonolithicTask {
-                x.exit(100)
-            }
-        });
-    });
+const GLOBAL_DEADLINE_SECS: u64 = 840;
+const REAPER_EXIT_CODE: usize = 137;
+const WATCHDOG_EXIT_CODE: usize = 124;
+
+const GROUP_ORDER: [&str; 12] = [
+    "basic",
+    "busybox",
+    "lua",
+    "libctest",
+    "libcbench",
+    "iozone",
+    "lmbench",
+    "cyclictest",
+    "unixbench",
+    "iperf",
+    "netperf",
+    "ltp",
+];
+
+async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
+    let current_id = current_task().get_task_id();
+    let targets: Vec<_> = TASK_MAP
+        .lock()
+        .iter()
+        .filter_map(|(task_id, task)| {
+            let task = task.upgrade()?;
+            (task.get_task_type() == TaskType::MonolithicTask && *task_id != current_id)
+                .then_some((*task_id, task))
+        })
+        .collect();
+
+    for (_, task) in targets.iter() {
+        task.exit(exit_code);
+    }
+
+    for _ in 0..wait_rounds {
+        yield_now().await;
+    }
+
+    let exited: Vec<_> = TASK_MAP
+        .lock()
+        .iter()
+        .filter_map(|(task_id, task)| {
+            let task = task.upgrade()?;
+            (task.get_task_type() == TaskType::MonolithicTask
+                && *task_id != current_id
+                && task.exit_code().is_some())
+            .then_some(*task_id)
+        })
+        .collect();
+    for task_id in exited {
+        release_task(task_id);
+    }
 }
 
 #[derive(Clone)]
 struct TestScript {
     path: String,
     group: String,
+    marker_group: String,
+    markers: ScriptMarkers,
     work_dir: PathBuf,
 }
 
-async fn command_in_dir(work_dir: PathBuf, cmd: &str) -> Option<usize> {
+#[derive(Clone, Default)]
+struct ScriptMarkers {
+    start: bool,
+    end: bool,
+    first_group: Option<String>,
+}
+
+enum CommandResult {
+    Exited(usize),
+    TimedOut,
+    NotFound,
+}
+
+async fn command_in_dir(work_dir: PathBuf, cmd: &str, budget: Duration) -> CommandResult {
     let mut args: Vec<&str> = cmd.split(" ").filter(|x| *x != "").collect();
     debug!("cmd: {}  args: {:?}", cmd, args);
-    let filename = args.drain(..1).last().unwrap();
+    let Some(filename) = args.drain(..1).last() else {
+        return CommandResult::NotFound;
+    };
     let file_path = work_dir.join(filename);
     match File::open(file_path, OpenFlags::RDONLY) {
         Ok(_) => {
@@ -45,12 +109,21 @@ async fn command_in_dir(work_dir: PathBuf, cmd: &str) -> Option<usize> {
             args_extend.extend(args.into_iter());
             let task_id =
                 add_user_task_with_cwd(work_dir, &filename, args_extend, Vec::new()).await;
-            let task = tid2task(task_id).unwrap();
+            let Some(task) = tid2task(task_id) else {
+                return CommandResult::NotFound;
+            };
+            let deadline = current_time() + budget;
             loop {
                 if task.exit_code().is_some() {
-                    let exit_code = task.exit_code();
+                    let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
-                    break exit_code;
+                    break CommandResult::Exited(exit_code);
+                }
+                if current_time() >= deadline {
+                    println!("initproc watchdog: command '{}' timed out", cmd);
+                    kill_all_tasks(WATCHDOG_EXIT_CODE, 0).await;
+                    release_task(task_id);
+                    break CommandResult::TimedOut;
                 }
                 yield_now().await;
             }
@@ -60,21 +133,21 @@ async fn command_in_dir(work_dir: PathBuf, cmd: &str) -> Option<usize> {
         }
         Err(_) => {
             println!("unknown command: {}", cmd);
-            None
+            CommandResult::NotFound
         }
     }
 }
 
-async fn script_command(script: &TestScript) -> Option<usize> {
+async fn script_command(script: &TestScript, budget: Duration) -> CommandResult {
     let work_dir = script.work_dir.clone();
     let script_path = script.path.as_str();
     let cmd = String::from("busybox sh ") + script_path;
-    match command_in_dir(work_dir.clone(), &cmd).await {
-        Some(code) => Some(code),
-        None => {
+    match command_in_dir(work_dir.clone(), &cmd, budget).await {
+        CommandResult::NotFound => {
             let fallback = String::from("/busybox sh ") + script_path;
-            command_in_dir(work_dir, &fallback).await
+            command_in_dir(work_dir, &fallback, budget).await
         }
+        result => result,
     }
 }
 
@@ -86,25 +159,68 @@ fn test_group(script: &str) -> Option<&str> {
     Some(group)
 }
 
-fn script_contains_markers(script: &str) -> bool {
-    const MAX_SCAN: usize = 4096;
+fn marker_name(line: &str, marker_type: &str) -> Option<String> {
+    let prefix = String::from("#### OS COMP TEST GROUP ") + marker_type + " ";
+    let start = line.find(prefix.as_str())?;
+    let rest = &line[start + prefix.len()..];
+    let end = rest.find(" ####")?;
+    Some(rest[..end].to_string())
+}
+
+fn script_markers(script: &str) -> ScriptMarkers {
+    const MAX_SCAN: usize = 65536;
     let Ok(file) = File::open(script, OpenFlags::RDONLY) else {
-        return false;
+        return ScriptMarkers::default();
     };
     let size = file.file_size().unwrap_or(0).min(MAX_SCAN);
     if size == 0 {
-        return false;
+        return ScriptMarkers::default();
     }
 
     let mut buffer = vec![0; size];
     match file.readat(0, &mut buffer) {
         Ok(read_size) => {
             let text = String::from_utf8_lossy(&buffer[..read_size]);
-            text.contains("#### OS COMP TEST GROUP START")
-                && text.contains("#### OS COMP TEST GROUP END")
+            let mut markers = ScriptMarkers::default();
+            for line in text.lines() {
+                if let Some(group) = marker_name(line, "START") {
+                    markers.start = true;
+                    if markers.first_group.is_none() {
+                        markers.first_group = Some(group);
+                    }
+                }
+                if marker_name(line, "END").is_some() {
+                    markers.end = true;
+                }
+            }
+            markers
         }
-        Err(_) => false,
+        Err(_) => ScriptMarkers::default(),
     }
+}
+
+fn libc_rank(path: &str) -> usize {
+    if path == "/glibc" || path.starts_with("/glibc/") {
+        0
+    } else if path == "/musl" || path.starts_with("/musl/") {
+        1
+    } else {
+        2
+    }
+}
+
+fn marker_group(group: &str, dir_path: &str, script_path: &str) -> String {
+    let markers = script_markers(script_path);
+    if let Some(marker_group) = markers.first_group {
+        return marker_group;
+    }
+    if libc_rank(dir_path) == 0 {
+        return String::from(group) + "-glibc";
+    }
+    if libc_rank(dir_path) == 1 {
+        return String::from(group) + "-musl";
+    }
+    group.to_string()
 }
 
 fn scan_test_scripts_in(dir_path: &str) -> Vec<TestScript> {
@@ -123,9 +239,16 @@ fn scan_test_scripts_in(dir_path: &str) -> Vec<TestScript> {
             let name = entry.filename;
             let group = test_group(&name)?.to_string();
             let path = work_dir.join(&name).path();
+            let markers = script_markers(&path);
+            let marker_group = markers
+                .first_group
+                .clone()
+                .unwrap_or_else(|| marker_group(&group, dir_path, &path));
             Some(TestScript {
                 path,
                 group,
+                marker_group,
+                markers,
                 work_dir: work_dir.clone(),
             })
         })
@@ -152,22 +275,96 @@ fn scan_test_scripts() -> Vec<TestScript> {
     scripts
 }
 
+fn group_rank(group: &str) -> usize {
+    GROUP_ORDER
+        .iter()
+        .position(|candidate| *candidate == group)
+        .unwrap_or(GROUP_ORDER.len())
+}
+
+fn group_budget(group: &str) -> Duration {
+    let secs = match group {
+        "basic" => 90,
+        "busybox" => 45,
+        "lua" => 30,
+        "libctest" => 30,
+        "libcbench" => 60,
+        "iozone" => 30,
+        "lmbench" => 30,
+        "cyclictest" => 30,
+        "unixbench" => 30,
+        "iperf" => 1,
+        "netperf" => 1,
+        "ltp" => 60,
+        _ => 30,
+    };
+    Duration::from_secs(secs)
+}
+
+fn sort_test_scripts(scripts: &mut [TestScript]) {
+    scripts.sort_by(|left, right| {
+        group_rank(&left.group)
+            .cmp(&group_rank(&right.group))
+            .then(libc_rank(&left.path).cmp(&libc_rank(&right.path)))
+            .then(left.path.cmp(&right.path))
+    });
+}
+
 async fn run_test_script(script: &TestScript) {
-    let script_prints_markers = script_contains_markers(&script.path);
-    if !script_prints_markers {
-        println!("#### OS COMP TEST GROUP START {} ####", script.group);
+    if !script.markers.start {
+        println!("#### OS COMP TEST GROUP START {} ####", script.marker_group);
     }
 
-    let exit_code = script_command(script).await;
+    let started = current_time();
+    let result = script_command(script, group_budget(&script.group)).await;
+    let mut repaired_end = false;
+    let mut status = "not-found";
+    let mut exit_code = None;
+    match result {
+        CommandResult::Exited(code) => {
+            status = "exited";
+            exit_code = Some(code);
+            info!("test script {} exited with {}", script.path, code);
+        }
+        CommandResult::TimedOut => {
+            status = "timed-out";
+            println!(
+                "initproc watchdog: group {} exceeded {}s; killed remaining user tasks",
+                script.marker_group,
+                group_budget(&script.group).as_secs()
+            );
+            println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
+            repaired_end = true;
+        }
+        CommandResult::NotFound => {
+            println!("test script {} could not be run", script.path);
+        }
+    }
+
+    if !script.markers.end && !repaired_end {
+        println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
+    }
+    let elapsed = current_time()
+        .checked_sub(started)
+        .unwrap_or_else(|| Duration::from_secs(0));
     if let Some(code) = exit_code {
-        info!("test script {} exited with {}", script.path, code);
+        println!(
+            "initproc watchdog: group {} finished in {}s ({}, code {})",
+            script.marker_group,
+            elapsed.as_secs(),
+            status,
+            code
+        );
     } else {
-        println!("test script {} could not be run", script.path);
+        println!(
+            "initproc watchdog: group {} finished in {}s ({})",
+            script.marker_group,
+            elapsed.as_secs(),
+            status
+        );
     }
 
-    if !script_prints_markers {
-        println!("#### OS COMP TEST GROUP END {} ####", script.group);
-    }
+    kill_all_tasks(REAPER_EXIT_CODE, 16).await;
 }
 
 pub async fn initproc() {
@@ -199,15 +396,23 @@ pub async fn initproc() {
     // command("busybox ls -l /bin").await;
 
     let mut scripts = scan_test_scripts();
-    if scripts.iter().any(|script| script.group == "basic") {
-        scripts.retain(|script| script.group == "basic");
-        scripts.sort_by(|left, right| left.path.cmp(&right.path));
+    sort_test_scripts(&mut scripts);
+    if scripts.is_empty() {
+        println!("No *_testcode.sh found on root filesystem");
+    } else {
+        let global_deadline = current_time() + Duration::from_secs(GLOBAL_DEADLINE_SECS);
         for script in scripts.iter() {
+            if current_time() >= global_deadline {
+                println!(
+                    "initproc watchdog: global deadline {}s reached; skipping remaining test groups",
+                    GLOBAL_DEADLINE_SECS
+                );
+                break;
+            }
             run_test_script(script).await;
         }
-    } else {
-        println!("No basic_testcode.sh found on root filesystem");
     }
 
+    kill_all_tasks(REAPER_EXIT_CODE, 16).await;
     shutdown();
 }

@@ -53,15 +53,9 @@ unsafe impl Send for Socket {}
 impl Drop for Socket {
     fn drop(&mut self) {
         log::debug!("strong count: {}", Arc::strong_count(&self.inner));
-        // TIPS: the socke table map will consume a strong reference.
-        if !self.inner.is_closed().unwrap()
-            && (Arc::strong_count(&self.inner) == 2 || Arc::strong_count(&self.inner) == 1)
-        {
-            log::info!("drop socket");
-            // self.inner.close().expect("cant close socket when droping socket in os.");
-            let _ = self.inner.close();
-        }
-        // self.inner.close();
+        // The vendored TCP close path indexes its client list without checking
+        // whether connect completed. A watchdog can drop half-open sockets, so
+        // avoid closing from Drop and let task cleanup reclaim the fd object.
     }
 }
 
@@ -84,7 +78,9 @@ impl Socket {
     }
 
     pub fn recv_from(&self) -> VfsResult<(Vec<u8>, SocketAddrV4)> {
-        log::warn!("try to recv data from {}", self.inner.get_local().unwrap());
+        if let Ok(local) = self.inner.get_local() {
+            log::warn!("try to recv data from {}", local);
+        }
         match self.inner.recv_from() {
             Ok((data, remote)) => Ok((data, remote)),
             Err(_err) => Err(Errno::EWOULDBLOCK),
@@ -190,12 +186,12 @@ impl INodeInterface for Socket {
     fn poll(&self, events: PollEvent) -> VfsResult<PollEvent> {
         let mut res = PollEvent::NONE;
         if events.contains(PollEvent::OUT)
-            && !self.inner.is_closed().unwrap()
+            && !self.inner.is_closed().unwrap_or(true)
             && self.inner.get_remote().is_ok()
         {
             res |= PollEvent::OUT;
         }
-        if self.inner.readable().unwrap() && events.contains(PollEvent::IN) {
+        if self.inner.readable().unwrap_or(false) && events.contains(PollEvent::IN) {
             res |= PollEvent::IN;
         }
         Ok(res)

@@ -1295,7 +1295,7 @@ Iron rules for all M2+ tasks (inherit from PLAYBOOK + TASK-013..020):
 
 ### TASK-021: Unlock all test groups with watchdogs and ENOSYS hardening
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 
 Goal:
@@ -1393,6 +1393,38 @@ Return must include:
 - Commit hash and publication status.
 - Next-task recommendation with the first failing thing per unlocked group.
 
+Result:
+- Removed the `basic`-only filter. Initproc now scans every discovered
+  `*_testcode.sh`, sorts groups deterministically, runs `/glibc` before
+  `/musl`, and uses a per-group wall-clock watchdog plus 840s global deadline.
+- Implemented watchdog marker repair, between-group reaping that skips
+  initproc itself, and executor cleanup for already-exited user tasks.
+- Unknown syscall numbers now return `-ENOSYS` with one-time logging; final
+  full RV/LA logs hit no unknown syscall numbers.
+- Harness accepts configurable `EXPECTED_GROUPS`, still fails on panic/page
+  fault, protects basic real-case output, and requires real busybox/lua testcase
+  result lines.
+- Review packet:
+  `review_packets/2026-06-11-TASK-021-multigroup-watchdogs.md`.
+- Verification passed in the official image with `--network none`:
+  required `make all; file kernel-rv kernel-la; TIMEOUT_SECONDS=900
+  ./harness/run-rv.sh; TIMEOUT_SECONDS=900 ./harness/run-la.sh`, plus final
+  full rich-image multigroup runs for both architectures. A follow-up clean
+  archive copy from `HEAD` plus the final TASK-021 patch, with no preexisting
+  build outputs and an empty container-local `CARGO_HOME`, also ran
+  official-image `make all` with `--network none` and produced ELF `kernel-rv`
+  and `kernel-la`. Both full runs attempted all discovered groups,
+  watchdog-killed over-budget groups, reached shutdown/QEMU exit 0, and had
+  zero panic/page-fault lines.
+
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-021-20260611-102609`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-021-20260611-102609/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-021-20260611-102609/codex.log`
+- Summary: TASK-021 completed; follow-up clean archive official-image `--network none` `make all` passed and produced ELF `kernel-rv`/`kernel-la`. Commit and push remain pending.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-022: busybox group toward full pass
 
 Status: pending

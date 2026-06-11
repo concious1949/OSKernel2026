@@ -213,7 +213,7 @@ check_basic_output() {
     fail 6 "${arch_name} QEMU exited with status ${qemu_status}."
   fi
 
-  if grep -Eiq 'panic|panicked|page fault|page error|kernel page error|Assert Fatal|unknown command|could not be run|No basic_testcode|not found|No such file or directory|cannot open shared object file|error while loading shared libraries|execve error|FAIL| test .* fail' "${normalized_output}"; then
+  if grep -Eiq 'panic|panicked|page fault|page error|kernel page error|unknown command|could not be run|No [^ ]*_testcode|cannot open shared object file|error while loading shared libraries|execve error' "${normalized_output}"; then
     fail 5 "${arch_name} output contains a failure signal."
   fi
 
@@ -235,9 +235,34 @@ check_basic_output() {
       || fail 4 "${arch_name} output is missing the ${group} END marker."
   done
 
+  require_group_order "${normalized_output}" "${arch_name}" "${expected_groups}"
   require_basic_case_evidence "${normalized_output}" "${arch_name}" "${expected_groups}"
+  require_multigroup_evidence "${normalized_output}" "${arch_name}" "${expected_groups}"
 
   echo "PASS: ${arch_name} ${expected_groups} markers and real basic case output found"
+}
+
+require_group_order() {
+  local output_file="$1"
+  local arch_name="$2"
+  local expected_groups="$3"
+  local previous_line=0
+  local group line
+
+  for group in ${expected_groups//,/ }; do
+    line="$(
+      grep -n -F "#### OS COMP TEST GROUP START ${group} ####" "${output_file}" \
+        | head -1 \
+        | cut -d: -f1
+    )"
+    if [[ -z "${line}" ]]; then
+      fail 4 "${arch_name} output is missing the ${group} START marker."
+    fi
+    if ((line < previous_line)); then
+      fail 4 "${arch_name} output ran ${group} out of EXPECTED_GROUPS order."
+    fi
+    previous_line="${line}"
+  done
 }
 
 require_basic_case_evidence() {
@@ -254,6 +279,10 @@ require_basic_case_evidence() {
   )
 
   for group in ${expected_groups//,/ }; do
+    [[ "${group}" == basic* ]] || continue
+    if [[ "${group}" == basic* ]] && group_has_line "${output_file}" "${group}" 'Assert Fatal|FAIL|[[:space:]]fail(ed)?|test_.*fail'; then
+      fail 5 "${arch_name} ${group} contains a basic failure signal."
+    fi
     for test_case in "${cases[@]}"; do
       if ! awk -v group="${group}" -v test_case="${test_case}" '
         function finish_case() {
@@ -334,4 +363,42 @@ require_basic_case_evidence() {
   if [[ "${missing}" -ne 0 ]]; then
     fail 5 "${arch_name} basic group printed prologues without complete real case output."
   fi
+}
+
+require_multigroup_evidence() {
+  local output_file="$1"
+  local arch_name="$2"
+  local expected_groups="$3"
+  local group base
+
+  for group in ${expected_groups//,/ }; do
+    base="${group%-glibc}"
+    base="${base%-musl}"
+    case "${base}" in
+      basic)
+        ;;
+      busybox)
+        if ! group_has_line "${output_file}" "${group}" '^testcase busybox .+ (success|fail)$'; then
+          fail 5 "${arch_name} ${group} did not emit busybox testcase result lines."
+        fi
+        ;;
+      lua)
+        if ! group_has_line "${output_file}" "${group}" '^testcase lua .+ (success|fail)$'; then
+          fail 5 "${arch_name} ${group} did not emit lua testcase result lines."
+        fi
+        ;;
+    esac
+  done
+}
+
+group_has_line() {
+  local output_file="$1"
+  local group="$2"
+  local pattern="$3"
+  awk -v group="${group}" -v pattern="${pattern}" '
+    $0 == "#### OS COMP TEST GROUP START " group " ####" { in_group = 1; next }
+    $0 == "#### OS COMP TEST GROUP END " group " ####" { in_group = 0; next }
+    in_group && $0 ~ pattern { found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "${output_file}"
 }

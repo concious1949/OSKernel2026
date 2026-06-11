@@ -1,26 +1,18 @@
 # Handoff
 
-Last updated: 2026-06-11 12:05 Asia/Shanghai
+Last updated: 2026-06-11 18:30 Asia/Shanghai
 
 ## Hermes Automation Latest
-Last updated: 2026-06-11 08:55 CST
-- Last run: `TASK-020` in clean WSL worktree `/tmp/oskernel-task020`.
-- Status: completed and published to GitLab.
-- Base commit: `e8e8974` from `origin/main`.
-- Published commit: `36efc5adb295186bbf764476c13ed36109f289b8`.
-- Summary: TASK-020 root-caused the post-TASK-019 OJ zero score where both
-  architectures printed `basic-glibc`/`basic-musl` markers and every
-  `Testing <case> :` prologue but no per-case result output. The captured
-  judge-like basic binaries are dynamic ELFs whose PT_INTERP values request
-  `/lib...` or `/lib64...` loaders, while the sdcard stores loaders and libc
-  under group-local `/glibc/lib` and `/musl/lib`. ByteOS ignored PT_INTERP and
-  retried `libc.so` in cwd (`/glibc/basic` or `/musl/basic`), so every dynamic
-  case failed before its own output and the old harness falsely accepted
-  prologue-only logs. The fix resolves PT_INTERP through exact and group-local
-  fallback paths, passes `./<program>` to the loader for bare relative exec
-  paths, sets group-local `LD_LIBRARY_PATH`, removes a normal LoongArch
-  shutdown false-panic, and hardens the harness to require complete per-case
-  START/END output.
+Last updated: 2026-06-11 13:37 CST
+- Last run: `TASK-021-20260611-102609`
+- Status: completed
+- Next task: `TASK-022` busybox group toward full pass.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-021-20260611-102609/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-021-20260611-102609/codex.log`
+- Summary: TASK-021 completed. Follow-up clean archive verification passed in
+  official image `zhouzhouyi/os-contest:20260510` with `--network none` and an
+  empty container-local `CARGO_HOME`: `make all` produced ELF `kernel-rv` and
+  `kernel-la`. Commit and push remain pending until publication step.
 
 ## Current Goal
 
@@ -32,18 +24,18 @@ M1 IS CLOSED WITH A REAL SCORE. The user's OJ submission on 2026-06-11
 sdcard discovery, dynamic-ELF execution via PT_INTERP, markers, clean
 poweroff — is proven on the real judge.
 
-Every other group (busybox, lua, libctest, ltp, iozone, lmbench, libcbench,
-cyclictest, iperf, netperf) scored 0 for a known, intentional reason:
-`kernel/kernel/src/tasks/initproc.rs` still filters
-`scripts.retain(|s| s.group == "basic")`, so non-basic `*_testcode.sh` never
-run, and unrun groups score zero by contest rule. The OJ score page has no
-unixbench group, so unixbench gets no investment.
+Before TASK-021, every other group (busybox, lua, libctest, ltp, iozone,
+lmbench, libcbench, cyclictest, iperf, netperf) scored 0 because
+`kernel/kernel/src/tasks/initproc.rs` still filtered to `group == "basic"`.
+TASK-021 removed that filter locally and verified full rich-image multigroup
+runs. The OJ score page has no unixbench group, so unixbench gets no investment
+beyond survivability unless later evidence changes that.
 
 Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 2026-06-30), planned in `TASK_QUEUE.md`:
-- M2 (TASK-021..025): unlock ALL groups safely (watchdogs, ENOSYS-not-panic,
-  between-group reaping — TASK-021), then make busybox (022), lua (023), and
-  libctest static/dynamic (024/025) green. Worth roughly ~1.1k pts total.
+- M2 (TASK-022..025): make busybox (022), lua (023), and libctest
+  static/dynamic (024/025) green now that TASK-021 safely unlocks all groups.
+  Worth roughly ~1.1k pts total.
 - M3 (TASK-026..027 + rolling batches): LTP. The only pool big enough for
   50k. First make the full sweep survivable with per-case watchdogs and a
   measured baseline (026), then batch-fix failure clusters (027, 030+),
@@ -53,7 +45,7 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
   measurements — baseline-relative points start flowing once honest numbers
   print.
 
-Next dispatch: TASK-021 via `scripts/hermes-run-task.sh TASK-021`. After every
+Next dispatch: TASK-022 via `scripts/hermes-run-task.sh TASK-022`. After every
 accepted task: push to GitLab, then the user reruns OJ manually to lock in
 points and keep the >=8-commit cadence. Never auto-submit the judge.
 
@@ -150,10 +142,9 @@ all completed); the live queue is M2/M3/M4 (TASK-021..029).
 ## Open Tasks
 
 M2/M3/M4 (full task cards in `TASK_QUEUE.md`):
-- TASK-021 (NEXT): unlock all test groups in initproc with group ordering,
-  per-group watchdogs, global deadline, between-group reaping, and
-  ENOSYS-instead-of-panic hardening. This gates every later point.
-- TASK-022: busybox toward >=45/53 per platform-run.
+- TASK-021: completed locally; review packet is
+  `review_packets/2026-06-11-TASK-021-multigroup-watchdogs.md`.
+- TASK-022 (NEXT): busybox toward >=45/53 per platform-run.
 - TASK-023: lua 36/36.
 - TASK-024/025: libctest static then dynamic ramp (musl thread foundations
   that LTP reuses).
@@ -164,6 +155,22 @@ M2/M3/M4 (full task cards in `TASK_QUEUE.md`):
   result is recorded as a `Post-OJ review` on the task card.
 
 ## Last Known Checks
+
+TASK-021 verification completed locally in WSL:
+- Follow-up clean archive check passed after final edits: a fresh copy from
+  `HEAD` plus the TASK-021 patch, with no preexisting build outputs, ran
+  `make all` in official image `zhouzhouyi/os-contest:20260510` with
+  `--network none` and empty container-local `CARGO_HOME`; `file` reported
+  `kernel-rv` as RISC-V ELF and `kernel-la` as LoongArch ELF.
+- Required official-image `--network none` command passed:
+  `make all` produced ELF `kernel-rv` and `kernel-la`; `TIMEOUT_SECONDS=900
+  ./harness/run-rv.sh` and `./harness/run-la.sh` both passed basic.
+- Final rich-image multigroup reproductions passed for both architectures with
+  `EXPECTED_GROUPS=basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,libcbench-glibc,libcbench-musl,iozone-glibc,iozone-musl,lmbench-glibc,lmbench-musl,cyclictest-glibc,cyclictest-musl,unixbench-glibc,unixbench-musl,iperf-glibc,iperf-musl,netperf-glibc,netperf-musl`.
+- Final logs contain no `panic`, `kernel page error`, or page-fault failure
+  lines. Busybox and lua emitted real `testcase ... success|fail` lines.
+- Measured timings, budgets, image inventory, and first unlocked failures are
+  in `review_packets/2026-06-11-TASK-021-multigroup-watchdogs.md`.
 
 OJ submission 2026-06-11 08:56:45 +08:00 (GitLab `main` `37728d5`,
 TASK-020 lineage): **Accepted, total 408.0.** basic 102/102/102/102 across
