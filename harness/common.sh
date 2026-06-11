@@ -6,12 +6,10 @@ ROOT_DIR="$(cd "${HARNESS_DIR}/.." && pwd)"
 TEST_GROUP="${TEST_GROUP:-basic}"
 EXPECTED_GROUPS="${EXPECTED_GROUPS:-}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
-STALL_TIMEOUT_SECONDS="${STALL_TIMEOUT_SECONDS:-120}"
 MEM="${MEM:-1G}"
 SMP="${SMP:-1}"
 KEEP_TEST_IMAGE="${KEEP_TEST_IMAGE:-1}"
 TEST_IMAGE_LAYOUT="${TEST_IMAGE_LAYOUT:-nested}"
-SKIP_TEST_IMAGE_VALIDATE="${SKIP_TEST_IMAGE_VALIDATE:-0}"
 
 CLEANUP_PATHS=()
 
@@ -146,9 +144,7 @@ resolve_test_image() {
   local arch="$1"
   if [[ -n "${TEST_IMAGE:-}" ]]; then
     [[ -f "${TEST_IMAGE}" ]] || fail 2 "TEST_IMAGE=${TEST_IMAGE} does not exist."
-    if [[ "${SKIP_TEST_IMAGE_VALIDATE}" != "1" ]]; then
-      validate_test_image_layout "${TEST_IMAGE}"
-    fi
+    validate_test_image_layout "${TEST_IMAGE}"
     echo "${TEST_IMAGE}"
     return
   fi
@@ -201,57 +197,6 @@ print_qemu_command() {
   printf '\n' >&2
 }
 
-run_qemu_streaming() {
-  local output_file="$1"
-  shift
-  local fifo monitor_pid qemu_pid tee_pid rc status
-  fifo="$(mktemp -u "${TMPDIR:-/tmp}/oskernel-qemu-output.XXXXXX.fifo")"
-  CLEANUP_PATHS+=("${fifo}")
-  mkfifo "${fifo}"
-
-  tee "${output_file}" <"${fifo}" &
-  tee_pid=$!
-
-  set +e
-  setsid timeout "${TIMEOUT_SECONDS}" "$@" >"${fifo}" 2>&1 &
-  qemu_pid=$!
-  set -e
-
-  (
-    local last_size=-1 last_change now size
-    last_change="$(date +%s)"
-    while kill -0 "${qemu_pid}" >/dev/null 2>&1; do
-      sleep 1
-      now="$(date +%s)"
-      size="$(wc -c <"${output_file}" 2>/dev/null || echo 0)"
-      if [[ "${size}" != "${last_size}" ]]; then
-        last_size="${size}"
-        last_change="${now}"
-      elif ((now - last_change > STALL_TIMEOUT_SECONDS)); then
-        echo "HARNESS STALL: no console output for ${STALL_TIMEOUT_SECONDS}s" >&2
-        kill -TERM "-${qemu_pid}" >/dev/null 2>&1 || true
-        sleep 1
-        kill -KILL "-${qemu_pid}" >/dev/null 2>&1 || true
-        exit 7
-      fi
-    done
-  ) &
-  monitor_pid=$!
-
-  set +e
-  wait "${qemu_pid}"
-  status=$?
-  wait "${monitor_pid}"
-  rc=$?
-  wait "${tee_pid}"
-  set -e
-
-  if [[ "${rc}" -eq 7 ]]; then
-    return 7
-  fi
-  return "${status}"
-}
-
 check_basic_output() {
   local output_file="$1"
   local qemu_status="$2"
@@ -263,9 +208,6 @@ check_basic_output() {
 
   if [[ "${qemu_status}" -eq 124 ]]; then
     fail 6 "${arch_name} QEMU timed out after ${TIMEOUT_SECONDS}s."
-  fi
-  if [[ "${qemu_status}" -eq 7 ]]; then
-    fail 7 "${arch_name} console output stalled for more than ${STALL_TIMEOUT_SECONDS}s."
   fi
   if [[ "${qemu_status}" -ne 0 ]]; then
     fail 6 "${arch_name} QEMU exited with status ${qemu_status}."

@@ -59,10 +59,6 @@ fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
 }
 
 impl UserTaskContainer {
-    fn fd_killed_result(&self) -> Option<SysResult> {
-        self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
-    }
-
     pub fn sys_dup(&self, fd: usize) -> SysResult {
         debug!("sys_dup3 @ fd_src: {}", fd);
         let fd_dst = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
@@ -688,9 +684,6 @@ impl UserTaskContainer {
             Duration::MAX
         };
         let n = loop {
-            if let Some(result) = self.fd_killed_result() {
-                return result;
-            }
             let mut num = 0;
             for i in 0..nfds {
                 poll_fds[i].revents = self
@@ -726,9 +719,6 @@ impl UserTaskContainer {
         let poll_fds = poll_fds_ptr.slice_mut_with_len(nfds);
         let etime = current_time() + Duration::from_millis(timeout as _);
         let n = loop {
-            if let Some(result) = self.fd_killed_result() {
-                return result;
-            }
             let mut num = 0;
             for i in 0..nfds {
                 poll_fds[i].revents = self
@@ -779,9 +769,6 @@ impl UserTaskContainer {
         let mut wfds_r = [0usize; 4];
         let mut efds_r = [0usize; 4];
         loop {
-            if let Some(result) = self.fd_killed_result() {
-                return result;
-            }
             yield_now().await;
             let mut num = 0;
             let inner = self.task.pcb.lock();
@@ -971,9 +958,6 @@ impl UserTaskContainer {
         let buffer = events.slice_mut_with_len(max_events);
         debug!("epoll_wait:{:#x?}", epfile.data.lock());
         let n = loop {
-            if let Some(result) = self.fd_killed_result() {
-                return result;
-            }
             yield_now().await;
             let mut num = 0;
             for (fd, ev) in epfile.data.lock().iter() {

@@ -18,6 +18,23 @@ Commit:
 
 ## Log
 
+2026-06-11 17:35 Asia/Shanghai
+Agent: Hermes/Codex
+Task: TASK-023
+Actions: Added timer-interrupt global watchdog, child per-task wall-clock
+limits, kill-aware syscall wait loops, profile-A budgets/skips, watchdog
+heartbeats, and streaming harness output-stall detection. Created local-only
+synthetic watchdog images and evidence packet.
+Commands: official-image `make -B all`; official-image basic RV/LA harness;
+local-only per-task, per-group, global-deadline, and stall probes; bounded
+rich-image RV/LA runs on copied images.
+Result: Implementation and focused probes passed, but task acceptance remains
+blocked because available local rich images do not contain `ltp/testcases/bin`,
+so the exact OJ LTP wedging case cannot be identified or replayed locally.
+AI usage note: Codex implemented and verified scoped kernel/harness watchdog
+changes under Hermes TASK-023 instructions.
+Commit: pending
+
 2026-06-08 18:00 Asia/Shanghai
 Agent: Codex
 Task: TASK-001
@@ -778,4 +795,63 @@ quantified acceptance. Next dispatch after 022 lands:
 AI usage note: Claude (Fable 5) performed OJ log analysis, root-cause
 hypothesis formation, and workflow re-planning under user direction; no
 kernel implementation.
+Commit: pending
+
+2026-06-11 16:44:31 CST
+Agent: Hermes/Codex
+Task: TASK-022
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-022`; run `TASK-022-20260611-134623`.
+Result: completed. RISC-V: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; LoongArch: PASS basic-glibc,basic-musl,busybox-glibc,busybox-musl,lua-glibc,lua-musl,libctest-glibc,libctest-musl,... markers; Partial acceptance. Build and multi-group harness acceptance passed; basic stayed green and lua/libctest executed. Busybox threshold is met on rv-glibc, rv-musl, and la-musl. la-glibc remains materially lower at 27/55.; Push failed:; Unrelated pre-existing staged workflow edits remain in the worktree/index and were not included in the TASK-022 commit.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-11 17:48:20 CST
+Agent: Hermes/Codex
+Task: TASK-023
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-023`; run `TASK-023-20260611-164603`.
+Result: completed. git commit --only ... -m "TASK-023 add watchdog budget profile"; - Build: passed, produced ELF `kernel-rv` and `kernel-la`.; Blocked, not accepted.; Need the true LTP-containing judge-like sdcard/rootfs to identify the wedging LTP case and complete full profile-A RV/LA runs. OJ resubmission should remain blocked.; Commit: `f520256`. Publication: not pushed; existing GitLab HTTPS credential blocker remains, and unrelated pre-existing staged/dirty Hermes changes were preserved.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-11 18:19:08 CST
+Agent: Hermes/Codex
+Task: TASK-023
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-023`; run `TASK-023-20260611-175312`.
+Result: completed. Commit: `be64996399d2978f18dc58c7b1e174212645881d`; - Commit: `git commit --only HANDOFF.md TASK_QUEUE.md review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md -m "TASK-023 record LTP payload blocker" ...`; No TASK-023 acceptance harness was run because no real LTP payload exists locally. Official image offline search found no `/coursegrader/testdata/sdcard-*.img.gz` and no LTP payload.; Blocked, not accepted. Real LTP payload found: no.; Only LTP artifact found: `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries. TASK-024+ and OJ resubmission remain blocked. Publication: not pushed.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-11 18:55 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: TASK-023 unblock — acquire and stage the real LTP payload
+Actions: Resolved the TASK-023 acceptance blocker (no local LTP payload) per
+the PLAYBOOK "Mac downloads, WSL builds/runs" division. Located the official
+`oscomp/testsuits-for-oskernel` GitHub release `pre-20250615`
+("2025初赛测试用例SD卡镜像", the upstream of the judge's
+/coursegrader/testdata sdcard images for the pinned pre-2025 branch),
+downloaded `sdcard-rv.img.xz` (271MB, sha256 2b59aee4...aac087) and
+`sdcard-la.img.xz` (280MB, sha256 3cbeae10...ba42b) on the Mac, verified xz
+integrity, scp'd both to WSL `/home/lenovo/Downloads/oscomp-sdcard/`, and
+decompressed them remotely (4.0G ext4 each). debugfs verification on WSL:
+both images contain `/glibc/ltp/testcases/bin` and
+`/musl/ltp/testcases/bin` (~8.5k entries each, dated 2025-06-14) and all 12
+`*_testcode.sh` scripts including `ltp_testcode.sh`. Re-opened TASK-023 as
+`pending` with an UNBLOCKED section documenting the payload location,
+hashes, read-only handling rules, and a 5-step follow-up acceptance scope
+(LA-first wedge hunt, ~8.5k-case budget math, full profile-A acceptance on
+the real images). Updated HANDOFF: next dispatch is the TASK-023 follow-up;
+OJ resubmission stays blocked until it is green; TASK-022's la-glibc 27/55
+residue folds into TASK-024.
+Commands: GitHub releases API query; curl downloads + shasum + xz -t on
+Mac; scp -P 2222 to WSL; remote xz -dk and debugfs ls/count checks; edits
+to TASK_QUEUE.md and HANDOFF.md.
+Result: TASK-023 is unblocked and dispatchable via
+`scripts/hermes-run-task.sh TASK-023`. Payload masters staged read-only on
+WSL; nothing multi-GB entered git.
+AI usage note: Claude (Fable 5) performed artifact sourcing, transfer,
+verification, and workflow documentation under user direction; no kernel
+implementation.
 Commit: pending

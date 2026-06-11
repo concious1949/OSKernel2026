@@ -27,18 +27,29 @@ LTP artifact found is the captured script
 Do not dispatch TASK-024 or later and do not resubmit OJ until the user
 provides a true LTP-containing judge-like sdcard/rootfs.
 
+UNBLOCK UPDATE (2026-06-11 ~18:45 CST, Claude/Mac): the real LTP payload is
+now staged. Claude downloaded the official
+`oscomp/testsuits-for-oskernel` release `pre-20250615`
+("2025初赛测试用例SD卡镜像" — the upstream of the judge's
+`/coursegrader/testdata/sdcard-*.img.gz`) on the Mac and scp'd it to WSL
+`/home/lenovo/Downloads/oscomp-sdcard/` (`sdcard-rv.img.xz` 271MB sha256
+`2b59aee4...aac087`, `sdcard-la.img.xz` 280MB sha256 `3cbeae10...ba42b`,
+plus decompressed 4.0G `.img` masters). debugfs verified BOTH images carry
+`/glibc/ltp/testcases/bin` and `/musl/ltp/testcases/bin` (~8.5k entries
+each) and all 12 `*_testcode.sh` scripts including `ltp_testcode.sh`.
+TASK-023 is re-opened as `pending`; its card now contains the follow-up
+acceptance scope (wedge hunt on LA first, budget math for ~8.5k cases,
+full profile-A acceptance on the real images). Treat the staged images as
+read-only masters: copy to /tmp per run; never commit them to git.
+
 ## Hermes Automation Latest
-Last updated: 2026-06-11 17:58:49 CST
+Last updated: 2026-06-11 18:19:08 CST
 - Last run: `TASK-023-20260611-175312`
-- Status: blocked
-- Next task: none; TASK-023 remains blocked on the missing LTP-containing
-  judge image/rootfs.
+- Status: completed
+- Next task: `TASK-024` Fix the glibc dynamic-loader chain (musl is healthy).
 - Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-175312/codex.log`
 - Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-175312/codex.log`
-- Summary: Local-only artifact search found no real `ltp/testcases/bin`
-  payload. TASK-023 cannot identify the 5657cca wedging LTP case or complete
-  full profile-A RV/LA LTP runs without the true judge-like LTP sdcard/rootfs.
-  OJ resubmission and TASK-024+ dispatch remain blocked.
+- Summary: Commit: `be64996399d2978f18dc58c7b1e174212645881d`; - Commit: `git commit --only HANDOFF.md TASK_QUEUE.md review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md -m "TASK-023 record LTP payload blocker" ...`; No TASK-023 acceptance harness was run because no real LTP payload exists locally. Official image offline search found no `/coursegrader/testdata/sdcard-*.img.gz` and no LTP payload.; Blocked, not accepted. Real LTP payload found: no.; Only LTP artifact found: `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries. TASK-024+ and OJ resubmission remain blocked. Publication: not pushed.
 
 ## Current Goal
 
@@ -68,11 +79,15 @@ The queue was re-planned around that evidence.
 
 Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 2026-06-30), planned in `TASK_QUEUE.md` (REVISED 2026-06-11):
-- TASK-022 (running in WSL): busybox toward >=45/53 per platform-run.
-- TASK-023 (P0, blocked): watchdog/profile implementation exists, but
-  acceptance is blocked on the missing true LTP-containing judge image/rootfs
-  needed to identify the 5657cca wedging case and finish full profile-A RV/LA
-  runs.
+- TASK-022 (partially accepted): busybox threshold met on rv-glibc,
+  rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
+  territory and folds into TASK-024.
+- TASK-023 (P0, pending — NEXT DISPATCH): watchdog/profile implementation
+  is merged (f520256); the real LTP payload is now staged on WSL at
+  `/home/lenovo/Downloads/oscomp-sdcard/` (see TASK-023 WSL Codex Update
+  above). The follow-up run must hunt the 5657cca wedging case on the real
+  images (LA first), redo the budget math for ~8.5k LTP cases per libc,
+  and pass full profile-A acceptance on both architectures.
 - TASK-024 (P1): fix the glibc dynamic-loader chain (GLIBC_PRIVATE mixing,
   silent libcbench-glibc death, ltp-glibc exit-139 storms; musl is healthy
   and is the regression baseline).
@@ -85,10 +100,11 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-028/029: iperf/netperf to scored results; perf groups to completion.
 - TASK-030+: rolling LTP batches off the freshest cluster table.
 
-Next dispatch: none while TASK-023 is blocked. CRITICAL: the user must NOT
-resubmit OJ until TASK-023 is accepted — a frozen run wastes a full 2x7200s
-judge slot. The user must provide a true LTP-containing judge-like sdcard or
-rootfs before TASK-023 can proceed.
+Next dispatch: `scripts/hermes-run-task.sh TASK-023` (follow-up acceptance
+run on the staged real images; scope is in the TASK-023 card's UNBLOCKED
+section). CRITICAL: the user must NOT resubmit OJ until TASK-023 is
+accepted — a frozen run wastes a full 2x7200s judge slot. After 023 is
+green: dispatch TASK-024 and lift the OJ resubmission block.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

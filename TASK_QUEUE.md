@@ -1512,7 +1512,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: blocked
+Status: pending
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1656,11 +1656,11 @@ Return must include:
 
 <!-- HERMES-AUTO-RESULT:START -->
 Result:
-- Hermes run: `TASK-023-20260611-164603`
+- Hermes run: `TASK-023-20260611-175312`
 - Status: completed
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-164603/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-164603/codex.log`
-- Summary: git commit --only ... -m "TASK-023 add watchdog budget profile"; - Build: passed, produced ELF `kernel-rv` and `kernel-la`.; Blocked, not accepted.; Need the true LTP-containing judge-like sdcard/rootfs to identify the wedging LTP case and complete full profile-A RV/LA runs. OJ resubmission should remain blocked.; Commit: `f520256`. Publication: not pushed; existing GitLab HTTPS credential blocker remains, and unrelated pre-existing staged/dirty Hermes changes were preserved.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-175312/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-175312/codex.log`
+- Summary: Commit: `be64996399d2978f18dc58c7b1e174212645881d`; - Commit: `git commit --only HANDOFF.md TASK_QUEUE.md review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md -m "TASK-023 record LTP payload blocker" ...`; No TASK-023 acceptance harness was run because no real LTP payload exists locally. Official image offline search found no `/coursegrader/testdata/sdcard-*.img.gz` and no LTP payload.; Blocked, not accepted. Real LTP payload found: no.; Only LTP artifact found: `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries. TASK-024+ and OJ resubmission remain blocked. Publication: not pushed.
 <!-- HERMES-AUTO-RESULT:END -->
 
 Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):
@@ -1689,6 +1689,57 @@ Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):
   runs cannot be completed without a true LTP-containing judge-like sdcard or
   rootfs. Do not dispatch TASK-024+ and do not resubmit OJ until that artifact
   is provided and TASK-023 acceptance is completed.
+
+UNBLOCKED (2026-06-11 ~18:45 CST, Claude/Mac per the PLAYBOOK "Mac
+downloads, WSL builds/runs" rule). Real LTP payload acquired and staged:
+- Source: official `oscomp/testsuits-for-oskernel` GitHub release
+  `pre-20250615` ("2025初赛测试用例SD卡镜像") — the upstream of the judge's
+  `/coursegrader/testdata/sdcard-*.img.gz` for the pre-2025 testsuite branch
+  this contest pins. Closest judge-like artifact obtainable; record any
+  observed divergence from real OJ behavior rather than assuming identity.
+- Staged on WSL at `/home/lenovo/Downloads/oscomp-sdcard/`:
+  - `sdcard-rv.img.xz` 271MB, sha256
+    `2b59aee4d26681b2d78a8faa615ac216f723a8ea157544e7867bbc8c77aac087`,
+    decompressed `sdcard-rv.img` 4.0G alongside.
+  - `sdcard-la.img.xz` 280MB, sha256
+    `3cbeae1095d788cd8255e4929bcc6dace96dbe4999b6eaec003ae6fe2cdba42b`,
+    decompressed `sdcard-la.img` 4.0G alongside.
+- Verified via debugfs on WSL: BOTH images contain
+  `/glibc/ltp/testcases/bin` and `/musl/ltp/testcases/bin` (~8.5k directory
+  entries each, content dated 2025-06-14), and `/glibc` carries all 12
+  `*_testcode.sh` scripts including `ltp_testcode.sh`.
+- Handling rules: keep these multi-GB images OUT of git; treat the staged
+  copies as read-only masters — copy to /tmp per run and run QEMU against
+  the copy; re-verify the .xz sha256 if corruption is suspected.
+
+Follow-up acceptance run (dispatch as `scripts/hermes-run-task.sh TASK-023`;
+the f520256 implementation is already merged, so this run is acceptance
+plus whatever fixes the real payload exposes):
+1. Stage per-run copies of both masters into /tmp; never modify the
+   masters in `/home/lenovo/Downloads/oscomp-sdcard/`.
+2. Hunt the 5657cca wedge with the REAL ltp payload: run the OJ-shaped
+   multi-group profile-A on LoongArch FIRST (the arch that froze on OJ),
+   then RISC-V. With the merged protections the run must NOT freeze; from
+   the per-task/per-group kill logs, identify and record the case(s) that
+   would have wedged 5657cca (the top watchdog offenders), and confirm via
+   targeted re-runs of those specific cases that the kernel now survives
+   them. If a freeze STILL reproduces, that is the P0 finding: capture the
+   last RUN line + case name, fix the kernel loop it exposes, re-run.
+3. Budget math with real numbers: each libc bin dir holds ~8.5k entries —
+   at the current ltp budget the sweep WILL truncate. Measure real
+   cases/second (fail-fast ENOSYS cases are sub-second; hangs cost the
+   per-task limit), compute expected coverage, then either accept
+   truncation (record the alphabetical truncation point and counts) or
+   rebalance profile-A within the <=6600s/arch hard cap. Record the final
+   table in the review packet.
+4. Full original acceptance on the REAL images, both architectures: every
+   non-SKIP group prints START and END, zero freezes, zero output stalls
+   >120s, zero panic/page-fault lines, kernel powers off, QEMU exits 0;
+   basic stays 32/32 x4; busybox/lua streams not regressed; harness stall
+   detector passes; ltp RUN-line counts per libc/arch recorded.
+5. Update HANDOFF/queue state, commit, push (or record the publication
+   blocker). Only after this run is green: dispatch TASK-024 and lift the
+   OJ resubmission block.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending

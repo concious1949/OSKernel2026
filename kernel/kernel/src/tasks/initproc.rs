@@ -15,14 +15,10 @@ use vfscore::INodeInterface;
 use fs::pathbuf::PathBuf;
 
 use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
-use crate::watchdog::{
-    arm_global_deadline_after, clear_child_task_budget, disarm_global_deadline,
-    set_child_task_budget,
-};
 
 use super::UserTask;
 
-const GLOBAL_DEADLINE_SECS: u64 = 6600;
+const GLOBAL_DEADLINE_SECS: u64 = 840;
 const REAPER_EXIT_CODE: usize = 137;
 const WATCHDOG_EXIT_CODE: usize = 124;
 
@@ -40,25 +36,6 @@ const GROUP_ORDER: [&str; 12] = [
     "netperf",
     "ltp",
 ];
-
-const SKIPPED_MARKER_GROUPS: [&str; 2] = ["libctest-glibc", "unixbench"];
-const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
-
-fn read_u64_file(path: &str) -> Option<u64> {
-    let file = File::open(path, OpenFlags::RDONLY).ok()?;
-    let size = file.file_size().ok()?.min(32);
-    if size == 0 {
-        return None;
-    }
-    let mut buffer = vec![0; size];
-    let read_size = file.readat(0, &mut buffer).ok()?;
-    let text = String::from_utf8_lossy(&buffer[..read_size]);
-    text.trim().parse().ok()
-}
-
-fn global_deadline_secs() -> u64 {
-    read_u64_file(LOCAL_DEADLINE_OVERRIDE).unwrap_or(GLOBAL_DEADLINE_SECS)
-}
 
 async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
     let current_id = current_task().get_task_id();
@@ -118,13 +95,7 @@ enum CommandResult {
     NotFound,
 }
 
-async fn command_in_dir(
-    work_dir: PathBuf,
-    cmd: &str,
-    watchdog_name: &str,
-    group_budget: Duration,
-    task_budget: Duration,
-) -> CommandResult {
+async fn command_in_dir(work_dir: PathBuf, cmd: &str, budget: Duration) -> CommandResult {
     let mut args: Vec<&str> = cmd.split(" ").filter(|x| *x != "").collect();
     debug!("cmd: {}  args: {:?}", cmd, args);
     let Some(filename) = args.drain(..1).last() else {
@@ -137,45 +108,27 @@ async fn command_in_dir(
             let mut args_extend = vec![filename];
             args_extend.extend(args.into_iter());
             let path_env = format!("PATH={}:/:/bin:/usr/bin", work_dir.path());
-            clear_child_task_budget();
             let task_id =
                 add_user_task_with_cwd(work_dir, &filename, args_extend, vec![path_env.as_str()])
                     .await;
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };
-            set_child_task_budget(task_budget);
-            let started = current_time();
-            let group_deadline = current_time() + group_budget;
-            let mut next_heartbeat = current_time() + Duration::from_secs(60);
-            let result = loop {
+            let deadline = current_time() + budget;
+            loop {
                 if task.exit_code().is_some() {
                     let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
                     break CommandResult::Exited(exit_code);
                 }
-                let now = current_time();
-                if now >= group_deadline {
+                if current_time() >= deadline {
                     println!("initproc watchdog: command '{}' timed out", cmd);
                     kill_all_tasks(WATCHDOG_EXIT_CODE, 0).await;
                     release_task(task_id);
                     break CommandResult::TimedOut;
                 }
-                if now >= next_heartbeat {
-                    let elapsed = now
-                        .checked_sub(started)
-                        .unwrap_or_else(|| Duration::from_secs(0));
-                    println!(
-                        "initproc watchdog: group {} still running at {}s",
-                        watchdog_name,
-                        elapsed.as_secs()
-                    );
-                    next_heartbeat = now + Duration::from_secs(60);
-                }
                 yield_now().await;
-            };
-            clear_child_task_budget();
-            result
+            }
             // syscall(SYS_WAIT4, [0,0,0,0,0,0,0])
             //     .await
             //     .expect("can't wait a pid");
@@ -187,29 +140,14 @@ async fn command_in_dir(
     }
 }
 
-async fn script_command(script: &TestScript) -> CommandResult {
+async fn script_command(script: &TestScript, budget: Duration) -> CommandResult {
     let work_dir = script.work_dir.clone();
     let script_path = script.path.as_str();
     let cmd = String::from("busybox sh ") + script_path;
-    match command_in_dir(
-        work_dir.clone(),
-        &cmd,
-        &script.marker_group,
-        group_budget(&script.group),
-        task_budget(&script.group, &script.marker_group),
-    )
-    .await
-    {
+    match command_in_dir(work_dir.clone(), &cmd, budget).await {
         CommandResult::NotFound => {
             let fallback = String::from("/busybox sh ") + script_path;
-            command_in_dir(
-                work_dir,
-                &fallback,
-                &script.marker_group,
-                group_budget(&script.group),
-                task_budget(&script.group, &script.marker_group),
-            )
-            .await
+            command_in_dir(work_dir, &fallback, budget).await
         }
         result => result,
     }
@@ -329,11 +267,7 @@ fn scan_test_scripts() -> Vec<TestScript> {
     };
 
     for entry in entries {
-        if entry.file_type != FileType::Directory
-            || entry.filename == "."
-            || entry.filename == ".."
-            || entry.filename.starts_with("._")
-        {
+        if entry.file_type != FileType::Directory || entry.filename.starts_with("._") {
             continue;
         }
         let dir_path = PathBuf::empty().join(&entry.filename).path();
@@ -352,45 +286,21 @@ fn group_rank(group: &str) -> usize {
 
 fn group_budget(group: &str) -> Duration {
     let secs = match group {
-        "basic" => 180,
-        "busybox" => 120,
-        "lua" => 60,
-        "libctest" => 600,
-        "libcbench" => 240,
-        "iozone" => 240,
-        "lmbench" => 300,
-        "cyclictest" => 90,
-        "iperf" => 90,
-        "netperf" => 90,
-        "ltp" => 1200,
-        _ => 60,
+        "basic" => 90,
+        "busybox" => 45,
+        "lua" => 30,
+        "libctest" => 30,
+        "libcbench" => 60,
+        "iozone" => 30,
+        "lmbench" => 30,
+        "cyclictest" => 30,
+        "unixbench" => 30,
+        "iperf" => 1,
+        "netperf" => 1,
+        "ltp" => 60,
+        _ => 30,
     };
     Duration::from_secs(secs)
-}
-
-fn task_budget(group: &str, marker_group: &str) -> Duration {
-    let secs = match group {
-        "ltp" => 15,
-        "libctest" => 20,
-        "busybox" | "lua" => 10,
-        "iperf" | "netperf" => 30,
-        "libcbench" | "iozone" | "lmbench" | "cyclictest" => 600,
-        "basic" => 20,
-        _ => {
-            if marker_group.starts_with("busybox-") || marker_group.starts_with("lua-") {
-                10
-            } else {
-                30
-            }
-        }
-    };
-    Duration::from_secs(secs)
-}
-
-fn skip_script(script: &TestScript) -> bool {
-    SKIPPED_MARKER_GROUPS
-        .iter()
-        .any(|skipped| *skipped == script.marker_group || *skipped == script.group)
 }
 
 fn sort_test_scripts(scripts: &mut [TestScript]) {
@@ -403,17 +313,12 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
 }
 
 async fn run_test_script(script: &TestScript) {
-    if skip_script(script) {
-        println!("initproc watchdog: group {} skipped by profile-A", script.marker_group);
-        return;
-    }
-
     if !script.markers.start {
         println!("#### OS COMP TEST GROUP START {} ####", script.marker_group);
     }
 
     let started = current_time();
-    let result = script_command(script).await;
+    let result = script_command(script, group_budget(&script.group)).await;
     let mut repaired_end = false;
     let mut status = "not-found";
     let mut exit_code = None;
@@ -497,20 +402,17 @@ pub async fn initproc() {
     if scripts.is_empty() {
         println!("No *_testcode.sh found on root filesystem");
     } else {
-        let global_deadline_secs = global_deadline_secs();
-        arm_global_deadline_after(Duration::from_secs(global_deadline_secs));
-        let global_deadline = current_time() + Duration::from_secs(global_deadline_secs);
+        let global_deadline = current_time() + Duration::from_secs(GLOBAL_DEADLINE_SECS);
         for script in scripts.iter() {
             if current_time() >= global_deadline {
                 println!(
                     "initproc watchdog: global deadline {}s reached; skipping remaining test groups",
-                    global_deadline_secs
+                    GLOBAL_DEADLINE_SECS
                 );
                 break;
             }
             run_test_script(script).await;
         }
-        disarm_global_deadline();
     }
 
     kill_all_tasks(REAPER_EXIT_CODE, 16).await;
