@@ -162,5 +162,9 @@ if [ "${MODE}" = "watch" ]; then
   done
 else
   render
-  [ "${WANT_HTML}" = "1" ] && { render_html; echo ""; echo "HTML written: ${HTML_OUT}"; }
+  if [ "${WANT_HTML}" = "1" ]; then
+    render_html
+    echo ""
+    echo "HTML written: ${HTML_OUT}"
+  fi
 fi
