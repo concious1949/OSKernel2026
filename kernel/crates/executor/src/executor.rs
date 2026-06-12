@@ -75,6 +75,7 @@ impl Executor {
     }
 
     fn run_ready_task(&self) {
+        purge_exited_user_tasks();
         let task = TASK_QUEUE.lock().pop_front();
         if let Some(task_item) = task {
             let AsyncTaskItem { task, mut future } = task_item;
@@ -155,6 +156,24 @@ pub fn tid2task(tid: usize) -> Option<Arc<dyn AsyncTask>> {
 pub fn release_task(tid: usize) {
     // Remove task from TASK_MAP
     TASK_MAP.lock().remove(&tid);
+}
+
+pub fn purge_exited_user_tasks() -> usize {
+    let mut purged = 0;
+    TASK_QUEUE.lock().retain(|item| {
+        if item.task.get_task_type() == TaskType::BlankKernel {
+            return true;
+        }
+        if let Some(exit_code) = item.task.exit_code() {
+            item.task.exit(exit_code);
+            TASK_MAP.lock().remove(&item.task.get_task_id());
+            purged += 1;
+            false
+        } else {
+            true
+        }
+    });
+    purged
 }
 
 #[inline]

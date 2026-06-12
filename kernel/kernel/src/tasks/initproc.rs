@@ -5,7 +5,10 @@ use alloc::{
     vec::Vec,
 };
 use core::time::Duration;
-use executor::{current_task, release_task, task::TaskType, tid2task, yield_now, TASK_MAP};
+use executor::{
+    current_task, purge_exited_user_tasks, release_task, task::TaskType, tid2task, yield_now,
+    TASK_MAP,
+};
 use fs::{file::File, FileType};
 use libc_types::fcntl::OpenFlags;
 use log::debug;
@@ -62,37 +65,56 @@ fn global_deadline_secs() -> u64 {
 
 async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
     let current_id = current_task().get_task_id();
-    let targets: Vec<_> = TASK_MAP
-        .lock()
-        .iter()
-        .filter_map(|(task_id, task)| {
-            let task = task.upgrade()?;
-            (task.get_task_type() == TaskType::MonolithicTask && *task_id != current_id)
-                .then_some((*task_id, task))
-        })
-        .collect();
+    let rounds = wait_rounds.max(1);
+    let mut released_total = 0;
+    let mut purged_total = 0;
+    let mut remaining = 0;
 
-    for (_, task) in targets.iter() {
-        task.exit(exit_code);
-    }
+    for round in 0..=rounds {
+        let targets: Vec<_> = TASK_MAP
+            .lock()
+            .iter()
+            .filter_map(|(task_id, task)| {
+                let task = task.upgrade()?;
+                (task.get_task_type() == TaskType::MonolithicTask && *task_id != current_id)
+                    .then_some((*task_id, task))
+            })
+            .collect();
 
-    for _ in 0..wait_rounds {
+        if targets.is_empty() {
+            remaining = 0;
+            break;
+        }
+        remaining = targets.len();
+
+        for (_, task) in targets.iter() {
+            if task.exit_code().is_none() {
+                task.exit(exit_code);
+            }
+        }
+
+        let exited: Vec<_> = targets
+            .iter()
+            .filter_map(|(task_id, task)| task.exit_code().is_some().then_some(*task_id))
+            .collect();
+        for task_id in exited {
+            release_task(task_id);
+            released_total += 1;
+        }
+
+        purged_total += purge_exited_user_tasks();
+
+        if round == rounds {
+            break;
+        }
         yield_now().await;
     }
 
-    let exited: Vec<_> = TASK_MAP
-        .lock()
-        .iter()
-        .filter_map(|(task_id, task)| {
-            let task = task.upgrade()?;
-            (task.get_task_type() == TaskType::MonolithicTask
-                && *task_id != current_id
-                && task.exit_code().is_some())
-            .then_some(*task_id)
-        })
-        .collect();
-    for task_id in exited {
-        release_task(task_id);
+    if released_total > 0 || purged_total > 0 || remaining > 0 {
+        println!(
+            "initproc watchdog: reaped {} tasks, purged {} queued tasks, remaining {}",
+            released_total, purged_total, remaining
+        );
     }
 }
 
@@ -153,15 +175,16 @@ async fn command_in_dir(
             let group_deadline = current_time() + group_budget;
             let mut next_heartbeat = current_time() + Duration::from_secs(30);
             let result = loop {
+                if user_task
+                    .as_ref()
+                    .is_some_and(|task| task.wall_deadline_fired())
+                {
+                    release_task(task_id);
+                    break CommandResult::TimedOut;
+                }
                 if task.exit_code().is_some() {
                     let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
-                    if user_task
-                        .as_ref()
-                        .is_some_and(|task| task.wall_deadline_fired())
-                    {
-                        break CommandResult::TimedOut;
-                    }
                     break CommandResult::Exited(exit_code);
                 }
                 let now = current_time();
@@ -384,7 +407,7 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
         "lmbench-glibc" => 540,
         "lmbench-musl" => 540,
         "cyclictest-glibc" => 90,
-        "cyclictest-musl" => 180,
+        "cyclictest-musl" => 90,
         "iperf-glibc" => 240,
         "iperf-musl" => 180,
         "netperf-glibc" => 60,
@@ -414,7 +437,9 @@ fn task_budget(group: &str, marker_group: &str) -> Duration {
         "libctest" => 20,
         "busybox" | "lua" => 10,
         "iperf" | "netperf" => 30,
-        "libcbench" | "iozone" | "lmbench" | "cyclictest" => 600,
+        "cyclictest" if marker_group == "cyclictest-musl" => 15,
+        "cyclictest" => 600,
+        "libcbench" | "iozone" | "lmbench" => 600,
         "basic" => 20,
         _ => {
             if marker_group.starts_with("busybox-") || marker_group.starts_with("lua-") {
