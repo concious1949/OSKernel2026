@@ -18,6 +18,27 @@ Commit:
 
 ## Log
 
+2026-06-13 00:33 CST
+Agent: Local Codex duty automation
+Task: TASK-030-A2-v2 escalation
+Actions: Refreshed the Hermes run state for
+`TASK-030-20260612-234501` after progress showed no remote process. The run
+exited successfully as a Codex process but its own acceptance report says
+blocked: Step 0 was committed and pushed as `527d0f1`, Step 1 produced the
+required trace, and Step 2 exhausted both allowed fix iterations. RV cancel
+cases completed, but LA still stalls in `pthread_cancel_sem_wait` after
+`sigreturn` and in `pthread_exit_cancel` after futex wait entry. Matched RUNBOOK
+E4, froze relay, wrote `.hermes/ESCALATION-FOR-CLAUDE.md`, and notified the
+user.
+Commands: `scripts/hermes-status-from-run.sh TASK-030-20260612-234501`;
+inspect `.hermes/runs/TASK-030-20260612-234501/codex.log`; remove
+`.hermes/autopilot.enabled`; `osascript` notification.
+Result: escalated to Claude for LA cancel/futex strategy; no kernel code
+written locally and no OJ submission made.
+AI usage note: Codex duty session triaged the completed remote run and executed
+the RUNBOOK E4 escalation path.
+Commit: pending
+
 2026-06-12 23:33 CST
 Agent: Local Codex duty automation
 Task: TASK-030-A2 escalation
