@@ -1667,11 +1667,17 @@ Return must include:
 
 <!-- HERMES-AUTO-RESULT:START -->
 Result:
-- Hermes run: `TASK-023-20260612-144043`
+- Hermes run: `TASK-023-20260612-174821`
 - Status: blocked
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-144043/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-144043/codex.log`
-- Summary: - Commits: `git commit ... TASK-023 lighten exited task purge`, `git commit ... TASK-023 avoid scheduler-wide exited purge`, `git commit ... TASK-023 record cyclictest survivability blocker`; - Build: `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`; - No LA full or RV full validation was run because the required pair gate did not pass.; Blocked, not accepted. `TASK_QUEUE.md` now marks TASK-023 `blocked`. OJ resubmission remains blocked. TASK-024+ should not be dispatched unless the user explicitly overrides or resumes TASK-023 
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-174821/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-174821/codex.log`
+- Summary: Build passed and `kernel-rv`/`kernel-la` are ELF files, but LA full
+  failed status 7 with `HARNESS STALL` in `ltp-glibc` after `clock_settime03`
+  and 164 named RUN lines. RV full was not run under the binding failure rule.
+  Blocked, not accepted. TASK-023 remains blocked; OJ resubmission remains
+  blocked. New blocker: `ltp-glibc` can still stall after per-task kill in
+  `clock_settime03`, routed to TASK-030 killed-task exit-path completeness.
+  Evidence commits were published from local macOS through `b7608a8`.
 <!-- HERMES-AUTO-RESULT:END -->
 
 Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):

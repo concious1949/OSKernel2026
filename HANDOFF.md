@@ -106,15 +106,17 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 18:40 CST
-- Last run: TASK-023 final closure route-around v2.
+Last updated: 2026-06-12 18:45 CST
+- Last run: `TASK-023-20260612-174821`
 - Status: blocked, not accepted.
 - Next task: none unless the user explicitly overrides TASK-023. OJ
   resubmission remains blocked.
-- Latest log: `/tmp/task023-final-v2-logs/la-full-v2.log`.
-- Summary: build passed; LA full skipped all cyclictest and kept LTP last, but
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-174821/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-174821/codex.log`
+- Summary: build passed and `kernel-rv`/`kernel-la` are ELF files, but LA full
   failed status 7 with a 120s stall in `ltp-glibc` after `clock_settime03`
   and 164 named RUN lines. RV full was not run under the binding failure rule.
+  Evidence commits were published from local macOS through `b7608a8`.
 
 ## Current Goal
 
