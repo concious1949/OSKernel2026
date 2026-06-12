@@ -18,6 +18,25 @@ Commit:
 
 ## Log
 
+2026-06-12 23:18 CST
+Agent: Local Codex (GPT-5)
+Task: Codex Automation duty takeover
+Actions: Updated the existing Codex heartbeat automation
+`hermes-task-boundary-check` into `Codex Hermes duty watch`, ACTIVE every
+15min, with a prompt that strictly delegates each run to
+`.hermes/CODEX-DUTY-PROMPT.md` and its RUNBOOK E1-E9 taxonomy. Unloaded and
+removed the old launchd duty timer `com.oskernel.codex-duty` while preserving
+`com.oskernel.hermes-autopilot`. Smoke-tested the duty path by reading
+RUNBOOK/brief, running `scripts/hermes-progress.sh`, and writing a local
+`DUTY-ACK all healthy` marker to ignored `.hermes/alerts.log`.
+Commands: Codex `automation_update`; `launchctl unload`; removed
+`~/Library/LaunchAgents/com.oskernel.codex-duty.plist`;
+`scripts/hermes-progress.sh`.
+Result: Codex Automation 已接管值守（周期 15min），launchd duty 已卸载.
+AI usage note: Codex configured the local duty automation and performed a
+no-kernel-code smoke test under user direction.
+Commit: pending
+
 2026-06-11 17:35 Asia/Shanghai
 Agent: Hermes/Codex
 Task: TASK-023
