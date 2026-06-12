@@ -69,16 +69,14 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 15:00 CST
-- Last run resumed from stale `TASK-023-20260612-141337`.
-- Status: blocked, not accepted.
-- Next task: none. TASK-024+ and OJ resubmission remain blocked until the user
-  decides whether to continue TASK-023 repair or relax the closure rule.
-- Latest evidence packet:
-  `review_packets/2026-06-12-TASK-023-closure.md`.
-- Latest focused logs:
-  `/tmp/task023-real-logs/la-cyclictest-pair-8bba9d1.log` and
-  `/tmp/task023-real-logs/la-cyclictest-pair-5f09a30.log`.
+Last updated: 2026-06-12 15:10:38 CST
+- Last run: `TASK-023-20260612-144043`
+- Status: blocked
+- Next task: none. TASK-024+ is gated until the user explicitly resumes
+  TASK-023 repair or relaxes the closure rule.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-144043/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-144043/codex.log`
+- Summary: - Commits: `git commit ... TASK-023 lighten exited task purge`, `git commit ... TASK-023 avoid scheduler-wide exited purge`, `git commit ... TASK-023 record cyclictest survivability blocker`; - Build: `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`; - No LA full or RV full validation was run because the required pair gate did not pass.; Blocked, not accepted. `TASK_QUEUE.md` now marks TASK-023 `blocked`. OJ resubmission remains blocked. TASK-024+ should not be dispatched unless the user explicitly overrides or resumes TASK-023
 
 ## Current Goal
 
@@ -111,11 +109,17 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, BLOCKED): the latest narrow resume preserved the accumulated
-  fixes, but the focused LA `cyclictest-glibc,cyclictest-musl` gate still
-  stalls in `cyclictest-musl` after hackbench task kills. Do not dispatch
-  TASK-024+ or resubmit OJ until the user decides whether to continue
-  TASK-023 repair or relax the closure rule. See
+- TASK-023 (P0, FINAL CLOSURE RUN dispatched 2026-06-12 ~17:00): the user
+  decided to close by ROUTING AROUND the cyclictest-musl stall — move
+  cyclictest to the END of the group order, SKIP cyclictest-musl in
+  profile-A (keep cyclictest-glibc), no other kernel change — then run
+  ONE LA full + the FIRST-EVER RV full against the survivability bar and
+  close as `completed (partial)`. Binding instructions:
+  `.hermes/task023-final-closure-run.md`. Stall root cause (force-killed
+  task blocked in wait4 never completes its exit path; task 6 / syscall
+  260 evidence) is now TASK-030's flagship scenario; cyclictest-musl
+  re-enable is gated on TASK-030 via TASK-029. The five repair commits
+  (800cd49..c62f8de) are pushed to GitLab `main`. See
   `review_packets/2026-06-12-TASK-023-closure.md`.
 - TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
   libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
@@ -149,10 +153,13 @@ with per-group quality counters, OJ score history from
 `.hermes/dashboard/progress.html` auto-refreshing for a browser view. No
 more asking Codex what is happening.
 
-Next dispatch: none. TASK-023 is blocked on a live survivability stall in
-LA `cyclictest-musl`; the user must decide whether to continue TASK-023 repair
-or relax the closure rule. CRITICAL: do not run TASK-024+ and do not resubmit
-OJ until TASK-023 is accepted or explicitly overridden.
+Next dispatch: TASK-023 final closure run is dispatched with
+`scripts/hermes-run-task.sh TASK-023 .hermes/task023-final-closure-run.md`
+(user decision: route around cyclictest-musl, reorder + skip, one LA full
++ first RV full, hard wall 3h). When it closes green: dispatch TASK-024
+and UNBLOCK OJ resubmission (the judged tree will again contain only
+surviving groups). If it fails: evidence only, back to blocked, local
+decision required. Do not resubmit OJ before that closure.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

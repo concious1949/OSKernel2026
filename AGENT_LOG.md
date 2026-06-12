@@ -959,3 +959,44 @@ AI usage note: Claude (Fable 5) performed live diagnosis, governance
 rule-setting, and documentation under user direction; no kernel code
 touched; the WSL run was not interrupted.
 Commit: pending
+
+2026-06-12 15:10:38 CST
+Agent: Hermes/Codex
+Task: TASK-023
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-023`; run `TASK-023-20260612-144043`.
+Result: completed. - Commits: `git commit ... TASK-023 lighten exited task purge`, `git commit ... TASK-023 avoid scheduler-wide exited purge`, `git commit ... TASK-023 record cyclictest survivability blocker`; - Build: `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`; - No LA full or RV full validation was run because the required pair gate did not pass.; Blocked, not accepted. `TASK_QUEUE.md` now marks TASK-023 `blocked`. OJ resubmission remains blocked. TASK-024+ should not be dispatched unless the user explicitly overrides or resumes TASK-023 
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
+Commit: pending
+
+2026-06-12 17:05 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: TASK-023 final closure decision (route around, stop repairing)
+Actions: After ~20h and 15+ LA rounds plus three failed narrow repairs
+(0e984f3/8bba9d1/5f09a30) of the cyclictest-musl stall, executed the
+user's stop-loss decision. Diagnosis from the pair-gate logs: the
+per-task watchdog killed parent shell task 6 blocked in syscall 260
+(wait4) "with SIGKILL semantics", but a force-killed task blocked in a
+kernel wait future never completes its exit path (exit_code unset,
+waiters never notified), so initproc stalled forever — structural
+executor work, not TASK-023 polish. Pushed the five stranded WSL repair
+commits (800cd49..c62f8de) to GitLab main. Wrote the binding final
+closure run instructions (.hermes/task023-final-closure-run.md): move
+cyclictest to the END of group order, SKIP cyclictest-musl in profile-A
+(keep cyclictest-glibc), no other kernel change, one LA full + the
+first-ever RV full against the survivability bar, 3h hard wall, close as
+completed(partial) with the stall routed onward. Promoted the stall to
+TASK-030's flagship scenario (force-kill completeness: wake blocked
+futures, kill-flag checks in every kernel wait loop, full exit path,
+pair-gate replay as regression test) and gated cyclictest-musl re-enable
+on it via TASK-029. Updated TASK-023 card (USER DECISION block, status
+pending for the closure run), HANDOFF, and dispatched the run.
+Commands: git push; read of remote closure packet + pair-gate evidence;
+queue/HANDOFF edits; scripts/hermes-run-task.sh TASK-023
+.hermes/task023-final-closure-run.md.
+Result: TASK-023 has a deterministic 3h-bounded ending; the 20h of fixes
+are published; the queue resumes at TASK-024 after closure.
+AI usage note: Claude (Fable 5) performed diagnosis, stop-loss
+governance, documentation, publication, and dispatch under user
+direction; no kernel implementation on the Mac side.
+Commit: pending

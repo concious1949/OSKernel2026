@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: blocked
+Status: pending
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1667,11 +1667,11 @@ Return must include:
 
 <!-- HERMES-AUTO-RESULT:START -->
 Result:
-- Hermes run: `TASK-023-20260611-175312`
-- Status: completed
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-175312/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-175312/codex.log`
-- Summary: Commit: `be64996399d2978f18dc58c7b1e174212645881d`; - Commit: `git commit --only HANDOFF.md TASK_QUEUE.md review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md -m "TASK-023 record LTP payload blocker" ...`; No TASK-023 acceptance harness was run because no real LTP payload exists locally. Official image offline search found no `/coursegrader/testdata/sdcard-*.img.gz` and no LTP payload.; Blocked, not accepted. Real LTP payload found: no.; Only LTP artifact found: `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries. TASK-024+ and OJ resubmission remain blocked. Publication: not pushed.
+- Hermes run: `TASK-023-20260612-144043`
+- Status: blocked
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-144043/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-144043/codex.log`
+- Summary: - Commits: `git commit ... TASK-023 lighten exited task purge`, `git commit ... TASK-023 avoid scheduler-wide exited purge`, `git commit ... TASK-023 record cyclictest survivability blocker`; - Build: `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`; - No LA full or RV full validation was run because the required pair gate did not pass.; Blocked, not accepted. `TASK_QUEUE.md` now marks TASK-023 `blocked`. OJ resubmission remains blocked. TASK-024+ should not be dispatched unless the user explicitly overrides or resumes TASK-023 
 <!-- HERMES-AUTO-RESULT:END -->
 
 Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):
@@ -1803,6 +1803,22 @@ Closure / stale-run resume result (2026-06-12 WSL Codex, after
 - Acceptance status: blocked, not accepted. OJ resubmission remains blocked;
   do not dispatch TASK-024+ until the user decides whether to continue
   TASK-023 repair or relax the closure rule.
+
+USER DECISION (2026-06-12 ~16:50 CST): close by ROUTING AROUND, not by
+repairing. The stall root cause — a force-killed task blocked in a kernel
+wait future (task 6, syscall 260/wait4) never completes its exit path, so
+initproc waits forever — is structural executor work and moves to
+TASK-030 (killed-task exit-path completeness). TASK-023's final closure
+run is dispatched with the binding instruction file
+`.hermes/task023-final-closure-run.md`: move the cyclictest group to the
+END of the group order (after ltp), SKIP `cyclictest-musl` in profile-A
+(keep `cyclictest-glibc` — it prints START+END truthfully), make NO other
+kernel change, then run ONE LA full + ONE RV full (first RV full ever;
+one RV-only fix + one RV rerun allowed) against the survivability bar
+only, then close as
+`completed (partial: cyclictest-musl skipped; stall routed to TASK-030)`
+or record evidence and stop. Hard wall: 3 hours. The five repair commits
+(800cd49..c62f8de) are already pushed to GitLab `main` by local Claude.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending
@@ -2134,6 +2150,12 @@ Observed stuck points from 5657cca (musl side — glibc gated on TASK-024):
   and-or /sys/devices/system/cpu/online); plus background hackbench
   starved the shell (scheduler fairness under ~400 tasks) and `kill -2 $!`
   hit `No such process` (pid bookkeeping, shared with TASK-028).
+- GATING NOTE (2026-06-12): since the TASK-023 closure, cyclictest runs
+  LAST in group order and `cyclictest-musl` is SKIPped in profile-A
+  because of the killed-task exit-path stall. Re-enable cyclictest-musl
+  in THIS task only after TASK-030 lands the force-kill completeness
+  fix; the TASK-023 pair-gate command is the regression test to clear
+  first.
 - Per-task limits from TASK-023 are set to 600s for these groups — real
   fixes, not limit-kills, are the goal here.
 - PROGRESS UPDATE from the TASK-023 real-image runs (v5, 2026-06-11
@@ -2197,6 +2219,21 @@ Observed:
   lmbench-glibc past 361s with real output); this task is the systematic
   close-out. Read the final TASK-023 packet first and do not redo what it
   already fixed.
+- KILLED-TASK EXIT-PATH CASE (from TASK-023 closure, 2026-06-12 — now THE
+  flagship scenario for this task): in the LA cyclictest pair gate, the
+  per-task watchdog killed parent shell `task 6` while it was blocked in
+  syscall 260 (`wait4`) — log line `kernel watchdog: task 6 syscall 260
+  exceeded wall-clock limit; killed with SIGKILL semantics` — and killed
+  92 tasks total, yet initproc never observed the group command's exit
+  and the console stalled forever (HARNESS STALL after 120s). Conclusion:
+  a force-killed task blocked in a kernel wait future does not complete
+  its exit path (exit_code never set / future never re-polled / children
+  never reparented+reaped). Three perimeter fixes (0e984f3 drain,
+  8bba9d1 lighten purge, 5f09a30 avoid scheduler-wide purge) did NOT
+  clear it. Logs:
+  `/tmp/task023-real-logs/la-cyclictest-pair-{8bba9d1,5f09a30}.log`.
+  Because of this, cyclictest now runs LAST in group order and
+  `cyclictest-musl` is SKIPped — re-enabling it is gated on THIS task.
 
 Required work (in this order):
 1. Inventory the failure mode: where does Rust's allocation error path go
@@ -2216,6 +2253,17 @@ Required work (in this order):
    freed), futex/robust-list and timer state cleaned, TASK_MAP entry
    removed. The watchdog force-kill path is the most likely leaker — it
    was added recently.
+3b. Force-kill completeness (the cyclictest case): killing a task that is
+   blocked inside a kernel wait future (wait4, futex, pipe/socket read,
+   nanosleep, poll) must (a) wake/unblock that future immediately, (b)
+   have every kernel wait loop check the kill flag each iteration and
+   return early, (c) drive the full exit path: exit_code set, resources
+   reclaimed, children reparented to initproc and reapable, waiters (like
+   initproc's group wait) notified. Regression test: replay the
+   cyclictest-musl scenario (background hackbench storm + parent shell in
+   wait4 + mass watchdog kill) and require the group's END marker to
+   print — the TASK-023 pair-gate harness invocation is the ready-made
+   test.
 4. Cache bounds: any block/page cache (lwext4 buffers, dentry-ish maps,
    socket backlogs) must have an upper bound or per-group reclaim hook;
    between-group reaping should also trigger cache trim.
