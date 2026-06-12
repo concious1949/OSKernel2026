@@ -1402,3 +1402,37 @@ AI usage note: Claude (Fable 5) performed score forensics, scope
 revocation, strategy design, and dispatch under user direction; no
 kernel code on the Mac side.
 Commit: pending
+
+2026-06-12 23:55 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Full autonomy loop — autopilot, duty session, RUNBOOK, charter
+Actions: Built the three-layer autonomy loop the user requested so the
+workflow runs hands-off: (1) scripts/hermes-autopilot.sh — zero-token
+machine layer on launchd every 10 min: probes the active run (process,
+log progress, stale state), relays the next pending task automatically
+ONLY when the previous card closed completed (cap 6 dispatches/day,
+kill-switch .hermes/autopilot.enabled, frozen whenever an escalation
+file exists), and writes [ACT]/[WARN] alerts + macOS notifications for
+anything needing judgment. (2) scripts/hermes-codex-duty.sh +
+.hermes/CODEX-DUTY-PROMPT.md — local Codex duty session on launchd
+every 45 min with a zero-token pre-filter (skips entirely when no new
+alert lines); when invoked it acts strictly per (3)
+.hermes/RUNBOOK.md — the error taxonomy E1..E9 with pre-authorized
+responses (wedged-run rescue, GitLab flakes, directive violations,
+blocked closures with fallback redispatch, hard-wall overruns, local
+index pollution, green-run boundary review + OJ-READY note, OJ score
+regression freeze) where ONLY E8 (no taxonomy match) escalates to
+Claude via .hermes/ESCALATION-FOR-CLAUDE.md and freezes relay. (4)
+.hermes/CHARTER.md — standing strategy (goal function, priority law,
+roles, iron rules, endgame calendar) prepended to the brief's read
+order. Installed and loaded both launchd agents
+(com.oskernel.hermes-autopilot, com.oskernel.codex-duty), enabled
+relay, and live-tested one autopilot cycle against the running 030-A2
+run (probe healthy, silent exit). OJ submissions and escalation
+clearing remain human-only by design.
+Commands: script/plist creation; launchctl load; live probe test.
+Result: the user can sleep — machines watch machines, Codex judges by
+runbook, Claude is paged only for genuinely new problems.
+AI usage note: Claude (Fable 5) designed and installed workflow
+automation under user direction; no kernel code touched.
+Commit: pending

@@ -6,7 +6,7 @@ Claude (planning) is consulted only for: scope rulings, queue rewrites,
 OJ result analysis. The user is interrupted only for: OJ submission
 clicks, the escalation cases in §6, and hard-wall overruns.
 
-Read order on cold start: this file -> HANDOFF.md -> TASK_QUEUE.md (live
+Read order on cold start: .hermes/CHARTER.md -> this file -> .hermes/RUNBOOK.md -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
 ## 1. Watch the ACTIVE run (now: TASK-030-A2 — minimal visible death)
