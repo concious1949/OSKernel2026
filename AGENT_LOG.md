@@ -1057,3 +1057,32 @@ Result: v2 closure run dispatched; expected green within ~1.5h.
 AI usage note: Claude (Fable 5) performed result analysis, decision
 codification, and dispatch under user direction.
 Commit: pending
+
+2026-06-12 18:35 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Hand the watch to local Codex; codify Hermes verdict (DECISION-005)
+Actions: Per user direction, stopped Claude's own remote monitors and
+transferred run-watching, boundary reviews, and task relay to local
+Codex via `.hermes/LOCAL-CODEX-SENTINEL-BRIEF.md`: watch cadence and
+signal->response table for the active TASK-023 closure v2 run, a
+rescue-commit recipe (WSL worktrees are never lost again), a boundary
+review checklist (pathspec-only local commits; push with 502 backoff),
+the relay order 024->030->025->026->027->028->029->031..034, per-task
+playbooks listing expected snags with pre-authorized responses (glibc
+chain rollback rule, pair-gate as 030 regression test, devfs hardening
+scope, LTP sweep math, clock monotonicity first, etc.), cross-cutting
+iron rules (ltp always last; masters read-only; no harness weakening),
+and an escalation matrix limiting user interruptions to OJ clicks, scope
+rulings, and hard-wall overruns. Recorded DECISION-005 in
+DECISION_LOG.md: keep Hermes as the zero-token execution rail, name its
+real gaps (no relay, stale states, no in-flight governance), fill them
+with the sentinel role layer and per-run governance defaults (4h hard
+wall, 2-round repair budget) rather than replacing working plumbing;
+semi-automatic relay chosen over full automation 18 days from deadline.
+Updated HANDOFF monitoring/roles and next-dispatch sections.
+Commands: TaskStop of Claude monitors; brief + decision + handoff edits.
+Result: The watch belongs to local Codex with written playbooks; Claude
+returns to planning/scope; the user's interrupt surface is minimized.
+AI usage note: Claude (Fable 5) performed workflow-governance design and
+documentation under user direction; no kernel code touched.
+Commit: pending

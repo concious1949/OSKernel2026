@@ -136,3 +136,44 @@ inside those directories. A root-only scan exactly explains the real OJ
 The contest README says the judge disk is flat EXT4 with no partition table;
 diagnostic MBR/GPT images failed at EXT4 mount instead of reaching the
 `No basic_testcode` path, so partitioning is not the observed mismatch.
+
+### DECISION-005: Keep Hermes as the execution rail; add a sentinel layer; move the watch to local Codex
+
+Status: DECIDED 2026-06-12 by the user after the TASK-023 experience.
+
+Decision:
+1. Hermes is KEPT, not abandoned. It remains the execution rail:
+   packaging a task card, launching detached remote `codex exec`,
+   mirroring logs, recording run state, auto-result blocks. That part
+   worked all week and costs zero LLM tokens (it is bash).
+2. What Hermes is NOT: a scheduler, a watchdog, or a governor. Its
+   observed gaps this week: no run-to-run relay (idle gaps after every
+   finish), stale `running` states needing manual repair, and no
+   in-flight governance (TASK-023 iterated ~15 LA rounds before a human
+   imposed a closure rule).
+3. Those gaps are filled by ROLES, not by replacing the tool:
+   - Machines watch machines: `scripts/hermes-progress.sh` (one-shot or
+     --watch) is the standard probe; nobody asks the remote Codex for
+     status anymore.
+   - Local Codex owns the watch, boundary reviews, and the relay per
+     `.hermes/LOCAL-CODEX-SENTINEL-BRIEF.md` (cadence, signal->response
+     table, rescue-commit recipe, per-task playbooks, escalation
+     matrix).
+   - Claude is planning/scope only; the user is interrupted only for OJ
+     clicks, scope rulings, and hard-wall overruns.
+4. Governance defaults baked into every future dispatch: per-run hard
+   wall (default 4h), repair-loop budget (2 consecutive failed rounds on
+   the same error class => blocker report, not round 3), rescue-commit
+   before any forced finalize, WSL never pushes (local pulls + pushes,
+   pathspec-only commits).
+
+Reason:
+The token cost of the workflow was never Hermes itself; it was the
+feedback latency around it — opaque run states caused repeated deep
+probes, long catch-up summaries, and late interventions (TASK-023 burned
+~20h before closure rules existed). Replacing Hermes would rewrite
+working plumbing without fixing latency; adding the sentinel layer fixes
+latency without touching what works. Semi-automatic relay (sentinel
+prepares, human/local Codex confirms) is chosen over full automation
+because 18 days before the deadline, a wrong automatic dispatch chain
+costs more than a 5-minute confirmation.

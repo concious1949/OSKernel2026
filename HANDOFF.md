@@ -162,16 +162,22 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
   (daily lock-in from 06-27, freeze 06-29, final before 06-30 23:59).
 - TASK-035+: rolling LTP batches as ROI allows.
 
-Monitoring (NEW): `scripts/hermes-progress.sh` gives one-shot CLI status
-(queue board, latest run, LIVE remote processes/QEMU, newest full-run log
-with per-group quality counters, OJ score history from
-`.hermes/oj-scores.csv`, suggested next action). `--watch 30` keeps
-`.hermes/dashboard/progress.html` auto-refreshing for a browser view. No
-more asking Codex what is happening.
+Monitoring & roles (DECISION-005, 2026-06-12): `scripts/hermes-progress.sh`
+is the standard probe (one-shot or `--watch 120`; HTML at
+`.hermes/dashboard/progress.html`). LOCAL CODEX owns the watch, boundary
+reviews, and task relay per `.hermes/LOCAL-CODEX-SENTINEL-BRIEF.md` —
+cadence, signal->response table, rescue-commit recipe, per-task playbooks
+(024..034 expected snags with pre-authorized responses), repair-loop
+budget (2 failed rounds on the same error class => blocker report), and
+the escalation matrix (user is interrupted only for OJ clicks, scope
+rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: none by default. TASK-023 remains blocked after the final
-route-around attempt; do not dispatch TASK-024+ or resubmit OJ unless the user
-explicitly overrides the block or provides a new TASK-023 repair packet.
+Next dispatch: TASK-023 closure v2 run `TASK-023-20260612-174821` is
+ACTIVE (binding file `.hermes/task023-final-closure-run-v2.md`: skip all
+cyclictest, ltp last, one LA full + first RV full, hard wall 19:48 CST).
+Local Codex watches it per the sentinel brief; on green close: boundary
+review, dispatch TASK-024, and tell the user OJ resubmission is
+UNBLOCKED.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,
