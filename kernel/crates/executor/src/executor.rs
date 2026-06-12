@@ -75,13 +75,11 @@ impl Executor {
     }
 
     fn run_ready_task(&self) {
-        purge_exited_user_tasks();
         let task = TASK_QUEUE.lock().pop_front();
         if let Some(task_item) = task {
             let AsyncTaskItem { task, mut future } = task_item;
             if task.get_task_type() != TaskType::BlankKernel {
-                if let Some(exit_code) = task.exit_code() {
-                    task.exit(exit_code);
+                if task.exit_code().is_some() {
                     TASK_MAP.lock().remove(&task.get_task_id());
                     return;
                 }
@@ -100,8 +98,7 @@ impl Executor {
                 Poll::Ready(()) => {} // task done
                 Poll::Pending => {
                     if task.get_task_type() != TaskType::BlankKernel {
-                        if let Some(exit_code) = task.exit_code() {
-                            task.exit(exit_code);
+                        if task.exit_code().is_some() {
                             TASK_MAP.lock().remove(&task.get_task_id());
                         } else {
                             TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task });
