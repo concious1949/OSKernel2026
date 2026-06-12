@@ -35,6 +35,39 @@ AI usage note: Codex implemented and verified scoped kernel/harness watchdog
 changes under Hermes TASK-023 instructions.
 Commit: pending
 
+2026-06-12 22:35 CST
+Agent: Codex (GPT-5, WSL)
+Task: TASK-023 pure verify run
+Actions: Re-read the required playbook/handoff/queue/rules plus the binding
+`.hermes/task023-verify-run.md`. The main checkout had pre-existing dirty
+user/Claude changes, so verification was run from a clean detached worktree
+`/tmp/task023-verify-src` at `3e14f6b` containing revert `a11a69f` /
+`known-good-20260612`. No kernel or harness repair was made. Official-image
+`--network none` forced rebuild passed and produced ELF `kernel-rv` and
+`kernel-la`. LA full on a fresh `/tmp` copy of the staged LA image passed the
+survivability bar with zero stalls/panic/page-error lines, all non-skip
+START+END markers, 102 `ltp-glibc` RUN lines, and 753 `ltp-musl` RUN lines
+ending in a truthful 900s timeout. First RV full on a fresh `/tmp` copy of the
+staged RV image failed status 7 in `libctest-musl`: after clearing
+basic/busybox/lua and reaching `entry-static.exe pthread_cancel_points`, the
+harness reported `HARNESS STALL: no console output for 120s`. No preceding
+`kernel watchdog:` line and no panic/page-error lines were present.
+Commands: `git pull --ff-only` attempted and failed before changing files due
+to malformed duplicate local refs; `git ls-remote origin refs/heads/main`;
+`git worktree add --detach /tmp/task023-verify-src 3e14f6b...`; official-image
+`make -B all; file kernel-rv kernel-la`; LA/RV full harness commands with
+`TIMEOUT_SECONDS=6600 STALL_TIMEOUT_SECONDS=120 TEST_IMAGE=/tmp/...`.
+Logs: `/tmp/task023-verify-logs/rebuild.log`,
+`/tmp/task023-verify-logs/la-full.log`,
+`/tmp/task023-verify-logs/rv-full.log`,
+`/tmp/task023-verify-logs/rv-full.status`.
+Result: blocked, not accepted. New failure class is RV-specific silent
+`libctest-musl` `pthread_cancel_points` stall before watchdog output, so OJ
+resubmission remains blocked and TASK-024 was not dispatched.
+AI usage note: Codex performed verification, log triage, and evidence-only
+documentation under the binding zero-repair directive.
+Commit: pending
+
 2026-06-12 15:00 CST
 Agent: Codex (GPT-5, WSL)
 Task: TASK-023 stale-run resume after `TASK-023-20260612-141337`
@@ -1326,4 +1359,13 @@ repair debt is parked with a cheap re-entry strategy; known-good kernel
 is what the judge would build.
 AI usage note: Claude (Fable 5) performed scope adjudication, version
 management, and dispatch under user direction; no kernel logic authored.
+Commit: pending
+
+2026-06-12 22:42:43 CST
+Agent: Hermes/Codex
+Task: TASK-023
+Actions: Dispatched remote WSL Codex through Hermes and finalized the run state automatically.
+Commands: `scripts/hermes-run-task.sh TASK-023`; run `TASK-023-20260612-212712`.
+Result: finalized at the Hermes process layer, but task-level verdict is blocked/not accepted. Build passed in `zhouzhouyi/os-contest:20260510` with `--network none` and produced ELF `kernel-rv`/`kernel-la`. LA full passed survivability with zero `HARNESS STALL`, zero panic/page-error, all expected non-skip markers present, `ltp-glibc` 102 RUN lines exited, and `ltp-musl` 753 RUN lines hit the truthful 900s timeout. RV full failed status 7 after clearing basic/busybox/lua and stalling silently in `libctest-musl` `entry-static.exe pthread_cancel_points` before any task-watchdog line. Classification: new RV-specific survivability failure, not the known wait4/syscall-260 killed-task signature. No kernel/harness repair was made, no OJ submission was made, and TASK-024 was not dispatched.
+AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending

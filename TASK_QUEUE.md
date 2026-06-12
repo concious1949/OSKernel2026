@@ -1671,17 +1671,21 @@ Return must include:
 
 <!-- HERMES-AUTO-RESULT:START -->
 Result:
-- Hermes run: `TASK-023-20260612-174821`
+- Hermes run: `TASK-023-20260612-212712`
 - Status: blocked
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-174821/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-174821/codex.log`
-- Summary: Build passed and `kernel-rv`/`kernel-la` are ELF files, but LA full
-  failed status 7 with `HARNESS STALL` in `ltp-glibc` after `clock_settime03`
-  and 164 named RUN lines. RV full was not run under the binding failure rule.
-  Blocked, not accepted. TASK-023 remains blocked; OJ resubmission remains
-  blocked. New blocker: `ltp-glibc` can still stall after per-task kill in
-  `clock_settime03`, routed to TASK-030 killed-task exit-path completeness.
-  Evidence commits were published from local macOS through `b7608a8`.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-212712/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-212712/codex.log`
+- Summary: Build passed in `zhouzhouyi/os-contest:20260510` with `--network
+  none` and produced ELF `kernel-rv`/`kernel-la`. LA full passed survivability
+  with zero `HARNESS STALL`, zero panic/page-error, all expected non-skip
+  markers present, `ltp-glibc` 102 RUN lines exited, and `ltp-musl` 753 RUN
+  lines hit the truthful 900s timeout. RV full failed status 7 after clearing
+  basic/busybox/lua and stalling silently in `libctest-musl`
+  `entry-static.exe pthread_cancel_points` before any task-watchdog line.
+  Classification: new RV-specific survivability failure, not the known
+  wait4/syscall-260 killed-task signature. Blocked, not accepted; no
+  kernel/harness repair was made, no OJ submission was made, and TASK-024 was
+  not dispatched.
 <!-- HERMES-AUTO-RESULT:END -->
 
 Follow-up result (2026-06-11 WSL Codex, run `TASK-023-20260611-175312`):
@@ -1942,6 +1946,29 @@ The v2 full-run stall remains routed to TASK-030 killed-task exit-path
 completeness. Evidence:
 `/tmp/task023-v3-diag/la-clock-settime-before.log` and
 `review_packets/2026-06-12-TASK-023-closure.md`.
+
+PURE VERIFY RUN RESULT (2026-06-12 WSL Codex): blocked, not accepted. No repair
+authority was used and no kernel code was changed. Because the main WSL checkout
+had pre-existing dirty user/Claude changes, verification ran from clean detached
+worktree `/tmp/task023-verify-src` at `3e14f6b`, which contains the required
+revert `a11a69f` / tag `known-good-20260612`. Official-image `--network none`
+forced rebuild passed and produced ELF `kernel-rv`/`kernel-la`.
+
+LA full on a fresh `/tmp` copy of the real staged LA image passed the
+survivability bar: zero `HARNESS STALL`, zero panic/page-error matches, all
+expected non-SKIP groups START+END, `ltp-glibc` 102 named RUN lines,
+`ltp-musl` 753 named RUN lines plus truthful 900s timeout, and harness PASS.
+RV full on a fresh `/tmp` copy of the real staged RV image failed status 7 in
+`libctest-musl`: after clearing basic/busybox/lua and printing passes through
+`entry-static.exe memstream`, it printed
+`========== START entry-static.exe pthread_cancel_points ==========` and then
+`HARNESS STALL: no console output for 120s`. No panic/page-error lines and no
+preceding `kernel watchdog:` line were present. Classification: new RV-specific
+survivability failure, not the known wait4/syscall-260 killed-task signature.
+OJ resubmission remains blocked, TASK-024 was not started, and follow-up is a
+user scope decision. Evidence logs:
+`/tmp/task023-verify-logs/{rebuild.log,la-full.log,rv-full.log,rv-full.status}`
+and `review_packets/2026-06-12-TASK-023-closure.md`.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 

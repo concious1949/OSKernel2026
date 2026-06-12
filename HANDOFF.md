@@ -1,8 +1,39 @@
 # Handoff
 
-Last updated: 2026-06-12 19:00 Asia/Shanghai
+Last updated: 2026-06-12 22:35 Asia/Shanghai
 
 ## TASK-023 WSL Codex Update
+
+Pure verify run result (2026-06-12 22:35 CST): TASK-023 remains BLOCKED, not
+accepted. WSL Codex made no kernel or harness repairs. Because the main WSL
+checkout had pre-existing dirty user/Claude changes, verification ran from a
+clean detached worktree at `/tmp/task023-verify-src` on `3e14f6b`, which
+contains the required revert `a11a69f` / tag `known-good-20260612`.
+Official-image `--network none` rebuild passed and produced ELF `kernel-rv`
+and `kernel-la`.
+
+LA full on a fresh `/tmp` copy of
+`/home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img` passed the survivability
+bar: `HARNESS STALL` count 0, panic/page-error count 0, all expected non-skip
+groups printed START+END, `ltp-glibc` printed 102 named RUN lines and exited,
+`ltp-musl` printed 753 named RUN lines and timed out truthfully at 900s, and
+the harness ended with `PASS: LoongArch ... markers and real basic case output
+found`. Log: `/tmp/task023-verify-logs/la-full.log`.
+
+The first RV full on a fresh `/tmp` copy of
+`/home/lenovo/Downloads/oscomp-sdcard/sdcard-rv.img` failed status 7 in
+`libctest-musl`. It cleared basic, busybox, and lua; then inside
+`libctest-musl` it printed passes through `entry-static.exe memstream`, printed
+`========== START entry-static.exe pthread_cancel_points ==========`, and then
+the harness reported `HARNESS STALL: no console output for 120s`. No
+panic/page-error lines and no preceding `kernel watchdog:` line were present.
+This is a new RV-specific survivability failure, not the known wait4/syscall
+260 killed-task signature. Logs: `/tmp/task023-verify-logs/rv-full.log` and
+`/tmp/task023-verify-logs/rv-full.status`.
+
+Operational state: OJ resubmission remains blocked and TASK-024 must not be
+dispatched by automation until the user makes a new scope decision. Evidence is
+appended in `review_packets/2026-06-12-TASK-023-closure.md`.
 
 Final closure v3 result (2026-06-12 19:00 CST): TASK-023 is still BLOCKED,
 not accepted. WSL Codex followed the v3 diagnosis gate before coding. A fresh
@@ -122,20 +153,24 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 19:55 CST
-- Last run: `TASK-030-20260612-192204` Phase A force-kill completeness.
-- Status: blocked by local sentinel stop, not accepted.
+Last updated: 2026-06-12 22:42:43 CST
+- Last run: `TASK-023-20260612-212712`
+- Status: blocked, not accepted. Hermes process finalization exited cleanly, but
+  the VERIFY acceptance gate failed.
 - Next task: none until the user/Claude makes a new scope ruling. TASK-024 and
   OJ resubmission remain blocked.
-- Latest logs: `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter1-focused-v2.log`,
-  `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter2.log`, and partial
-  `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter3.log`.
-- Summary: Phase A iteration 1 and 2 both reproduced the same cyclictest-musl
-  failure class: mass watchdog kills ending with parent shell `task 6 syscall
-  260` (`wait4`) and then `HARNESS STALL: no console output for 120s`. The
-  remote run then started iteration 3 despite the 2-strikes-per-error-class
-  rule. Local Codex rescue-committed WIP `289a927`, stopped the run/container,
-  forced Hermes status to blocked, and did not dispatch TASK-024.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-212712/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-212712/codex.log`
+- Summary: Build passed in `zhouzhouyi/os-contest:20260510` with
+  `--network none` and produced ELF `kernel-rv`/`kernel-la`. LA full passed
+  survivability: zero `HARNESS STALL`, zero panic/page-error, all expected
+  non-skip markers present, `ltp-glibc` 102 RUN lines exited, and `ltp-musl`
+  753 RUN lines hit the truthful 900s timeout. RV full failed status 7 after
+  clearing basic/busybox/lua and stalling silently in `libctest-musl`
+  `entry-static.exe pthread_cancel_points` before any task-watchdog line.
+  Classification: new RV-specific survivability failure, not the known
+  wait4/syscall-260 killed-task signature. No kernel/harness repair was made,
+  no OJ submission was made, and TASK-024 was not dispatched.
 
 ## Current Goal
 
