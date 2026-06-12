@@ -1751,6 +1751,31 @@ plus whatever fixes the real payload exposes):
 5. Update HANDOFF/queue state, commit, push (or record the publication
    blocker). Only after this run is green: dispatch TASK-024 and lift the
    OJ resubmission block.
+
+CLOSURE RULE (binding, added 2026-06-12 10:20 CST by user decision):
+The follow-up run had iterated ~15 LA full rounds (v1..v7 + final series
+through final-v6) with no total deadline — the remaining failures are
+group-CONTENT issues (LTP exit-139 storms, hostile-case /dev/null damage),
+which are TASK-024/025/030 scope, NOT survivability. Full binding text in
+`.hermes/task023-closure-directive.md`. Summary:
+- TASK-023 is judged on SURVIVABILITY ONLY (no freeze/stall/panic, all
+  non-SKIP groups marked, clean poweroff, basic/busybox/lua intact) — not
+  on group content passing.
+- `la-full-final-v6` is the last LA repair round; if LA survives, run ONE
+  RV full (one RV-only fix + retry allowed); a NEW freeze/stall/panic
+  earns at most one targeted fix + one v7; content-only failures close
+  immediately.
+- Hard wall: closure output by 2026-06-12 14:00 CST.
+- Closure = COMMIT all accumulated fixes first, then
+  `review_packets/2026-06-12-TASK-023-closure.md` (round history,
+  survivability verdicts, budget table, LTP counts, blocker routing to
+  024/025/026/027/030), then queue/HANDOFF updates. Partial acceptance
+  (`survivability accepted, content blockers routed`) is an allowed
+  terminal state.
+- New follow-up scope discovered en route, routed onward: devfs hardening
+  (/dev/null|zero|urandom must survive hostile LTP unlink/recreate) ->
+  TASK-025; LTP case names now print real names with `: 0` passes
+  observed in final-v5/v6 — record counts in the closure packet.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending

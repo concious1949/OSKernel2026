@@ -893,3 +893,37 @@ kernel files touched on the Mac side; WSL run left undisturbed.
 AI usage note: Claude (Fable 5) performed planning, tooling, and
 documentation under user direction; no kernel implementation.
 Commit: pending
+
+2026-06-12 10:25 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: TASK-023 closure rule (stop the unbounded repair loop)
+Actions: Confirmed with live probes that the TASK-023 follow-up has run
+~15 LA full rounds (v1..v7 + final series through final-v6) with no total
+deadline, RV full never yet attempted, and that current failures are
+group-CONTENT class (LTP exit-139 storms, hostile-case /dev/null damage,
+v4 harness red on "failure signal"), not survivability class — while
+final-v6 is the deepest round yet (ltp-glibc completed, ltp-musl running,
+real LTP case names with `: 0` passes now printing). Per the user's
+decision, wrote the binding closure directive
+`.hermes/task023-closure-directive.md` (Mutagen-synced to the WSL
+workdir): TASK-023 is judged on survivability only; final-v6 is the last
+LA repair round; one RV full follows if LA survives (one RV-only fix
+allowed); new freeze/stall/panic earns at most one v7; content-only
+failures close immediately; hard wall 14:00 CST today; closure must
+COMMIT all ~15 rounds of accumulated fixes first, then write
+review_packets/2026-06-12-TASK-023-closure.md with blocker routing to
+TASK-024/025/026/027/030; partial acceptance is an allowed terminal
+state. Mirrored the rule into the TASK-023 card (CLOSURE RULE block) and
+HANDOFF. Armed a local monitor watching v6 verdict / illegal v7 / RV
+start / run exit. Routed new scope onward: devfs hardening
+(/dev/null|zero|urandom must survive hostile LTP cases) added to
+TASK-025's remit via the closure packet routing.
+Commands: read-only ssh probes of /tmp/task023-real-logs; directive +
+queue + handoff edits; local Monitor.
+Result: TASK-023 now has a deterministic end: latest 14:00 CST today,
+earlier if final-v6/RV resolve sooner. Dispatch resumes with TASK-024
+after closure.
+AI usage note: Claude (Fable 5) performed live diagnosis, governance
+rule-setting, and documentation under user direction; no kernel code
+touched; the WSL run was not interrupted.
+Commit: pending

@@ -82,15 +82,19 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, RUNNING — `TASK-023-20260611-185622`): the follow-up is
-  iterating LA full runs on the real pre-20250615 images (v1..v5+),
-  fixing what the real payload exposes (socket backpressure, illegal
-  hexdump, timer wall deadline/scan/trylock, taskmap guard, keyring
-  stubs). v4 died at lmbench-glibc 541s with `panic: 'memory allocation
-  of 144 bytes failed'` (seeds TASK-030); v5 passed iozone on both libcs
-  and ran lmbench-glibc past 361s with real numbers and zero panics. Long
-  runtime is EXPECTED — it is doing the P0 anti-freeze + real-profile
-  repair loop, not stuck. Watch it with `scripts/hermes-progress.sh`.
+- TASK-023 (P0, RUNNING under a BINDING CLOSURE RULE since 2026-06-12
+  10:20 CST — see `.hermes/task023-closure-directive.md` and the CLOSURE
+  RULE block on the card): ~15 LA full rounds done (v1..v7 + final
+  series); fixes accumulated include socket backpressure, hexdump, timer
+  deadline/scan/trylock, taskmap guard, keyring stubs, futex, sockaddr
+  checks, and the LTP case-name fix (final-v5/v6 print real names with
+  `: 0` passes). final-v6 reached ltp-musl — deepest run yet. Remaining
+  failures are group-CONTENT (LTP exit-139 storms, hostile-case /dev/null
+  damage), which belong to 024/025/030. Closure: final-v6 is the last LA
+  repair round; one RV full follows if LA survives; hard wall 14:00 CST
+  today; COMMIT all fixes first; partial acceptance (survivability
+  accepted, content blockers routed) is allowed. Watch with
+  `scripts/hermes-progress.sh`.
 - TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
   libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
   27/55 residue; musl is the regression baseline).
