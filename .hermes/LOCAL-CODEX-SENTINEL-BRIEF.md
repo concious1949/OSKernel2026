@@ -9,24 +9,36 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: this file -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-023-20260612-174821, closure v2)
+## 1. Watch the ACTIVE run (now: TASK-023 closure v3 — settime time-base fix)
 
 Cadence: `scripts/hermes-progress.sh` every ~10 min, or keep
 `scripts/hermes-progress.sh --watch 120` in a spare terminal. Deep-probe
 (ssh) only on anomaly — do not burn tokens narrating healthy states.
 
-Current-run facts: binding file `.hermes/task023-final-closure-run-v2.md`;
-LA full log `/tmp/task023-final-v2-logs/la-full-v2.log` (started ~18:0x);
-RV full follows; hard wall 19:48 CST.
+Current-run facts: binding file `.hermes/task023-final-closure-run-v3.md`
+(v2 history: stalled in ltp-glibc at `clock_settime03` after a wall-clock
+mass-kill — hypothesis: kernel timing reads a settime-movable clock).
+Phases in order: (1) 45-min diagnosis gate on the clock_settime family;
+(2) ONE bounded fix (settime family stops mutating the kernel time base,
+EPERM honest-fail preferred) + monotonic audit of watchdog/limit/deadline
+sources; (3) settime gate -> cyclictest pair gate -> LA full -> first RV
+full. Hard wall: 4h from run start.
 
 Signal -> response table:
-- LA verdict PASS, RV log appears: healthy, do nothing.
-- RV PASS + TASK-023 card flips `completed (partial)`: run the §2
-  boundary review, then relay TASK-024 (§3). Tell the user OJ
-  resubmission is now UNBLOCKED and a submission is recommended.
-- Any verdict FAIL but rules followed (evidence committed, status
-  blocked, no extra repairs): summarize in <=5 lines, escalate to user —
-  that is a scope decision, not yours.
+- Diagnosis gate confirms hypothesis, fix lands, gates progress in
+  order: healthy, do nothing.
+- Diagnosis gate REFUTES the hypothesis and the run closes blocked with
+  findings: that is COMPLIANT — 5-line summary, escalate to user.
+- LA full passes, RV log appears: healthy. RV PASS + card flips
+  `completed (partial)`: run §2 boundary review, then relay TASK-024
+  (§3). Tell the user OJ resubmission is UNBLOCKED and a submission is
+  recommended.
+- LA full stalls again (same case OR different case) and the run closes
+  blocked per its rules: COMPLIANT — escalate with the 5-line summary;
+  the next move (TASK-030-first reordering) is a scope decision.
+- A second repair attempt, a v4 log series, or any broad-loop sign
+  (multiple new full logs beyond the gate sequence): VIOLATION — touch
+  the directive file, rescue-commit, finalize, escalate immediately.
 - runExit=running but no new log output for >20 min: deep probe. If the
   remote codex is wedged: rescue-commit (below), then
   `scripts/hermes-finalize-run.sh <RUN_ID>`, escalate.

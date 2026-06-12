@@ -1157,3 +1157,36 @@ resubmission remains blocked. Local macOS already published the evidence commits
 to GitLab in `b7608a8`.
 AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending
+
+2026-06-12 19:35 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: TASK-023 closure v3 plan (settime time-base decoupling)
+Actions: Analyzed the v2 failure: ltp-glibc stalled at clock_settime03 —
+a case that really sets the system clock — after `task 18443 syscall 260
+exceeded wall-clock limit` mass-kill and 120s silence. Hypothesis with
+high explanatory power: kernel-internal timing (per-task limits, group
+budgets, deadlines, stall arithmetic) reads a settime-movable clock, so
+setting time forward causes mass mis-kills and setting it backward parks
+every deadline in the far future (on the judge that burns the full
+7200s — OJ-critical). Classified as a NEW error class (distinct from the
+cyclictest force-kill class), authorizing one targeted repair round
+under the 2-strikes rule. Wrote binding v3 instructions
+(.hermes/task023-final-closure-run-v3.md): 45-min diagnosis gate on the
+clock_settime family first; ONE bounded fix (preferred: time-setting
+syscall family stops mutating the kernel time base, honest EPERM;
+monotonic+offset only if a few lines) plus a monotonic-source audit of
+all watchdog/limit/deadline paths; then settime gate -> cyclictest pair
+gate -> LA full -> first RV full; 4h hard wall; stall at same OR
+different case both mean STOP and close blocked (third error class =
+TASK-030 systemic work). Updated the TASK-023 card (USER DECISION v3,
+status pending) and the sentinel brief §1 with the v3 signal table
+(including the broad-loop VIOLATION response). Full settime semantics
+routed onward to TASK-029/030.
+Commands: queue/brief edits via scripted patch; dispatch + local Codex
+continues the watch per the brief.
+Result: v3 dispatched with a falsifiable hypothesis, bounded repair, and
+deterministic 4h ending; local Codex owns the watch.
+AI usage note: Claude (Fable 5) performed failure analysis, repair
+authorization, and instruction design under user direction; no kernel
+code touched on the Mac side.
+Commit: pending

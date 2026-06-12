@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: blocked
+Status: pending
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1872,6 +1872,24 @@ matches: 0. Per the binding failure rule, no RV full was run, no kernel
 repair was attempted, TASK-024 was not started, and OJ resubmission remains
 blocked. Evidence: `/tmp/task023-final-v2-logs/la-full-v2.log` and
 `review_packets/2026-06-12-TASK-023-closure.md`.
+
+USER DECISION v3 (2026-06-12 ~19:30 CST): the v2 stall is a NEW error
+class — `clock_settime03` REALLY SETS the system clock, and the failure
+chain (`task 18443 syscall 260 exceeded wall-clock limit` mass-kill, then
+120s silence) matches kernel-internal timing reading a settime-movable
+clock: time set forward => mass mis-kills; time set backward => every
+deadline lands in the far future and never fires (on the judge this
+burns the full 7200s — OJ-critical). One targeted repair round is
+authorized under the 2-strikes rule via binding file
+`.hermes/task023-final-closure-run-v3.md`: diagnose first (45min gate on
+the clock_settime family), then ONE bounded fix (preferred: the
+time-setting syscall family stops mutating the kernel time base, EPERM
+honest-fail; or a few-line monotonic+offset split), audit
+watchdog/limit/deadline clock sources, then settime gate -> cyclictest
+pair gate -> LA full -> first RV full, 4h hard wall. A stall at the SAME
+case again, or at a DIFFERENT case, both mean STOP and close blocked
+(third error class = TASK-030 systemic work). Full settime semantics
+(proper monotonic+offset) is routed to TASK-029/030 as follow-up.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
