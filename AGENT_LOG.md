@@ -18,6 +18,25 @@ Commit:
 
 ## Log
 
+2026-06-13 01:18 CST
+Agent: Local Codex duty automation
+Task: TASK-030-A2-v3 escalation
+Actions: Refreshed `TASK-030-20260613-004736` after progress showed stale
+remote state and SSH reset. The run process had ended, and its acceptance
+report says blocked: A2-v3 committed WIP `f2a6704`, completed build evidence,
+but exhausted both allowed LA Step-2 iterations. `pthread_exit_cancel` remains
+the same LA futex/cancel stall class, while `pthread_cancel_sem_wait` moved
+from stall to user crash `status 139`. Matched RUNBOOK E4, froze relay, wrote
+`.hermes/ESCALATION-FOR-CLAUDE.md`, and notified the user.
+Commands: `scripts/hermes-status-from-run.sh TASK-030-20260613-004736`;
+inspect `.hermes/runs/TASK-030-20260613-004736/codex.log`; remove
+`.hermes/autopilot.enabled`; `osascript` notification.
+Result: escalated to Claude for LA signal-frame/futex strategy; no kernel code
+written locally and no OJ submission made.
+AI usage note: Codex duty session triaged the completed remote run and executed
+the RUNBOOK E4 escalation path.
+Commit: pending
+
 2026-06-13 00:33 CST
 Agent: Local Codex duty automation
 Task: TASK-030-A2-v2 escalation

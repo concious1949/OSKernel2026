@@ -1,0 +1,6 @@
+## 2026-06-13 01:18 CST TASK-030-A2-v3 blocked on LA signal-frame/futex semantics
+1. What happened: TASK-030-A2-v3 exhausted both allowed Step-2 iterations; `pthread_exit_cancel` still stalls in the LA futex/cancel path, and `pthread_cancel_sem_wait` moved from stall to user crash `status 139`.
+2. Evidence: `.hermes/runs/TASK-030-20260613-004736/codex.log`; refreshed status at `2026-06-13 01:18:43 CST`; committed WIP `f2a6704`; logs `/tmp/task030-a2v3-logs/la-two-cancel.log` and `/tmp/task030-a2v3-logs/la-two-cancel-iter2.log`.
+3. Taxonomy check: E4 applies because the run closed blocked after following `.hermes/task030-a2v3-la-align.md`; its Step-2 budget is exhausted and a third LA repair iteration is forbidden.
+4. What was already tried: Step 0 rescue/WIP commit of the proven RV cancel delivery asset; Step 1 side-by-side LA diagnosis; Step 2 LA alignment attempts around pending-signal futex wakeup and sigreturn/interrupted-syscall return semantics.
+5. Current safe state: relay frozen by removing `.hermes/autopilot.enabled`; no OJ submission was made; local Codex did not write kernel code; staged sdcard masters remain read-only; `f2a6704` is local and needs push when GitLab/SSH are available.
