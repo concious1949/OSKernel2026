@@ -32,9 +32,9 @@ impl UserTaskContainer {
     }
 
     pub fn sys_chdir(&self, path_ptr: UserRef<i8>) -> SysResult {
-        let path = path_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded(path_ptr)?;
         debug!("sys_chdir @ path: {}", path);
-        let new_dir = self.task.fd_open(AT_FDCWD, path, OpenFlags::RDONLY)?;
+        let new_dir = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
         match new_dir.file_type()? {
             fs::FileType::Directory => {
                 self.task.pcb.lock().curr_dir = new_dir;
@@ -73,19 +73,10 @@ impl UserTaskContainer {
             "sys_execve @ filename: {} args: {:?}: envp: {:?}",
             filename, args, envp
         );
-        // TODO: use map_err insteads of unwrap and unsafe code.
-        let filename = filename.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let args = args
-            .slice_until_valid(|x| x.is_valid())
-            .into_iter()
-            .map(|x| x.get_cstr().unwrap().to_string())
-            .collect();
+        let filename = self.read_user_cstr_bounded(filename)?;
+        let args = self.read_user_cstr_array_bounded(args)?;
         debug!("test1: envp: {:?}", envp);
-        let envp: Vec<String> = envp
-            .slice_until_valid(|x| x.is_valid())
-            .into_iter()
-            .map(|x| x.get_cstr().unwrap().to_string())
-            .collect();
+        let envp = self.read_user_cstr_array_bounded(envp)?;
         debug!(
             "sys_execve @ filename: {} args: {:?}: envp: {:?}",
             filename, args, envp
@@ -213,6 +204,7 @@ impl UserTaskContainer {
                 "wait ok: {}  waiter: {}",
                 child_task.task_id, self.task.task_id
             );
+            child_task.cleanup_resources_after_exit();
             // release the task resources
             self.task
                 .pcb
@@ -220,10 +212,10 @@ impl UserTaskContainer {
                 .children
                 .retain(|x| x.task_id != child_task.task_id);
             child_task.release();
-            debug!("wait pid: {}", child_task.exit_code().unwrap());
+            debug!("wait pid: {}", child_task.final_exit_code().unwrap());
 
             if status.is_valid() {
-                status.write((child_task.exit_code().unwrap() as i32) << 8);
+                status.write((child_task.final_exit_code().unwrap() as i32) << 8);
             }
             Ok(child_task.task_id)
         } else if options == 1 {
@@ -235,10 +227,11 @@ impl UserTaskContainer {
                 .iter()
                 .find(|x| x.task_id == pid as usize || pid == -1)
                 .cloned();
-            let exit = child_task.clone().map_or(None, |x| x.exit_code());
+            let exit = child_task.clone().map_or(None, |x| x.final_exit_code());
             match exit {
                 Some(t1) => {
                     let child_task = child_task.unwrap();
+                    child_task.cleanup_resources_after_exit();
                     // Release task.
                     self.task
                         .pcb
@@ -290,7 +283,8 @@ impl UserTaskContainer {
     }
 
     /// sys_getpid() 获取进程 id
-    pub fn sys_getpid(&self) -> SysResult {
+    pub async fn sys_getpid(&self) -> SysResult {
+        yield_now().await;
         Ok(self.task.process_id)
     }
 

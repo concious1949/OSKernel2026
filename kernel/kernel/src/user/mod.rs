@@ -1,9 +1,8 @@
 use crate::tasks::UserTaskControlFlow;
 use crate::tasks::{MapTrack, MemType, UserTask};
-use crate::utils::hexdump;
 use alloc::sync::Arc;
 use devices::PAGE_SIZE;
-use executor::{AsyncTask, TaskId};
+use executor::{yield_now, AsyncTask, TaskId};
 use libc_types::signal::SignalNum;
 use log::{debug, warn};
 use polyhal::timer::get_ticks;
@@ -26,7 +25,7 @@ pub struct UserTaskContainer {
 /// copy page or remap page.
 pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
     warn!(
-        "store/instruction page fault @ {:#x} vaddr: {} paddr: {:?} task_id: {}",
+        "user memory fault @ {:#x} vaddr: {} paddr: {:?} task_id: {}",
         cx_ref[TrapFrameArgs::SEPC],
         vaddr,
         task.page_table.translate(vaddr),
@@ -85,18 +84,39 @@ impl UserTaskContainer {
     /// Handle user interrupt.
     pub async fn handle_syscall(&self, cx_ref: &mut TrapFrame) -> UserTaskControlFlow {
         let ustart = get_ticks();
-        if matches!(run_user_task(cx_ref), EscapeReason::SysCall) {
+        #[cfg(target_arch = "loongarch64")]
+        {
+            cx_ref.prmd = (cx_ref.prmd & !0b111) | 0b111;
+        }
+        let reason = run_user_task(cx_ref);
+        self.task.check_wall_deadline();
+        if self.task.exit_code().is_some() {
+            return UserTaskControlFlow::Break;
+        }
+        if matches!(reason, EscapeReason::Timer) && self.task.wall_deadline_fired() {
+            yield_now().await;
+            return UserTaskControlFlow::Break;
+        }
+        if matches!(reason, EscapeReason::SysCall) {
             self.task
                 .inner_map(|inner| inner.tms.utime += (get_ticks() - ustart) as u64);
 
             let sstart = get_ticks();
 
             cx_ref.syscall_ok();
+            self.task.check_wall_deadline();
+            if self.task.exit_code().is_some() {
+                return UserTaskControlFlow::Break;
+            }
             let result = self
                 .syscall(cx_ref[TrapFrameArgs::SYSCALL], cx_ref.args())
                 .await
                 .map_or_else(|e| -e.into_raw() as isize, |x| x as isize)
                 as usize;
+            self.task.check_wall_deadline();
+            if self.task.exit_code().is_some() {
+                return UserTaskControlFlow::Break;
+            }
 
             debug!(
                 "[task {}] syscall result: {}",
@@ -137,21 +157,9 @@ pub fn task_ilegal(task: &Arc<UserTask>, vaddr: VirtAddr, cx_ref: &mut TrapFrame
             }
             None => {
                 task.tcb.write().signal.insert(SignalNum::ILL);
-                unsafe {
-                    hexdump(
-                        core::slice::from_raw_parts_mut(vaddr.raw() as _, 0x1000),
-                        vaddr.raw(),
-                    );
-                }
             }
         };
     } else {
         task.tcb.write().signal.insert(SignalNum::ILL);
-        unsafe {
-            hexdump(
-                core::slice::from_raw_parts_mut(vaddr.raw() as _, 0x1000),
-                vaddr.raw(),
-            );
-        }
     }
 }

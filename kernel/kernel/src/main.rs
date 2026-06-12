@@ -33,6 +33,7 @@ mod watchdog;
 use crate::tasks::current_user_task;
 use crate::user::task_ilegal;
 use core::hint::spin_loop;
+#[cfg(not(target_arch = "loongarch64"))]
 use core::time::Duration;
 use devices::{self, get_int_device, PAGE_SIZE, VIRT_ADDR_START};
 use executor::current_task;
@@ -41,6 +42,7 @@ use libc_types::fcntl::OpenFlags;
 use polyhal::common::PageAlloc;
 use polyhal::irq::IRQ;
 use polyhal::mem::{get_fdt, get_mem_areas};
+#[cfg(not(target_arch = "loongarch64"))]
 use polyhal::timer::{current_time, set_next_timer};
 use polyhal::{va, PhysAddr};
 use polyhal_trap::trap::TrapType;
@@ -48,6 +50,23 @@ use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
 use runtime::frame::{frame_alloc_persist, frame_unalloc};
 use tasks::UserTask;
 use user::user_cow_int;
+
+#[cfg(target_arch = "loongarch64")]
+fn arm_watchdog_tick() {
+    use core::arch::asm;
+
+    let freq = polyhal::timer::get_freq();
+    let ticks = (freq / 100).max(4) & !3;
+    let value = ((ticks >> 2) << 2) | 1;
+    unsafe {
+        asm!("csrwr {}, 0x41", in(reg) value, options(nostack));
+    }
+}
+
+#[cfg(not(target_arch = "loongarch64"))]
+fn arm_watchdog_tick() {
+    set_next_timer(current_time() + Duration::from_millis(10));
+}
 
 pub struct PageAllocImpl;
 
@@ -94,8 +113,9 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
             }
         }
         TrapType::Timer => {
-            set_next_timer(current_time() + Duration::from_millis(10));
+            arm_watchdog_tick();
             watchdog::check_global_deadline_from_timer();
+            watchdog::check_user_task_deadlines_from_timer();
         }
         TrapType::IllegalInstruction(addr) => {
             if addr > VIRT_ADDR_START {
@@ -194,6 +214,7 @@ fn main(hart_id: usize) {
 
     // enable interrupts
     IRQ::int_enable();
+    arm_watchdog_tick();
 
     // init kernel threads and async executor
     tasks::init();

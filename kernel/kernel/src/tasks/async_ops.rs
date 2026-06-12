@@ -22,7 +22,9 @@ impl Future for WaitPid {
         let res = inner
             .children
             .iter()
-            .find(|x| (self.1 == -1 || x.task_id == self.1 as usize) && x.exit_code().is_some())
+            .find(|x| {
+                (self.1 == -1 || x.task_id == self.1 as usize) && x.final_exit_code().is_some()
+            })
             .cloned();
         drop(inner);
         match res {
@@ -56,6 +58,13 @@ pub fn in_futex(futex_table: Arc<Mutex<FutexTable>>, task_id: usize) -> bool {
         .is_some()
 }
 
+fn remove_from_futex(futex_table: &Arc<Mutex<FutexTable>>, task_id: usize) {
+    let mut futex_table = futex_table.lock();
+    for queue in futex_table.values_mut() {
+        queue.retain(|queued| *queued != task_id);
+    }
+}
+
 pub struct WaitFutex(pub Arc<Mutex<FutexTable>>, pub usize);
 
 impl Future for WaitFutex {
@@ -64,22 +73,14 @@ impl Future for WaitFutex {
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
         let task = current_user_task();
         if task.is_killed() {
-            self.0
-                .lock()
-                .values_mut()
-                .find(|x| x.contains(&self.1))
-                .map(|x| x.retain(|x| *x != self.1));
+            remove_from_futex(&self.0, self.1);
             return Poll::Ready(Err(Errno::EINTR));
         }
         let signal = task.tcb.read().signal.clone();
         match in_futex(self.0.clone(), self.1) {
             true => {
                 if !signal.is_empty(None) {
-                    self.0
-                        .lock()
-                        .values_mut()
-                        .find(|x| x.contains(&self.1))
-                        .map(|x| x.retain(|x| *x != self.1));
+                    remove_from_futex(&self.0, self.1);
                     Poll::Ready(Err(Errno::EINTR))
                 } else {
                     Poll::Pending

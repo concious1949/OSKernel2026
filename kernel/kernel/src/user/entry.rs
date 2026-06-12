@@ -24,7 +24,7 @@ impl UserTaskContainer {
         if timer.next > timer.last {
             let now: TimeVal = current_time().into();
             if now >= timer.next {
-                self.task.tcb.write().signal.has(SignalNum::ALRM);
+                self.task.tcb.write().signal.insert(SignalNum::ALRM);
                 timer.last = timer.next;
             }
         }
@@ -102,6 +102,9 @@ impl UserTaskContainer {
         }
 
         debug!("exit_task: {}", self.task.get_task_id());
+        if let Some(exit_code) = self.task.exit_code() {
+            self.task.exit(exit_code);
+        }
         boot_page_table().change();
     }
 }

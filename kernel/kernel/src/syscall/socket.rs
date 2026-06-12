@@ -19,6 +19,7 @@ use sync::Lazy;
 use syscalls::Errno;
 
 type Socket = socket::Socket;
+const SOCKET_IO_CHUNK: usize = 16 * 1024;
 
 #[derive(Debug)]
 pub struct NetMod;
@@ -49,7 +50,7 @@ struct SocketAddr {
     sa_data: [u8; 14],
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct SocketAddrIn {
     family: u16,
@@ -114,7 +115,7 @@ impl UserTaskContainer {
             "[task {}] sys_bind @ socket: {:#x}, addr_ptr: {}, address_len: {:#x}",
             self.tid, socket_fd, addr_ptr, address_len
         );
-        let socket_addr = addr_ptr.read();
+        let socket_addr = self.read_user_value(addr_ptr)?;
         debug!("try to bind {:?} to socket {}", socket_addr, socket_fd);
         let socket = self
             .task
@@ -136,16 +137,12 @@ impl UserTaskContainer {
         match socket.net_type {
             NetType::STEAM => {
                 if net_server.tcp_is_used(port) {
-                    let sock = socket.reuse(port);
-                    self.task.set_fd(socket_fd, File::new_dev(Arc::new(sock)));
-                    return Ok(0);
+                    return Err(Errno::EADDRINUSE);
                 }
             }
             NetType::DGRAME => {
                 if net_server.udp_is_used(port) {
-                    let sock = socket.reuse(port);
-                    self.task.set_fd(socket_fd, File::new_dev(Arc::new(sock)));
-                    return Ok(0);
+                    return Err(Errno::EADDRINUSE);
                 }
             }
             NetType::RAW => {}
@@ -234,19 +231,32 @@ impl UserTaskContainer {
             .downcast_arc::<Socket>()
             .map_err(|_| Errno::EINVAL)?;
 
-        let socket_addr = socket_addr.read();
+        let socket_addr = self.read_user_value(socket_addr)?;
         let remote = SocketAddrV4::new(socket_addr.addr, socket_addr.in_port.to_be());
-        loop {
-            if let Some(result) = self.socket_killed_result() {
-                return result;
-            }
-            match socket.inner.clone().connect(remote) {
-                Err(NetServerError::Blocking) => {}
-                _ => break,
-            }
-            yield_now().await;
+        if let Some(result) = self.socket_killed_result() {
+            return result;
         }
-        Ok(0)
+        let local_ip = socket
+            .inner
+            .get_local()
+            .map(|addr| *addr.ip())
+            .unwrap_or_else(|_| NET_SERVER.get_local_ip());
+        if socket.net_type == NetType::STEAM
+            && !remote.ip().is_loopback()
+            && !remote.ip().is_unspecified()
+            && *remote.ip() != local_ip
+        {
+            return Err(Errno::ENETUNREACH);
+        }
+        socket
+            .inner
+            .clone()
+            .connect(remote)
+            .map(|_| 0)
+            .map_err(|err| match err {
+                NetServerError::Blocking => Errno::ECONNREFUSED,
+                _ => Errno::EINVAL,
+            })
     }
 
     pub async fn sys_recvfrom(
@@ -262,7 +272,7 @@ impl UserTaskContainer {
             "[task {}] sys_recvfrom @ socket_fd: {:#x}, buffer_ptr: {}, len: {:#x}, flags: {:#x}, addr: {:#x?}, addr_len: {:#x?}", 
             self.tid, socket_fd, buffer_ptr, len, flags, addr, addr_len
         );
-        let buffer = buffer_ptr.slice_mut_with_len(len);
+        let buffer = buffer_ptr.slice_mut_with_len(cmp::min(len, SOCKET_IO_CHUNK));
         let file = self.task.get_fd(socket_fd).ok_or(Errno::EINVAL)?;
         let socket = file
             .get_bare_file()
@@ -287,6 +297,7 @@ impl UserTaskContainer {
         };
         let rlen = cmp::min(data.len(), buffer.len());
         buffer[..rlen].copy_from_slice(&data[..rlen]);
+        socket::note_socket_dequeue(data.len());
 
         if addr.is_valid() {
             addr.with_mut(|socket_addr| {
@@ -406,7 +417,7 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_sendto(
+    pub async fn sys_sendto(
         &self,
         socket_fd: usize,
         buffer_ptr: UserRef<u8>,
@@ -419,7 +430,7 @@ impl UserTaskContainer {
             "[task {}] sys_send @ socket_fd: {:#x}, buffer_ptr: {}, len: {:#x}, flags: {:#x}",
             self.tid, socket_fd, buffer_ptr, len, flags
         );
-        let buffer = buffer_ptr.slice_mut_with_len(len);
+        let buffer = buffer_ptr.slice_mut_with_len(cmp::min(len, SOCKET_IO_CHUNK));
         let socket = self
             .task
             .get_fd(socket_fd)
@@ -445,7 +456,7 @@ impl UserTaskContainer {
         }
 
         let remote = if addr_ptr.is_valid() {
-            let socket_addr = addr_ptr.read();
+            let socket_addr = self.read_user_value(addr_ptr)?;
             Some(SocketAddrV4::new(
                 socket_addr.addr,
                 socket_addr.in_port.to_be(),
@@ -454,7 +465,14 @@ impl UserTaskContainer {
             None
         };
 
+        while socket::socket_queue_full() {
+            if let Some(result) = self.socket_killed_result() {
+                return result;
+            }
+            yield_now().await;
+        }
         let wlen = socket.inner.sendto(buffer, remote).map_err(|_| Errno::EIO)?;
+        socket::note_socket_enqueue(wlen);
         Ok(wlen)
     }
 

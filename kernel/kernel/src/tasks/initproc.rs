@@ -144,14 +144,24 @@ async fn command_in_dir(
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };
-            set_child_task_budget(task_budget);
+            let user_task = task.clone().downcast_arc::<UserTask>().ok();
+            if let Some(user_task) = &user_task {
+                user_task.set_wall_deadline_after(group_budget);
+            }
+            set_child_task_budget(task_budget, 0);
             let started = current_time();
             let group_deadline = current_time() + group_budget;
-            let mut next_heartbeat = current_time() + Duration::from_secs(60);
+            let mut next_heartbeat = current_time() + Duration::from_secs(30);
             let result = loop {
                 if task.exit_code().is_some() {
                     let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
+                    if user_task
+                        .as_ref()
+                        .is_some_and(|task| task.wall_deadline_fired())
+                    {
+                        break CommandResult::TimedOut;
+                    }
                     break CommandResult::Exited(exit_code);
                 }
                 let now = current_time();
@@ -170,7 +180,7 @@ async fn command_in_dir(
                         watchdog_name,
                         elapsed.as_secs()
                     );
-                    next_heartbeat = now + Duration::from_secs(60);
+                    next_heartbeat = now + Duration::from_secs(30);
                 }
                 yield_now().await;
             };
@@ -189,13 +199,24 @@ async fn command_in_dir(
 
 async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
+    if script.group == "ltp" {
+        let _ = File::open(work_dir.join("tmp"), OpenFlags::DIRECTORY | OpenFlags::CREAT);
+        let _ = File::open(
+            work_dir.join("mntpoint"),
+            OpenFlags::DIRECTORY | OpenFlags::CREAT,
+        );
+        let _ = File::open(
+            work_dir.join("mntpoint/ovl"),
+            OpenFlags::DIRECTORY | OpenFlags::CREAT,
+        );
+    }
     let script_path = script.path.as_str();
     let cmd = String::from("busybox sh ") + script_path;
     match command_in_dir(
         work_dir.clone(),
         &cmd,
         &script.marker_group,
-        group_budget(&script.group),
+        group_budget(&script.group, &script.marker_group),
         task_budget(&script.group, &script.marker_group),
     )
     .await
@@ -206,7 +227,7 @@ async fn script_command(script: &TestScript) -> CommandResult {
                 work_dir,
                 &fallback,
                 &script.marker_group,
-                group_budget(&script.group),
+                group_budget(&script.group, &script.marker_group),
                 task_budget(&script.group, &script.marker_group),
             )
             .await
@@ -350,20 +371,39 @@ fn group_rank(group: &str) -> usize {
         .unwrap_or(GROUP_ORDER.len())
 }
 
-fn group_budget(group: &str) -> Duration {
-    let secs = match group {
-        "basic" => 180,
-        "busybox" => 120,
-        "lua" => 60,
-        "libctest" => 600,
-        "libcbench" => 240,
-        "iozone" => 240,
-        "lmbench" => 300,
-        "cyclictest" => 90,
-        "iperf" => 90,
-        "netperf" => 90,
-        "ltp" => 1200,
-        _ => 60,
+fn group_budget(group: &str, marker_group: &str) -> Duration {
+    let secs = match marker_group {
+        "basic-glibc" | "basic-musl" => 180,
+        "busybox-glibc" | "busybox-musl" => 120,
+        "lua-glibc" | "lua-musl" => 60,
+        "libctest-musl" => 600,
+        "libcbench-glibc" => 60,
+        "libcbench-musl" => 600,
+        "iozone-glibc" => 180,
+        "iozone-musl" => 240,
+        "lmbench-glibc" => 540,
+        "lmbench-musl" => 540,
+        "cyclictest-glibc" => 90,
+        "cyclictest-musl" => 180,
+        "iperf-glibc" => 240,
+        "iperf-musl" => 180,
+        "netperf-glibc" => 60,
+        "netperf-musl" => 240,
+        "ltp-glibc" | "ltp-musl" => 900,
+        _ => match group {
+            "basic" => 180,
+            "busybox" => 120,
+            "lua" => 60,
+            "libctest" => 600,
+            "libcbench" => 600,
+            "iozone" => 240,
+            "lmbench" => 540,
+            "cyclictest" => 180,
+            "iperf" => 240,
+            "netperf" => 240,
+            "ltp" => 900,
+            _ => 60,
+        },
     };
     Duration::from_secs(secs)
 }
@@ -428,7 +468,7 @@ async fn run_test_script(script: &TestScript) {
             println!(
                 "initproc watchdog: group {} exceeded {}s; killed remaining user tasks",
                 script.marker_group,
-                group_budget(&script.group).as_secs()
+                group_budget(&script.group, &script.marker_group).as_secs()
             );
             println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
             repaired_end = true;

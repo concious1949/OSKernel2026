@@ -107,8 +107,8 @@ impl UserTaskContainer {
             log_type, buf, len
         );
         if buf.is_valid() {
-            let path = buf.get_cstr().expect("can't log file to control");
-            println!("{}", path);
+            let text = self.read_user_cstr_bounded_len(UserRef::<i8>::from(buf.addr()), len)?;
+            println!("{}", text);
         }
         Ok(0)
     }

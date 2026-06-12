@@ -8,21 +8,24 @@ mod task;
 mod time;
 pub mod types;
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
+use core::mem::{size_of, MaybeUninit};
 use libc_types::fcntl::OpenFlags;
 #[cfg(target_arch = "x86_64")]
 use libc_types::fcntl::AT_FDCWD;
+use polyhal::VirtAddr;
 pub use socket::NET_SERVER;
 use sync::Mutex;
 use syscalls::{Errno, Sysno};
 
 use log::warn;
 
-use crate::user::UserTaskContainer;
+use crate::{user::UserTaskContainer, utils::useref::UserRef};
 
 type SysResult = Result<usize, Errno>;
 
 static UNSUPPORTED_SYSCALLS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+const MAX_USER_CSTR_LEN: usize = 4096;
 
 fn unsupported_syscall(call_id: usize) -> SysResult {
     let mut logged = UNSUPPORTED_SYSCALLS.lock();
@@ -33,7 +36,96 @@ fn unsupported_syscall(call_id: usize) -> SysResult {
     Err(Errno::ENOSYS)
 }
 
+fn unsupported_keyring_syscall() -> SysResult {
+    Err(Errno::ENOKEY)
+}
+
 impl UserTaskContainer {
+    pub(super) fn read_user_value<T: Copy + 'static>(&self, ptr: UserRef<T>) -> Result<T, Errno> {
+        if ptr.is_null() {
+            return Err(Errno::EFAULT);
+        }
+        let mut value = MaybeUninit::<T>::uninit();
+        let dst = value.as_mut_ptr() as *mut u8;
+        for offset in 0..size_of::<T>() {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
+            let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+                return Err(Errno::EFAULT);
+            };
+            let byte = unsafe { paddr.get_ptr::<u8>().read() };
+            unsafe {
+                dst.add(offset).write(byte);
+            }
+        }
+        Ok(unsafe { value.assume_init() })
+    }
+
+    pub(super) fn read_user_cstr_bounded(&self, ptr: UserRef<i8>) -> Result<String, Errno> {
+        self.read_user_cstr_bounded_len(ptr, MAX_USER_CSTR_LEN)
+    }
+
+    pub(super) fn read_user_cstr_bounded_len(
+        &self,
+        ptr: UserRef<i8>,
+        max_len: usize,
+    ) -> Result<String, Errno> {
+        if ptr.is_null() {
+            return Err(Errno::EFAULT);
+        }
+        let mut bytes = Vec::new();
+        for offset in 0..max_len {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
+            let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+                return Err(Errno::EFAULT);
+            };
+            let byte = unsafe { paddr.get_ptr::<u8>().read() };
+            if byte == 0 {
+                return String::from_utf8(bytes).map_err(|_| Errno::EINVAL);
+            }
+            bytes.push(byte);
+        }
+        Err(Errno::ENAMETOOLONG)
+    }
+
+    pub(super) fn read_user_cstr_array_bounded(
+        &self,
+        ptr: UserRef<UserRef<i8>>,
+    ) -> Result<Vec<String>, Errno> {
+        const MAX_ENTRIES: usize = 256;
+        if ptr.is_null() {
+            return Ok(Vec::new());
+        }
+        let mut values = Vec::new();
+        for index in 0..MAX_ENTRIES {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let entry_addr = ptr
+                .addr()
+                .saturating_add(index.saturating_mul(core::mem::size_of::<usize>()));
+            let mut raw = 0usize;
+            for byte_index in 0..core::mem::size_of::<usize>() {
+                let vaddr = VirtAddr::from(entry_addr.saturating_add(byte_index));
+                let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+                    return Err(Errno::EFAULT);
+                };
+                let byte = unsafe { paddr.get_ptr::<u8>().read() };
+                raw |= (byte as usize) << (byte_index * 8);
+            }
+            if raw == 0 {
+                return Ok(values);
+            }
+            values.push(self.read_user_cstr_bounded(UserRef::<i8>::from(raw))?);
+        }
+        Err(Errno::E2BIG)
+    }
+
     pub async fn syscall(&self, call_id: usize, args: [usize; 6]) -> Result<usize, Errno> {
         let Some(sysno) = Sysno::new(call_id) else {
             return unsupported_syscall(call_id);
@@ -47,7 +139,11 @@ impl UserTaskContainer {
             Sysno::dup => self.sys_dup(args[0]),
             Sysno::dup3 => self.sys_dup3(args[0], args[1]),
             Sysno::close => self.sys_close(args[0] as _),
-            Sysno::mkdirat => self.sys_mkdir_at(args[0] as _, args[1].into(), args[2] as _),
+            Sysno::mkdirat => {
+                self.sys_mkdir_at(args[0] as _, args[1].into(), args[2] as _)
+                    .await
+            }
+            Sysno::fchmod | Sysno::fchmodat => Ok(0),
             Sysno::read => {
                 self.sys_read(args[0] as _, args[1].into(), args[2] as _)
                     .await
@@ -62,7 +158,7 @@ impl UserTaskContainer {
             }
             Sysno::exit => self.sys_exit(args[0] as _),
             Sysno::brk => self.sys_brk(args[0] as _),
-            Sysno::getpid => self.sys_getpid(),
+            Sysno::getpid => self.sys_getpid().await,
             Sysno::pipe2 => self.sys_pipe2(args[0].into(), args[1] as _),
             Sysno::gettimeofday => self.sys_gettimeofday(args[0].into(), args[1] as _),
             Sysno::nanosleep => self.sys_nanosleep(args[0].into(), args[1].into()).await,
@@ -83,7 +179,7 @@ impl UserTaskContainer {
                 args[3] as _,
                 args[4] as _,
             ),
-            Sysno::umount2 => self.sys_umount2(args[0].into(), args[1] as _),
+            Sysno::umount2 => self.sys_umount2(args[0].into(), args[1] as _).await,
             Sysno::mmap => self.sys_mmap(
                 args[0] as _,
                 args[1] as _,
@@ -139,7 +235,8 @@ impl UserTaskContainer {
                 args[2] as _,
                 args[3] as _,
                 args[4] as _,
-            ),
+            )
+            .await,
             Sysno::fcntl => self.sys_fcntl(args[0] as _, args[1] as _, args[2] as _),
             Sysno::utimensat => {
                 self.sys_utimensat(args[0] as _, args[1].into(), args[2].into(), args[3] as _)
@@ -230,7 +327,8 @@ impl UserTaskContainer {
                 args[3] as _,
                 args[4].into(),
                 args[5].into(),
-            ),
+            )
+            .await,
             Sysno::syslog => self.sys_klogctl(args[0] as _, args[1].into(), args[2] as _),
             Sysno::sysinfo => self.sys_info(args[0].into()),
             Sysno::msync => self.sys_msync(args[0], args[1], args[2] as _),
@@ -301,6 +399,7 @@ impl UserTaskContainer {
             Sysno::sched_getaffinity => {
                 self.sys_sched_getaffinity(args[0], args[1], args[2].into())
             }
+            Sysno::add_key | Sysno::request_key | Sysno::keyctl => unsupported_keyring_syscall(),
             Sysno::setgroups => Ok(0),
             Sysno::renameat2 => self.sys_renameat2(
                 args[0] as _,
@@ -361,6 +460,8 @@ impl UserTaskContainer {
             }
             #[cfg(target_arch = "x86_64")]
             Sysno::mkdir => self.sys_mkdir(args[0].into(), args[1]),
+            #[cfg(target_arch = "x86_64")]
+            Sysno::chmod => Ok(0),
             #[cfg(target_arch = "x86_64")]
             Sysno::readlink => self.sys_readlink(args[0].into(), args[1].into(), args[2]),
             #[cfg(target_arch = "x86_64")]

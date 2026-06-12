@@ -78,9 +78,12 @@ impl Executor {
         let task = TASK_QUEUE.lock().pop_front();
         if let Some(task_item) = task {
             let AsyncTaskItem { task, mut future } = task_item;
-            if task.get_task_type() != TaskType::BlankKernel && task.exit_code().is_some() {
-                TASK_MAP.lock().remove(&task.get_task_id());
-                return;
+            if task.get_task_type() != TaskType::BlankKernel {
+                if let Some(exit_code) = task.exit_code() {
+                    task.exit(exit_code);
+                    TASK_MAP.lock().remove(&task.get_task_id());
+                    return;
+                }
             }
 
             task.before_run();
@@ -95,9 +98,13 @@ impl Executor {
             match future.as_mut().poll(&mut context) {
                 Poll::Ready(()) => {} // task done
                 Poll::Pending => {
-                    if task.get_task_type() != TaskType::BlankKernel && task.exit_code().is_some()
-                    {
-                        TASK_MAP.lock().remove(&task.get_task_id());
+                    if task.get_task_type() != TaskType::BlankKernel {
+                        if let Some(exit_code) = task.exit_code() {
+                            task.exit(exit_code);
+                            TASK_MAP.lock().remove(&task.get_task_id());
+                        } else {
+                            TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task });
+                        }
                     } else {
                         TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task });
                     }

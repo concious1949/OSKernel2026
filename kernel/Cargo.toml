@@ -9,6 +9,7 @@ members = [
     "crates/executor",
     "crates/runtime",
     "crates/libc-types",
+    "crates/polyhal-trap",
     "crates/sync",
 
     # 文件系统
@@ -61,4 +62,4 @@ syscalls = { git = "https://github.com/jasonwhite/syscalls.git", default-feature
 [patch.crates-io]
 # polyhal = { path = "../polyhal/polyhal" }
 # polyhal-boot = { path = "../polyhal/polyhal-boot" }
-# polyhal-trap = { path = "../polyhal/polyhal-trap" }
+polyhal-trap = { path = "crates/polyhal-trap" }

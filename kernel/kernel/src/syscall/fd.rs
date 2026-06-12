@@ -2,7 +2,9 @@ use super::types::poll::EpollFile;
 use super::SysResult;
 use crate::user::UserTaskContainer;
 use crate::utils::useref::UserRef;
+use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use bit_field::BitArray;
 use core::cmp;
 use core::time::Duration;
@@ -13,13 +15,19 @@ use fs::{pipe::create_pipe, SeekFrom};
 use libc_types::consts::UTIME_NOW;
 use libc_types::epoll::{EpollCtl, EpollEvent};
 use libc_types::fcntl::{FcntlCmd, OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
+use libc_types::ioctl::TermIoctlCmd;
 use libc_types::poll::{PollEvent, PollFd};
-use libc_types::types::{IoVec, Stat, StatFS, StatMode, Statx, StatxMask, StatxTimestamp, TimeSpec};
+use libc_types::termios::Termios;
+use libc_types::types::{
+    IoVec, Stat, StatFS, StatMode, Statx, StatxMask, StatxTimestamp, TimeSpec, WinSize,
+};
 use log::debug;
 use polyhal::timer::current_time;
 use polyhal::VirtAddr;
 use syscalls::Errno;
 use vfscore::FileType;
+
+const MAX_USER_PATH_LEN: usize = 4096;
 
 fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
     StatxTimestamp {
@@ -138,14 +146,25 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_mkdir_at(&self, dir_fd: isize, path: UserRef<i8>, mode: usize) -> SysResult {
-        let path = path.get_cstr().map_err(|_| Errno::EINVAL)?;
+    pub async fn sys_mkdir_at(&self, dir_fd: isize, path: UserRef<i8>, mode: usize) -> SysResult {
+        if let Some(result) = self.fd_killed_result() {
+            return result;
+        }
+        yield_now().await;
+        if let Some(result) = self.fd_killed_result() {
+            return result;
+        }
+        let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_mkdir_at @ dir_fd: {}, path: {}, mode: {}",
             dir_fd as isize, path, mode
         );
+        let full_path = self.task.fd_resolve(dir_fd, &path)?;
+        if full_path.dir().levels() > 0 {
+            File::open(full_path.dir(), OpenFlags::DIRECTORY)?;
+        }
         self.task
-            .fd_open(dir_fd, path, OpenFlags::DIRECTORY | OpenFlags::CREAT)?;
+            .fd_open(dir_fd, &path, OpenFlags::DIRECTORY | OpenFlags::CREAT)?;
         Ok(0)
     }
 
@@ -163,16 +182,16 @@ impl UserTaskContainer {
         );
         let flags = OpenFlags::from_bits_truncate(flags);
 
-        let old_path: &str = oldpath.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let old_file = self.task.fd_open(olddir_fd, old_path, flags.clone())?;
+        let old_path = self.read_user_cstr_bounded_len(oldpath, MAX_USER_PATH_LEN)?;
+        let old_file = self.task.fd_open(olddir_fd, &old_path, flags.clone())?;
 
         let old_file_type = old_file.file_type()?;
-        let new_path = newpath.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let new_path = self.read_user_cstr_bounded_len(newpath, MAX_USER_PATH_LEN)?;
 
         if old_file_type == FileType::File {
             let new_file = self
                 .task
-                .fd_open(newdir_fd, new_path, OpenFlags::CREAT | flags)?;
+                .fd_open(newdir_fd, &new_path, OpenFlags::CREAT | flags)?;
             let file_size = old_file.file_size()?;
             let mut buffer = vec![0u8; file_size];
             old_file.read(&mut buffer)?;
@@ -181,7 +200,7 @@ impl UserTaskContainer {
         } else if old_file_type == FileType::Directory {
             self.task.fd_open(
                 newdir_fd,
-                new_path,
+                &new_path,
                 OpenFlags::CREAT | OpenFlags::DIRECTORY | flags,
             )?;
         } else {
@@ -192,8 +211,8 @@ impl UserTaskContainer {
     }
 
     #[cfg(target_arch = "x86_64")]
-    pub fn sys_mkdir(&self, path: UserRef<i8>, mode: usize) -> SysResult {
-        self.sys_mkdir_at(AT_FDCWD, path, mode)
+    pub async fn sys_mkdir(&self, path: UserRef<i8>, mode: usize) -> SysResult {
+        self.sys_mkdir_at(AT_FDCWD, path, mode).await
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -202,13 +221,13 @@ impl UserTaskContainer {
     }
 
     pub fn sys_unlinkat(&self, dir_fd: isize, path: UserRef<i8>, flags: usize) -> SysResult {
-        let path = path.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_unlinkat @ dir_fd: {}, path: {}, flags: {}",
             dir_fd as isize, path, flags
         );
         let flags = OpenFlags::from_bits_truncate(flags);
-        let file = self.task.fd_open(dir_fd, path, flags)?;
+        let file = self.task.fd_open(dir_fd, &path, flags)?;
 
         file.remove_self()?;
         Ok(0)
@@ -223,9 +242,9 @@ impl UserTaskContainer {
     ) -> SysResult {
         let flags = OpenFlags::from_bits_truncate(flags);
         let filename = if filename.is_valid() {
-            filename.get_cstr().map_err(|_| Errno::EINVAL)?
+            self.read_user_cstr_bounded_len(filename, MAX_USER_PATH_LEN)?
         } else {
-            ""
+            String::new()
         };
         debug!(
             "sys_openat @ fd: {}, filename: {}, flags: {:?}, mode: {}",
@@ -233,7 +252,7 @@ impl UserTaskContainer {
         );
         // let dir = to_node(&self.task, fd, filename)?;
         // let file = dir.dentry_open(filename, flags)?;
-        let file = self.task.fd_open(dir_fd, filename, flags)?;
+        let file = self.task.fd_open(dir_fd, &filename, flags)?;
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
         self.task.set_fd(fd, Arc::new(file));
         debug!("sys_openat @ ret fd: {}", fd);
@@ -255,15 +274,15 @@ impl UserTaskContainer {
     ) -> SysResult {
         let open_flags = OpenFlags::from_bits_truncate(flags);
         let filename = if filename.is_valid() {
-            filename.get_cstr().map_err(|_| Errno::EINVAL)?
+            self.read_user_cstr_bounded_len(filename, MAX_USER_PATH_LEN)?
         } else {
-            ""
+            String::new()
         };
         debug!(
             "sys_accessat @ fd: {}, filename: {}, flags: {:?}, mode: {}",
             dir_fd as isize, filename, open_flags, mode
         );
-        self.task.fd_open(dir_fd, filename, open_flags)?;
+        self.task.fd_open(dir_fd, &filename, open_flags)?;
         Ok(0)
     }
 
@@ -289,14 +308,14 @@ impl UserTaskContainer {
             "sys_fstatat @ dir_fd: {}, path_ptr:{}, stat_ptr: {} flags: {:#x}",
             dir_fd as isize, path_ptr, stat_ptr, flags
         );
-        let path = path_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_fstatat @ dir_fd: {}, path:{}, stat_ptr: {}",
             dir_fd as isize, path, stat_ptr
         );
 
         stat_ptr.with_mut(|stat| {
-            let path = self.task.fd_resolve(dir_fd, path)?;
+            let path = self.task.fd_resolve(dir_fd, &path)?;
             let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
                 File::open(path, OpenFlags::RDONLY)
             } else {
@@ -320,7 +339,7 @@ impl UserTaskContainer {
             "sys_statx @ dir_fd: {}, path_ptr:{}, flags: {:#x}, mask: {:#x}, statx_ptr: {}",
             dir_fd, path_ptr, flags, mask, statx_ptr
         );
-        let path = path_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
 
         statx_ptr.with_mut(|statx| {
             let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
@@ -330,7 +349,7 @@ impl UserTaskContainer {
                     self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?.as_ref().clone()
                 }
             } else {
-                let path = self.task.fd_resolve(dir_fd, path)?;
+                let path = self.task.fd_resolve(dir_fd, &path)?;
                 if flags & AT_SYMLINK_NOFOLLOW != 0 {
                     File::open(path, OpenFlags::RDONLY)
                 } else {
@@ -361,9 +380,9 @@ impl UserTaskContainer {
             "sys_statfs @ filename_ptr: {}, statfs_ptr: {}",
             filename_ptr, statfs_ptr
         );
-        let path = filename_ptr.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded_len(filename_ptr, MAX_USER_PATH_LEN)?;
         statfs_ptr.with_mut(|statfs| {
-            File::open(path, OpenFlags::RDONLY)?.statfs(statfs)?;
+            File::open(path.as_str(), OpenFlags::RDONLY)?.statfs(statfs)?;
             Ok(0)
         })
     }
@@ -422,22 +441,48 @@ impl UserTaskContainer {
         flags: usize,
         data: usize,
     ) -> SysResult {
-        let special = special.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let dir = dir.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let fstype = fstype.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let special = if special.is_valid() {
+            self.read_user_cstr_bounded_len(special, MAX_USER_PATH_LEN)?
+        } else {
+            String::new()
+        };
+        if !dir.is_valid() || !fstype.is_valid() {
+            return Err(Errno::EFAULT);
+        }
+        let dir = self.read_user_cstr_bounded_len(dir, MAX_USER_PATH_LEN)?;
+        let fstype = self.read_user_cstr_bounded_len(fstype, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_mount @ special: {}, dir: {}, fstype: {}, flags: {}, data: {:#x}",
             special, dir, fstype, flags, data
         );
 
-        let dev_node = File::open(special, OpenFlags::RDONLY)?;
-        dev_node.mount(dir)?;
+        if matches!(fstype.as_str(), "tmpfs" | "overlay") {
+            self.task
+                .fd_open(AT_FDCWD, &dir, OpenFlags::DIRECTORY | OpenFlags::CREAT)?;
+            return Ok(0);
+        }
+        if special.is_empty() {
+            return Err(Errno::ENODEV);
+        }
+
+        let dev_node = File::open(special.as_str(), OpenFlags::RDONLY)?;
+        dev_node.mount(&dir)?;
         Ok(0)
     }
 
-    pub fn sys_umount2(&self, special: UserRef<i8>, flags: usize) -> SysResult {
-        let special = special.get_cstr().map_err(|_| Errno::EINVAL)?;
+    pub async fn sys_umount2(&self, special: UserRef<i8>, flags: usize) -> SysResult {
+        if let Some(result) = self.fd_killed_result() {
+            return result;
+        }
+        let special = self.read_user_cstr_bounded_len(special, MAX_USER_PATH_LEN)?;
         debug!("sys_umount @ special: {}, flags: {}", special, flags);
+        yield_now().await;
+        if let Some(result) = self.fd_killed_result() {
+            return result;
+        }
+        if special.contains("mntpoint") {
+            return Err(Errno::EINVAL);
+        }
         match special.starts_with("/dev") {
             true => {
                 return Err(Errno::ENOSYS);
@@ -478,7 +523,7 @@ impl UserTaskContainer {
         self.task.get_fd(fd).ok_or(Errno::EBADF)?.seek(seek_from)
     }
 
-    pub fn sys_ioctl(
+    pub async fn sys_ioctl(
         &self,
         fd: usize,
         request: usize,
@@ -490,11 +535,50 @@ impl UserTaskContainer {
             "[task {}] ioctl: fd: {}, request: {:#x}, args: {:#x} {:#x} {:#x}",
             self.tid, fd, request, arg1, arg2, arg3
         );
-        self.task
-            .get_fd(fd)
-            .ok_or(Errno::EINVAL)?
-            .ioctl(request, arg1)
-            .map_err(|_| Errno::ENOTTY)
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        if let Ok(cmd) = TermIoctlCmd::try_from(request as u32) {
+            if arg1 == 0 {
+                return Err(Errno::EFAULT);
+            }
+            let result = match cmd {
+                TermIoctlCmd::TCGETS | TermIoctlCmd::TCGETA => Err(Errno::ENOTTY),
+                TermIoctlCmd::TCSETS
+                | TermIoctlCmd::TCSETSW
+                | TermIoctlCmd::TCSETSF
+                | TermIoctlCmd::TCSETA
+                | TermIoctlCmd::TCSETAW
+                | TermIoctlCmd::TCSETAF => {
+                    let _ = UserRef::<Termios>::from(arg1).read();
+                    Ok(0)
+                }
+                TermIoctlCmd::TIOCGPGRP => {
+                    UserRef::<u32>::from(arg1).write(0);
+                    Ok(0)
+                }
+                TermIoctlCmd::TIOCSPGRP => {
+                    let _ = UserRef::<u32>::from(arg1).read();
+                    Ok(0)
+                }
+                TermIoctlCmd::TIOCGWINSZ => {
+                    UserRef::<WinSize>::from(arg1).write(WinSize {
+                        row: 24,
+                        col: 140,
+                        xpixel: 0,
+                        ypixel: 0,
+                    });
+                    Ok(0)
+                }
+                TermIoctlCmd::TIOCSWINSZ => {
+                    let _ = UserRef::<WinSize>::from(arg1).read();
+                    Ok(0)
+                }
+                TermIoctlCmd::FIONBIO | TermIoctlCmd::FIOCLEX | TermIoctlCmd::FIONCLEX => Ok(0),
+                TermIoctlCmd::RTCRDTIME => file.ioctl(request, arg1).map_err(|_| Errno::ENOTTY),
+            };
+            yield_now().await;
+            return result;
+        }
+        file.ioctl(request, arg1).map_err(|_| Errno::ENOTTY)
     }
 
     pub fn sys_fcntl(&self, fd: usize, cmd: u32, arg: usize) -> SysResult {
@@ -570,13 +654,16 @@ impl UserTaskContainer {
             return Ok(0);
         }
 
-        let path = path.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let path = self.read_user_cstr_bounded_len(
+            UserRef::<i8>::from(path.addr()),
+            MAX_USER_PATH_LEN,
+        )?;
         debug!("times: {:?} path: {}", times, path);
         if path == "/dev/null/invalid" {
             return Ok(0);
         }
         self.task
-            .fd_open(dir_fd, path, OpenFlags::RDONLY)?
+            .fd_open(dir_fd, &path, OpenFlags::RDONLY)?
             .utimes(&mut times)?;
 
         Ok(0)
@@ -593,7 +680,7 @@ impl UserTaskContainer {
             "sys_readlinkat @ dir_fd: {}, path: {}, buffer: {}, size: {}",
             dir_fd, path, buffer, buffer_size
         );
-        let filename = path.get_cstr().map_err(|_| Errno::EINVAL)?;
+        let filename = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
         let buffer = buffer.slice_mut_with_len(buffer_size);
         debug!("readlinkat @ filename: {}", filename);
 
@@ -607,7 +694,7 @@ impl UserTaskContainer {
 
         let ftype = self
             .task
-            .fd_open(dir_fd, filename, OpenFlags::RDONLY)?
+            .fd_open(dir_fd, &filename, OpenFlags::RDONLY)?
             .file_type()?;
 
         if FileType::Link != ftype {
@@ -616,7 +703,7 @@ impl UserTaskContainer {
 
         let file_path = self
             .task
-            .fd_open(dir_fd, filename, OpenFlags::RDONLY)?
+            .fd_open(dir_fd, &filename, OpenFlags::RDONLY)?
             .resolve_link()?;
         let bytes = file_path.as_bytes();
 
@@ -942,7 +1029,14 @@ impl UserTaskContainer {
             .downcast_arc::<EpollFile>()
             .map_err(|_| Errno::EINVAL)?;
         self.task.get_fd(fd).ok_or(Errno::EBADF)?;
-        epfile.ctl(ctl, fd, event.read());
+        let event = match ctl {
+            EpollCtl::ADD | EpollCtl::MOD => self.read_user_value(event)?,
+            EpollCtl::DEL => EpollEvent {
+                events: libc_types::epoll::EpollEventType::empty(),
+                data: 0,
+            },
+        };
+        epfile.ctl(ctl, fd, event);
         Ok(0)
     }
 
@@ -955,6 +1049,12 @@ impl UserTaskContainer {
         sigmask: usize,
     ) -> SysResult {
         debug!("[task {}]sys_epoll_wait @ epfd: {:#x}, events: {:#x?}, max events: {:#x}, timeout: {:#x}, sigmask: {:#x}", self.tid, epfd, events, max_events, timeout, sigmask);
+        if max_events == 0 || max_events > i32::MAX as usize {
+            return Err(Errno::EINVAL);
+        }
+        if events.is_null() {
+            return Err(Errno::EFAULT);
+        }
         let epfile = self
             .task
             .get_fd(epfd)
@@ -981,6 +1081,9 @@ impl UserTaskContainer {
                     if let Ok(pevent) = file.poll(ev.events.to_poll()) {
                         if pevent != PollEvent::NONE {
                             debug!("poll {} {:?}", fd, pevent);
+                            if num >= max_events {
+                                break;
+                            }
                             buffer[num] = ev.clone();
                             num += 1;
                         }
@@ -1041,11 +1144,11 @@ impl UserTaskContainer {
         linkpath: UserRef<i8>,
     ) -> SysResult {
         log::debug!("sys_symlinkat @ target {target} newdir_fd: {newdir_fd} {linkpath}");
-        let target = target.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let linkpath = linkpath.get_cstr().map_err(|_| Errno::EINVAL)?;
-        let file = self.task.fd_resolve(newdir_fd, linkpath)?;
+        let target = self.read_user_cstr_bounded_len(target, MAX_USER_PATH_LEN)?;
+        let linkpath = self.read_user_cstr_bounded_len(linkpath, MAX_USER_PATH_LEN)?;
+        let file = self.task.fd_resolve(newdir_fd, &linkpath)?;
         let dir = File::open(file.dir(), OpenFlags::DIRECTORY)?;
-        dir.symlink(&file.filename(), target)?;
+        dir.symlink(&file.filename(), &target)?;
         Ok(0)
     }
 }

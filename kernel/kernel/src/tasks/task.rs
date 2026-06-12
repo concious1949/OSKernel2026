@@ -17,7 +17,7 @@ use alloc::{
     vec::Vec,
 };
 use core::{
-    cmp::max,
+    cmp::{max, min},
     mem::size_of,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -31,7 +31,7 @@ use libc_types::{
     times::TMS,
     types::SigSet,
 };
-use log::debug;
+use log::{debug, warn};
 use polyhal::{va, MappingFlags, MappingSize, PageTableWrapper, PhysAddr, VirtAddr};
 use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
 use runtime::frame::{alignup, frame_alloc_much};
@@ -99,20 +99,104 @@ impl UserTask {
         }
     }
 
+    fn try_clear_child_tid_from_timer(&self, uaddr: usize, futex_table: &Arc<Mutex<FutexTable>>) {
+        if uaddr == 0 {
+            return;
+        }
+        if let Some((addr, _)) = self.page_table.translate(VirtAddr::from(uaddr)) {
+            unsafe {
+                addr.get_mut_ptr::<u32>().write(0);
+            }
+        }
+        if let Some(mut table) = futex_table.try_lock() {
+            if let Some(queue) = table.get_mut(&uaddr) {
+                let wake_count = min(1, queue.len());
+                queue.drain(..wake_count);
+            }
+        }
+    }
+
     pub fn release(&self) {
         // Ensure that the task was exited successfully.
-        assert!(self.exit_code().is_some() || self.tcb.read().thread_exit_code.is_some());
+        assert!(self.final_exit_code().is_some() || self.tcb.read().thread_exit_code.is_some());
         release_task(self.task_id);
     }
 }
 
 impl UserTask {
+    fn open_initial_cwd(work_dir: &PathBuf) -> File {
+        match File::open(work_dir.clone(), OpenFlags::DIRECTORY) {
+            Ok(curr_dir) => curr_dir,
+            Err(err) => {
+                warn!(
+                    "task cwd {} unavailable ({:?}); falling back to /",
+                    work_dir.path(),
+                    err
+                );
+                File::open("/", OpenFlags::DIRECTORY).expect("root directory must exist")
+            }
+        }
+    }
+
+    pub fn cleanup_resources_after_exit(&self) {
+        if self.task_id == self.process_id || Arc::strong_count(&self.pcb) == 1 {
+            self.pcb.lock().memset.clear();
+            self.pcb.lock().fd_table.clear();
+            self.pcb.lock().children.clear();
+        }
+    }
+
+    fn finish_process_exit(&self, exit_code: usize) {
+        let tcb_writer = self.tcb.write();
+        let uaddr = tcb_writer.clear_child_tid;
+        self.clear_child_tid(uaddr);
+        self.pcb.lock().exit_code = Some(exit_code);
+        let exit_signal = tcb_writer.exit_signal;
+        drop(tcb_writer);
+
+        self.cleanup_resources_after_exit();
+
+        if let Some(parent) = self.parent.read().upgrade() {
+            if exit_signal != 0 {
+                parent
+                    .tcb
+                    .write()
+                    .signal
+                    .insert(SignalNum::try_from(exit_signal).unwrap());
+            } else {
+                parent.tcb.write().signal.insert(SignalNum::CHLD);
+            }
+        } else {
+            self.pcb.lock().children.clear();
+        }
+    }
+
+    fn signal_parent_from_timer(&self, exit_signal: u8) {
+        let Some(parent_ref) = self.parent.try_read() else {
+            return;
+        };
+        let Some(parent) = parent_ref.upgrade() else {
+            return;
+        };
+        let Some(mut parent_tcb) = parent.tcb.try_write() else {
+            return;
+        };
+
+        if exit_signal != 0 {
+            parent_tcb
+                .signal
+                .insert(SignalNum::try_from(exit_signal).unwrap());
+        } else {
+            parent_tcb.signal.insert(SignalNum::CHLD);
+        }
+    }
+
     pub fn new(parent: Weak<UserTask>, work_dir: PathBuf) -> Arc<Self> {
         let task_id = task_id_alloc();
         // initialize memset
         let memset = MemSet::new(vec![]);
 
-        let curr_dir = File::open(work_dir, OpenFlags::DIRECTORY).expect("dont' have the home dir");
+        let curr_dir = Self::open_initial_cwd(&work_dir);
         const SIGACTION: SigAction = SigAction::empty();
 
         let inner = ProcessControlBlock {
@@ -151,9 +235,10 @@ impl UserTask {
             parent: RwLock::new(parent),
             pcb: Arc::new(Mutex::new(inner)),
             tcb,
-            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns()),
+            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns(task_id)),
         });
         task.pcb.lock().threads.push(Arc::downgrade(&task));
+        crate::watchdog::register_user_task(Arc::downgrade(&task));
         task
     }
 
@@ -272,11 +357,8 @@ impl UserTask {
         let exit_signal = tcb_writer.exit_signal;
         drop(tcb_writer);
 
-        // recycle memory resouces if the pcb just used by this thread
-        if Arc::strong_count(&self.pcb) == 1 {
-            self.pcb.lock().memset.clear();
-            self.pcb.lock().fd_table.clear();
-            self.pcb.lock().children.clear();
+        if self.task_id == self.process_id || Arc::strong_count(&self.pcb) == 1 {
+            self.cleanup_resources_after_exit();
             self.pcb.lock().exit_code = Some(exit_code);
 
             if let Some(parent) = self.parent.read().upgrade() {
@@ -319,20 +401,74 @@ impl UserTask {
 
     #[inline]
     pub fn exit_code(&self) -> Option<usize> {
+        self.final_exit_code()
+    }
+
+    #[inline]
+    pub fn final_exit_code(&self) -> Option<usize> {
         self.pcb.lock().exit_code
     }
 
-    fn check_wall_deadline(&self) {
+    pub fn check_wall_deadline_from_timer(&self) {
         let deadline = self.wall_deadline_ns.load(Ordering::Relaxed);
-        if deadline == 0 || self.is_killed() || crate::watchdog::current_time_ns() < deadline {
+        if deadline == 0 || crate::watchdog::current_time_ns() < deadline {
             return;
         }
-        self.wall_deadline_ns.store(0, Ordering::Relaxed);
-        println!(
-            "kernel watchdog: task {} exceeded wall-clock limit; killed with SIGKILL semantics",
-            self.task_id
-        );
-        self.exit(124);
+        let Some(mut pcb) = self.pcb.try_lock() else {
+            return;
+        };
+        if pcb.exit_code.is_some() {
+            return;
+        }
+        if self
+            .wall_deadline_ns
+            .compare_exchange(deadline, 0, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+        {
+            return;
+        }
+
+        pcb.exit_code = Some(124);
+        let futex_table = pcb.futex_table.clone();
+        drop(pcb);
+
+        let mut exit_signal = 0;
+        let mut clear_child_tid = 0;
+        let mut syscall = None;
+        if let Some(mut tcb) = self.tcb.try_write() {
+            tcb.thread_exit_code = Some(124);
+            exit_signal = tcb.exit_signal;
+            clear_child_tid = tcb.clear_child_tid;
+            syscall = Some(tcb.cx[TrapFrameArgs::SYSCALL]);
+        }
+
+        if let Some(syscall) = syscall {
+            println!(
+                "kernel watchdog: task {} syscall {} exceeded wall-clock limit; killed with SIGKILL semantics",
+                self.task_id,
+                syscall
+            );
+        } else {
+            println!(
+                "kernel watchdog: task {} exceeded wall-clock limit; killed with SIGKILL semantics",
+                self.task_id
+            );
+        }
+        self.try_clear_child_tid_from_timer(clear_child_tid, &futex_table);
+        self.signal_parent_from_timer(exit_signal);
+    }
+
+    pub fn wall_deadline_fired(&self) -> bool {
+        self.wall_deadline_ns.load(Ordering::Relaxed) == 0 && self.final_exit_code().is_some()
+    }
+
+    pub fn set_wall_deadline_after(&self, duration: core::time::Duration) {
+        self.wall_deadline_ns
+            .store(crate::watchdog::deadline_after(duration), Ordering::Relaxed);
+    }
+
+    pub fn check_wall_deadline(&self) {
+        self.check_wall_deadline_from_timer();
     }
 
     #[inline]
@@ -408,9 +544,10 @@ impl UserTask {
             parent: RwLock::new(self.parent.read().clone()),
             pcb: self.pcb.clone(),
             tcb,
-            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns()),
+            wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns(task_id)),
         });
         pcb.threads.push(Arc::downgrade(&new_task));
+        crate::watchdog::register_user_task(Arc::downgrade(&new_task));
         new_task
     }
 
@@ -528,33 +665,7 @@ impl AsyncTask for UserTask {
 
     #[inline]
     fn exit(&self, exit_code: usize) {
-        let tcb_writer = self.tcb.write();
-        let uaddr = tcb_writer.clear_child_tid;
-        self.clear_child_tid(uaddr);
-        self.pcb.lock().exit_code = Some(exit_code);
-        let exit_signal = tcb_writer.exit_signal;
-        drop(tcb_writer);
-
-        // recycle memory resouces if the pcb just used by this thread
-        if Arc::strong_count(&self.pcb) == 1 {
-            self.pcb.lock().memset.clear();
-            self.pcb.lock().fd_table.clear();
-            self.pcb.lock().children.clear();
-        }
-
-        if let Some(parent) = self.parent.read().upgrade() {
-            if exit_signal != 0 {
-                parent
-                    .tcb
-                    .write()
-                    .signal
-                    .insert(SignalNum::try_from(exit_signal).unwrap());
-            } else {
-                parent.tcb.write().signal.insert(SignalNum::CHLD);
-            }
-        } else {
-            self.pcb.lock().children.clear();
-        }
+        self.finish_process_exit(exit_code);
     }
 
     #[inline]

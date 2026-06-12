@@ -12,7 +12,7 @@ use crate::poll::PollEvent;
 /// TODO: 根据 data 的类型，可能需要使用不同的结构体来表示不同的事件, 对应 C 语言的 `union`
 /// NOTE: 在 x86_64 架构会添加 `__attribute__ ((__packed__))`，以确保结构体的内存对齐
 #[repr(C)]
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct EpollEvent {
     /// 事件类型（如可读、可写等，使用 EpollEventType 表示）
     pub events: EpollEventType,
@@ -22,7 +22,7 @@ pub struct EpollEvent {
 
 bitflags! {
     /// Epoll 事件类型（类似 poll 的事件掩码）
-    #[derive(Clone, Debug)]
+    #[derive(Clone, Copy, Debug)]
     pub struct EpollEventType: u32 {
         /// 表示对应的文件描述符可读（包括普通数据和优先数据）
         const EPOLLIN = 0x001;
@@ -65,7 +65,7 @@ impl EpollEventType {
 }
 
 #[repr(u8)]
-#[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, TryFromPrimitive)]
 /// `epoll_ctl` 操作类型，用于管理 epoll 实例中的监听目标（fd）。
 pub enum EpollCtl {
     /// 添加一个新的监听目标到 epoll 实例中（epoll_ctl(epfd, EPOLL_CTL_ADD, fd, event)）

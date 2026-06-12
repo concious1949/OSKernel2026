@@ -32,6 +32,30 @@ impl Tty {
             }),
         }
     }
+
+    pub fn termios(&self) -> Termios {
+        *self.termios.lock()
+    }
+
+    pub fn set_termios(&self, termios: Termios) {
+        *self.termios.lock() = termios;
+    }
+
+    pub fn pgid(&self) -> u32 {
+        *self.pgid.lock()
+    }
+
+    pub fn set_pgid(&self, pgid: u32) {
+        *self.pgid.lock() = pgid;
+    }
+
+    pub fn winsize(&self) -> WinSize {
+        *self.winsize.lock()
+    }
+
+    pub fn set_winsize(&self, winsize: WinSize) {
+        *self.winsize.lock() = winsize;
+    }
 }
 
 impl Default for Tty {
@@ -97,43 +121,12 @@ impl INodeInterface for Tty {
     fn ioctl(&self, command: usize, arg: usize) -> VfsResult<usize> {
         let cmd = TermIoctlCmd::try_from(command as u32).map_err(|_| Errno::EINVAL)?;
         match cmd {
-            TermIoctlCmd::TCGETS | TermIoctlCmd::TCGETA => {
-                unsafe {
-                    (arg as *mut Termios).write_volatile(*self.termios.lock());
-                }
-                Ok(0)
-            }
+            TermIoctlCmd::TCGETS | TermIoctlCmd::TCGETA => Err(Errno::EINVAL),
             TermIoctlCmd::TCSETS | TermIoctlCmd::TCSETSW | TermIoctlCmd::TCSETSF => {
-                // copy_from_user(token, argp as *const Termios, &mut inner.termios);
-                unsafe { *self.termios.lock() = *(arg as *mut Termios).as_mut().unwrap() }
-                Ok(0)
+                Err(Errno::EINVAL)
             }
-            TermIoctlCmd::TIOCGPGRP => match unsafe { (arg as *mut u32).as_mut() } {
-                Some(pgid) => {
-                    *pgid = *self.pgid.lock();
-                    Ok(0)
-                }
-                None => Err(Errno::EINVAL),
-            },
-            TermIoctlCmd::TIOCSPGRP => match unsafe { (arg as *mut u32).as_mut() } {
-                Some(pgid) => {
-                    *self.pgid.lock() = *pgid;
-                    Ok(0)
-                }
-                None => Err(Errno::EINVAL),
-            },
-            TermIoctlCmd::TIOCGWINSZ => {
-                unsafe {
-                    *(arg as *mut WinSize).as_mut().unwrap() = *self.winsize.lock();
-                }
-                Ok(0)
-            }
-            TermIoctlCmd::TIOCSWINSZ => {
-                unsafe {
-                    *self.winsize.lock() = *(arg as *mut WinSize).as_mut().unwrap();
-                }
-                Ok(0)
-            }
+            TermIoctlCmd::TIOCGPGRP | TermIoctlCmd::TIOCSPGRP => Err(Errno::EINVAL),
+            TermIoctlCmd::TIOCGWINSZ | TermIoctlCmd::TIOCSWINSZ => Err(Errno::EINVAL),
             _ => Err(Errno::EPERM),
         }
         // Err(VfsError::NotSupported)

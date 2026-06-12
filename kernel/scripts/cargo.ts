@@ -17,7 +17,7 @@ export class Cargo {
 
         this.env.set("ROOT_MANIFEST_DIR", Deno.cwd() + "/")
         this.env.set("MOUNT_IMG_PATH", "mount.img")
-        this.env.set("HEAP_SIZE", "0x0180_0000")
+        this.env.set("HEAP_SIZE", "0x1000_0000")
         this.env.set("BOARD", "qemu")
     }
 
