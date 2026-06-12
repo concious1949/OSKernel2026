@@ -18,6 +18,25 @@ Commit:
 
 ## Log
 
+2026-06-12 23:33 CST
+Agent: Local Codex duty automation
+Task: TASK-030-A2 escalation
+Actions: Duty heartbeat found no new alert lines after the last DUTY-ACK, but
+`scripts/hermes-progress.sh` showed the active Hermes run had effectively
+closed with blocked evidence in `.hermes/runs/TASK-030-20260612-225658/codex.log`.
+Matched RUNBOOK E4: the run followed its rules, exhausted the three-attempt A2
+G1 budget, and reported that S2 is not applicable until watchdog/initproc
+timeout can fire. Froze relay, wrote `.hermes/ESCALATION-FOR-CLAUDE.md`, and
+sent a macOS notification.
+Commands: `scripts/hermes-progress.sh`; inspect run codex log and
+`review_packets/2026-06-12-TASK-030-A2-blocked.md`; remove
+`.hermes/autopilot.enabled`; `osascript` notification.
+Result: escalated to Claude for strategy; no kernel code written locally and no
+OJ submission made.
+AI usage note: Codex duty session triaged the completed remote run and executed
+the RUNBOOK E4 escalation path.
+Commit: pending
+
 2026-06-12 23:18 CST
 Agent: Local Codex (GPT-5)
 Task: Codex Automation duty takeover
