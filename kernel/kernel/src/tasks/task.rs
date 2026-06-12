@@ -57,6 +57,7 @@ pub struct ProcessControlBlock {
     pub timer: [ProcessTimer; 3],
     pub threads: Vec<Weak<UserTask>>,
     pub exit_code: Option<usize>,
+    pub exit_finalized: bool,
 }
 
 pub struct ThreadControlBlock {
@@ -71,6 +72,7 @@ pub struct ThreadControlBlock {
     /// 高 8 位：如果是正常退出（如 exit(3)），则 exit_code = 3 << 8
     pub exit_signal: u8,
     pub thread_exit_code: Option<u32>,
+    pub task_exit_finalized: bool,
 }
 
 pub struct UserTask {
@@ -142,19 +144,30 @@ impl UserTask {
         if self.task_id == self.process_id || Arc::strong_count(&self.pcb) == 1 {
             self.pcb.lock().memset.clear();
             self.pcb.lock().fd_table.clear();
-            self.pcb.lock().children.clear();
         }
     }
 
-    fn finish_process_exit(&self, exit_code: usize) {
+    pub fn finish_process_exit(&self, exit_code: usize) {
+        {
+            let mut pcb = self.pcb.lock();
+            if pcb.exit_finalized {
+                if pcb.exit_code.is_none() {
+                    pcb.exit_code = Some(exit_code);
+                }
+                return;
+            }
+            pcb.exit_code = Some(exit_code);
+            pcb.exit_finalized = true;
+        }
+
         let tcb_writer = self.tcb.write();
         let uaddr = tcb_writer.clear_child_tid;
         self.clear_child_tid(uaddr);
-        self.pcb.lock().exit_code = Some(exit_code);
         let exit_signal = tcb_writer.exit_signal;
         drop(tcb_writer);
 
         self.cleanup_resources_after_exit();
+        self.reparent_children_to_init();
 
         if let Some(parent) = self.parent.read().upgrade() {
             if exit_signal != 0 {
@@ -166,8 +179,27 @@ impl UserTask {
             } else {
                 parent.tcb.write().signal.insert(SignalNum::CHLD);
             }
-        } else {
-            self.pcb.lock().children.clear();
+        }
+    }
+
+    fn reparent_children_to_init(&self) {
+        let children = {
+            let mut pcb = self.pcb.lock();
+            if pcb.children.is_empty() {
+                return;
+            }
+            pcb.children.drain(..).collect::<Vec<_>>()
+        };
+
+        let init_task = executor::tid2task(1)
+            .and_then(|task| task.downcast_arc::<UserTask>().ok());
+
+        if let Some(init_task) = init_task {
+            for child in children {
+                *child.parent.write() = Arc::downgrade(&init_task);
+                init_task.pcb.lock().children.push(child);
+            }
+            init_task.tcb.write().signal.insert(SignalNum::CHLD);
         }
     }
 
@@ -214,6 +246,7 @@ impl UserTask {
             shms: vec![],
             timer: [Default::default(); 3],
             exit_code: None,
+            exit_finalized: false,
             threads: Vec::new(),
         };
 
@@ -226,6 +259,7 @@ impl UserTask {
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
             exit_signal: 0,
             thread_exit_code: Option::None,
+            task_exit_finalized: false,
         });
 
         let task = Arc::new(Self {
@@ -358,8 +392,17 @@ impl UserTask {
         drop(tcb_writer);
 
         if self.task_id == self.process_id || Arc::strong_count(&self.pcb) == 1 {
+            {
+                let mut pcb = self.pcb.lock();
+                if pcb.exit_finalized {
+                    return;
+                }
+                pcb.exit_code = Some(exit_code);
+                pcb.exit_finalized = true;
+            }
+            self.tcb.write().task_exit_finalized = true;
             self.cleanup_resources_after_exit();
-            self.pcb.lock().exit_code = Some(exit_code);
+            self.reparent_children_to_init();
 
             if let Some(parent) = self.parent.read().upgrade() {
                 if exit_signal != 0 {
@@ -385,6 +428,7 @@ impl UserTask {
                 .lock()
                 .children
                 .retain(|x| x.task_id != self.task_id);
+            self.tcb.write().task_exit_finalized = true;
             self.release();
         }
     }
@@ -407,6 +451,19 @@ impl UserTask {
     #[inline]
     pub fn final_exit_code(&self) -> Option<usize> {
         self.pcb.lock().exit_code
+    }
+
+    #[inline]
+    pub fn exit_finalized(&self) -> bool {
+        if self.pcb.lock().exit_code.is_some() {
+            return self.pcb.lock().exit_finalized;
+        }
+        self.tcb.read().task_exit_finalized
+    }
+
+    #[inline]
+    pub fn process_exit_finalized(&self) -> bool {
+        self.pcb.lock().exit_finalized
     }
 
     pub fn check_wall_deadline_from_timer(&self) {
@@ -532,6 +589,7 @@ impl UserTask {
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
             exit_signal: 0,
             thread_exit_code: Option::None,
+            task_exit_finalized: false,
         });
 
         tcb.write().cx[TrapFrameArgs::RET] = 0;
@@ -671,5 +729,10 @@ impl AsyncTask for UserTask {
     #[inline]
     fn exit_code(&self) -> Option<usize> {
         self.pcb.lock().exit_code
+    }
+
+    #[inline]
+    fn exit_finalized(&self) -> bool {
+        UserTask::exit_finalized(self)
     }
 }
