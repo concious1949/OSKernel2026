@@ -1,8 +1,27 @@
 # Handoff
 
-Last updated: 2026-06-12 15:00 Asia/Shanghai
+Last updated: 2026-06-12 17:42 Asia/Shanghai
 
 ## TASK-023 WSL Codex Update
+
+Final closure result (2026-06-12 17:42 CST): TASK-023 is still BLOCKED, not
+accepted. WSL Codex made only the allowed config-level route-around:
+`cyclictest` now sorts after `ltp`, and `cyclictest-musl` is skipped in
+profile-A. Official-image `--network none` rebuild passed and produced ELF
+`kernel-rv` and `kernel-la`.
+
+The required LA full run used a fresh `/tmp` copy of
+`/home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img` and log
+`/tmp/task023-final-logs/la-full-final-closure.log`. It did not freeze or
+stall: `HARNESS STALL` count 0 and panic/page-error count 0. Both LTP groups
+survived: `ltp-glibc` START+END with 102 named RUN lines, and `ltp-musl`
+START+END with 753 named RUN lines plus truthful 900s timeout. The run still
+failed harness status 5 because `cyclictest-glibc` could not launch after LTP:
+`unknown command: busybox sh /glibc/cyclictest_testcode.sh` and
+`test script /glibc/cyclictest_testcode.sh could not be run`. `cyclictest-musl`
+was skipped as requested. Per the binding failure rule, no RV full was run and
+no fourth kernel repair was attempted. OJ resubmission remains blocked.
+Evidence is appended in `review_packets/2026-06-12-TASK-023-closure.md`.
 
 Latest resume result (2026-06-12 15:00 CST, WSL Codex after stale run
 `TASK-023-20260612-141337`): TASK-023 is BLOCKED, not accepted. The dirty
@@ -69,14 +88,15 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 15:10:38 CST
-- Last run: `TASK-023-20260612-144043`
-- Status: blocked
-- Next task: none. TASK-024+ is gated until the user explicitly resumes
-  TASK-023 repair or relaxes the closure rule.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-144043/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-144043/codex.log`
-- Summary: - Commits: `git commit ... TASK-023 lighten exited task purge`, `git commit ... TASK-023 avoid scheduler-wide exited purge`, `git commit ... TASK-023 record cyclictest survivability blocker`; - Build: `docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`; - No LA full or RV full validation was run because the required pair gate did not pass.; Blocked, not accepted. `TASK_QUEUE.md` now marks TASK-023 `blocked`. OJ resubmission remains blocked. TASK-024+ should not be dispatched unless the user explicitly overrides or resumes TASK-023
+Last updated: 2026-06-12 17:42 CST
+- Last run: TASK-023 final closure route-around.
+- Status: blocked, not accepted.
+- Next task: none unless the user explicitly overrides TASK-023. OJ
+  resubmission remains blocked.
+- Latest log: `/tmp/task023-final-logs/la-full-final-closure.log`.
+- Summary: build passed; LA full had zero stalls and zero panic/page-error
+  matches, but failed status 5 because `cyclictest-glibc` was not runnable
+  after LTP. RV full was not run under the binding failure rule.
 
 ## Current Goal
 
@@ -109,17 +129,13 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, FINAL CLOSURE RUN dispatched 2026-06-12 ~17:00): the user
-  decided to close by ROUTING AROUND the cyclictest-musl stall — move
-  cyclictest to the END of the group order, SKIP cyclictest-musl in
-  profile-A (keep cyclictest-glibc), no other kernel change — then run
-  ONE LA full + the FIRST-EVER RV full against the survivability bar and
-  close as `completed (partial)`. Binding instructions:
-  `.hermes/task023-final-closure-run.md`. Stall root cause (force-killed
-  task blocked in wait4 never completes its exit path; task 6 / syscall
-  260 evidence) is now TASK-030's flagship scenario; cyclictest-musl
-  re-enable is gated on TASK-030 via TASK-029. The five repair commits
-  (800cd49..c62f8de) are pushed to GitLab `main`. See
+- TASK-023 (P0, BLOCKED): the final route-around moved cyclictest to the
+  end and skipped `cyclictest-musl`, but LA full still failed because
+  `cyclictest-glibc` could not be launched after LTP. The run had no freeze,
+  no 120s output stall, and no panic/page-error match; LTP glibc/musl both
+  printed END or truthful timeout. No RV full was run. OJ resubmission
+  remains blocked until the user explicitly accepts this partial state or
+  dispatches another TASK-023 repair. See
   `review_packets/2026-06-12-TASK-023-closure.md`.
 - TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
   libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
@@ -153,13 +169,9 @@ with per-group quality counters, OJ score history from
 `.hermes/dashboard/progress.html` auto-refreshing for a browser view. No
 more asking Codex what is happening.
 
-Next dispatch: TASK-023 final closure run is dispatched with
-`scripts/hermes-run-task.sh TASK-023 .hermes/task023-final-closure-run.md`
-(user decision: route around cyclictest-musl, reorder + skip, one LA full
-+ first RV full, hard wall 3h). When it closes green: dispatch TASK-024
-and UNBLOCK OJ resubmission (the judged tree will again contain only
-surviving groups). If it fails: evidence only, back to blocked, local
-decision required. Do not resubmit OJ before that closure.
+Next dispatch: none by default. TASK-023 remains blocked after the final
+route-around attempt; do not dispatch TASK-024+ or resubmit OJ unless the user
+explicitly overrides the block or provides a new TASK-023 repair packet.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

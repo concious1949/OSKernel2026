@@ -37,14 +37,14 @@ const GROUP_ORDER: [&str; 12] = [
     "libcbench",
     "iozone",
     "lmbench",
-    "cyclictest",
     "unixbench",
     "iperf",
     "netperf",
     "ltp",
+    "cyclictest",
 ];
 
-const SKIPPED_MARKER_GROUPS: [&str; 2] = ["libctest-glibc", "unixbench"];
+const SKIPPED_MARKER_GROUPS: [&str; 3] = ["libctest-glibc", "unixbench", "cyclictest-musl"];
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
 
 fn read_u64_file(path: &str) -> Option<u64> {

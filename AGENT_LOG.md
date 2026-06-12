@@ -1000,3 +1000,37 @@ AI usage note: Claude (Fable 5) performed diagnosis, stop-loss
 governance, documentation, publication, and dispatch under user
 direction; no kernel implementation on the Mac side.
 Commit: pending
+
+2026-06-12 17:42 CST
+Agent: Hermes/Codex
+Task: TASK-023 final closure route-around
+Actions: Applied only the allowed config-level route-around in WSL:
+moved `cyclictest` after `ltp` in group order and skipped
+`cyclictest-musl` in profile-A. Rebuilt in the official Docker image with
+`--network none`. Copied the real staged LA sdcard master to `/tmp` and ran
+the full LA profile-A survivability gate with `TIMEOUT_SECONDS=6600` and
+`STALL_TIMEOUT_SECONDS=120`.
+Commands: `docker run --rm --network none -v "$PWD:/workspace" -w
+/workspace zhouzhouyi/os-contest:20260510 bash -lc 'export
+RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all;
+file kernel-rv kernel-la'`; `cp
+/home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img
+/tmp/task023-final-closure/sdcard-la.img`; `docker run --rm --network
+none -v "$PWD:/workspace" -v /tmp:/tmp -w /workspace
+zhouzhouyi/os-contest:20260510 bash -lc '... TEST_IMAGE=/tmp/task023-final-closure/sdcard-la.img
+TEST_IMAGE_LAYOUT=nested TIMEOUT_SECONDS=6600 STALL_TIMEOUT_SECONDS=120
+EXPECTED_GROUPS=... ./harness/run-la.sh'`.
+Result: blocked, not accepted. Build passed and LA did not freeze:
+`HARNESS STALL` count 0, panic/page-error count 0. `ltp-glibc` printed
+START+END with 102 named RUN lines; `ltp-musl` printed START+END with 753
+named RUN lines and a truthful 900s timeout. The harness failed status 5
+because `cyclictest-glibc` could not launch after LTP:
+`unknown command: busybox sh /glibc/cyclictest_testcode.sh` /
+`test script /glibc/cyclictest_testcode.sh could not be run`.
+`cyclictest-musl` was skipped by profile-A. Per the binding failure rule,
+no RV full was run, no fourth kernel repair was attempted, TASK-024 was
+not started, and OJ was not submitted. Evidence log:
+`/tmp/task023-final-logs/la-full-final-closure.log`.
+AI usage note: Remote WSL Codex executed the build, run, narrow config
+change, and documentation update under the user's binding task packet.
+Commit: pending

@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1819,6 +1819,22 @@ only, then close as
 `completed (partial: cyclictest-musl skipped; stall routed to TASK-030)`
 or record evidence and stop. Hard wall: 3 hours. The five repair commits
 (800cd49..c62f8de) are already pushed to GitLab `main` by local Claude.
+
+FINAL CLOSURE RUN RESULT (2026-06-12 WSL Codex): blocked, not accepted.
+Applied only the allowed config-level route-around: moved `cyclictest` after
+`ltp` and added `cyclictest-musl` to the profile-A skip list. Official-image
+`--network none` rebuild passed and produced ELF `kernel-rv`/`kernel-la`.
+LA full on a fresh `/tmp` copy of the real staged LA image did not freeze or
+stall: `HARNESS STALL` count 0, panic/page-error count 0, `ltp-glibc` printed
+START+END after 102 named RUN lines, and `ltp-musl` printed START+END after
+753 named RUN lines plus truthful 900s timeout. The run still failed harness
+status 5 because `cyclictest-glibc` could not be launched after LTP:
+`unknown command: busybox sh /glibc/cyclictest_testcode.sh` /
+`test script /glibc/cyclictest_testcode.sh could not be run`. Per the binding
+failure rule, no RV full was run, no fourth kernel repair was attempted, and
+OJ resubmission remains blocked. Evidence:
+`/tmp/task023-final-logs/la-full-final-closure.log` and
+`review_packets/2026-06-12-TASK-023-closure.md`.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending
