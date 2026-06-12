@@ -164,8 +164,7 @@ pub fn purge_exited_user_tasks() -> usize {
         if item.task.get_task_type() == TaskType::BlankKernel {
             return true;
         }
-        if let Some(exit_code) = item.task.exit_code() {
-            item.task.exit(exit_code);
+        if item.task.exit_code().is_some() {
             TASK_MAP.lock().remove(&item.task.get_task_id());
             purged += 1;
             false

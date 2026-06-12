@@ -102,13 +102,13 @@ async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
             released_total += 1;
         }
 
-        purged_total += purge_exited_user_tasks();
-
         if round == rounds {
             break;
         }
+        purged_total += purge_exited_user_tasks();
         yield_now().await;
     }
+    purged_total += purge_exited_user_tasks();
 
     if released_total > 0 || purged_total > 0 || remaining > 0 {
         println!(
