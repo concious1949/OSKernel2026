@@ -1,8 +1,34 @@
 # Handoff
 
-Last updated: 2026-06-11 17:58 Asia/Shanghai
+Last updated: 2026-06-12 15:00 Asia/Shanghai
 
 ## TASK-023 WSL Codex Update
+
+Latest resume result (2026-06-12 15:00 CST, WSL Codex after stale run
+`TASK-023-20260612-141337`): TASK-023 is BLOCKED, not accepted. The dirty
+candidate fixes were inspected and committed:
+`8bba9d1 TASK-023 lighten exited task purge` and
+`5f09a30 TASK-023 avoid scheduler-wide exited purge`, on top of
+`0e984f3 TASK-023 drain exited cyclictest tasks`. Official-image
+`--network none` forced rebuild with `make -B all` passed and produced fresh
+`kernel-rv`/`kernel-la` ELF files.
+
+Focused LA pair gate on fresh `/tmp` copies of the real staged LA image failed
+twice:
+`/tmp/task023-real-logs/la-cyclictest-pair-8bba9d1.log` and
+`/tmp/task023-real-logs/la-cyclictest-pair-5f09a30.log`. In both,
+`cyclictest-glibc` printed START+END and timed out truthfully at 90s, but
+`cyclictest-musl` reached hackbench, logged 92 timer-side task kills including
+parent shell `task 6 syscall 260` (`wait4`), then produced no END marker; the
+harness failed with `HARNESS STALL: no console output for 120s` / status 7.
+Per the narrow resume rule, no LA full or RV full validation was run because
+the pair gate did not pass. No broad repair loop was restarted, TASK-024 was
+not started, and OJ was not submitted. Closure packet:
+`review_packets/2026-06-12-TASK-023-closure.md`.
+
+Operational state: OJ resubmission remains blocked. Do not dispatch TASK-024+
+until the user decides whether to continue TASK-023 repair or relax the closure
+rule.
 
 TASK-023 implementation is present but not accepted. Added timer-interrupt
 global shutdown, per-child wall-clock limits, kill-aware syscall waits,
@@ -43,13 +69,16 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-11 18:19:08 CST
-- Last run: `TASK-023-20260611-175312`
-- Status: completed
-- Next task: `TASK-024` Fix the glibc dynamic-loader chain (musl is healthy).
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260611-175312/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260611-175312/codex.log`
-- Summary: Commit: `be64996399d2978f18dc58c7b1e174212645881d`; - Commit: `git commit --only HANDOFF.md TASK_QUEUE.md review_packets/2026-06-11-TASK-023-watchdog-budget-profile.md -m "TASK-023 record LTP payload blocker" ...`; No TASK-023 acceptance harness was run because no real LTP payload exists locally. Official image offline search found no `/coursegrader/testdata/sdcard-*.img.gz` and no LTP payload.; Blocked, not accepted. Real LTP payload found: no.; Only LTP artifact found: `contest_capture/raw/github/scripts/ltp/ltp_testcode.sh`, without binaries. TASK-024+ and OJ resubmission remain blocked. Publication: not pushed.
+Last updated: 2026-06-12 15:00 CST
+- Last run resumed from stale `TASK-023-20260612-141337`.
+- Status: blocked, not accepted.
+- Next task: none. TASK-024+ and OJ resubmission remain blocked until the user
+  decides whether to continue TASK-023 repair or relax the closure rule.
+- Latest evidence packet:
+  `review_packets/2026-06-12-TASK-023-closure.md`.
+- Latest focused logs:
+  `/tmp/task023-real-logs/la-cyclictest-pair-8bba9d1.log` and
+  `/tmp/task023-real-logs/la-cyclictest-pair-5f09a30.log`.
 
 ## Current Goal
 
@@ -82,19 +111,12 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, RUNNING under a BINDING CLOSURE RULE since 2026-06-12
-  10:20 CST — see `.hermes/task023-closure-directive.md` and the CLOSURE
-  RULE block on the card): ~15 LA full rounds done (v1..v7 + final
-  series); fixes accumulated include socket backpressure, hexdump, timer
-  deadline/scan/trylock, taskmap guard, keyring stubs, futex, sockaddr
-  checks, and the LTP case-name fix (final-v5/v6 print real names with
-  `: 0` passes). final-v6 reached ltp-musl — deepest run yet. Remaining
-  failures are group-CONTENT (LTP exit-139 storms, hostile-case /dev/null
-  damage), which belong to 024/025/030. Closure: final-v6 is the last LA
-  repair round; one RV full follows if LA survives; hard wall 14:00 CST
-  today; COMMIT all fixes first; partial acceptance (survivability
-  accepted, content blockers routed) is allowed. Watch with
-  `scripts/hermes-progress.sh`.
+- TASK-023 (P0, BLOCKED): the latest narrow resume preserved the accumulated
+  fixes, but the focused LA `cyclictest-glibc,cyclictest-musl` gate still
+  stalls in `cyclictest-musl` after hackbench task kills. Do not dispatch
+  TASK-024+ or resubmit OJ until the user decides whether to continue
+  TASK-023 repair or relax the closure rule. See
+  `review_packets/2026-06-12-TASK-023-closure.md`.
 - TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
   libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
   27/55 residue; musl is the regression baseline).
@@ -127,12 +149,10 @@ with per-group quality counters, OJ score history from
 `.hermes/dashboard/progress.html` auto-refreshing for a browser view. No
 more asking Codex what is happening.
 
-Next dispatch: nothing manual right now — TASK-023's follow-up is running.
-When it lands green: `scripts/hermes-run-task.sh TASK-024`, then follow
-the dispatch order in TASK_QUEUE.md (024 -> 030 -> 025 -> 026 -> 027 ->
-028 -> 029 -> 031 -> 032 -> 033 -> 034). CRITICAL: the user must NOT
-resubmit OJ until TASK-023 is accepted — a frozen run wastes a full
-2x7200s judge slot.
+Next dispatch: none. TASK-023 is blocked on a live survivability stall in
+LA `cyclictest-musl`; the user must decide whether to continue TASK-023 repair
+or relax the closure rule. CRITICAL: do not run TASK-024+ and do not resubmit
+OJ until TASK-023 is accepted or explicitly overridden.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,
@@ -236,9 +256,9 @@ M2/M3/M4 (full task cards in `TASK_QUEUE.md`, REVISED 2026-06-11 after the
 - TASK-022 (RUNNING in WSL): busybox toward >=45/53 per platform-run.
 - TASK-023 (P0, BLOCKED): executor freeze fix + per-task limits +
   starvation-proof global deadline + budget profile-A + harness stall
-  detection are implemented, but acceptance is blocked on the missing
-  LTP-containing judge image/rootfs. OJ resubmission is BLOCKED until this is
-  accepted.
+  detection are implemented, but the latest focused real-image LA pair gate
+  still stalls in `cyclictest-musl`. OJ resubmission is BLOCKED until this is
+  accepted or explicitly overridden.
 - TASK-024 (P1): glibc dynamic-loader chain (musl healthy = baseline).
 - TASK-025: LTP scoring infra (named cases, /proc/meminfo, /tmp).
 - TASK-026: libctest musl full sweep + pthread_cancel family.

@@ -35,6 +35,38 @@ AI usage note: Codex implemented and verified scoped kernel/harness watchdog
 changes under Hermes TASK-023 instructions.
 Commit: pending
 
+2026-06-12 15:00 CST
+Agent: Codex (GPT-5, WSL)
+Task: TASK-023 stale-run resume after `TASK-023-20260612-141337`
+Actions: Inspected the dirty WSL candidate in
+`kernel/crates/executor/src/executor.rs` and
+`kernel/kernel/src/tasks/initproc.rs`; committed coherent cleanup/drain fixes
+as `8bba9d1` and then a targeted scheduler purge reduction as `5f09a30`.
+Forced an official-image offline rebuild with `make -B all`. Built fresh LA
+pair-gate images from the staged read-only real LA sdcard master under `/tmp`,
+removing all non-cyclictest scripts from the copies. Ran the required focused
+LA pair gate with `cyclictest-glibc,cyclictest-musl` and
+`STALL_TIMEOUT_SECONDS=120` before and after the targeted scheduler fix.
+Commands: `git diff --check`; `git commit`; `docker run --rm --network none
+-v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc
+'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B
+all; file kernel-rv kernel-la'`; debugfs script removal on `/tmp` LA image
+copies; focused `./harness/run-la.sh` invocations captured at
+`/tmp/task023-real-logs/la-cyclictest-pair-8bba9d1.log` and
+`/tmp/task023-real-logs/la-cyclictest-pair-5f09a30.log`.
+Result: build passed, but TASK-023 remains blocked. In both pair-gate runs,
+`cyclictest-glibc` printed START+END and timed out truthfully at 90s;
+`cyclictest-musl` reached hackbench, logged 92 timer-side task kills including
+parent shell `task 6 syscall 260` (`wait4`), then emitted no END marker and the
+harness failed with `HARNESS STALL: no console output for 120s` / status 7.
+Per the resume rule, no LA full or RV full validation was run because the
+focused gate did not pass. Wrote
+`review_packets/2026-06-12-TASK-023-closure.md`, updated TASK_QUEUE/HANDOFF,
+and did not start TASK-024 or submit OJ.
+AI usage note: OpenAI GPT-5 Codex executed the WSL repair/validation and
+workflow documentation under the Hermes task packet.
+Commit: pending
+
 2026-06-08 18:00 Asia/Shanghai
 Agent: Codex
 Task: TASK-001

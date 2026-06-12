@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1776,6 +1776,33 @@ which are TASK-024/025/030 scope, NOT survivability. Full binding text in
   (/dev/null|zero|urandom must survive hostile LTP unlink/recreate) ->
   TASK-025; LTP case names now print real names with `: 0` passes
   observed in final-v5/v6 — record counts in the closure packet.
+
+Closure / stale-run resume result (2026-06-12 WSL Codex, after
+`TASK-023-20260612-141337`):
+- Preserved and committed the dirty candidate fixes:
+  `8bba9d1 TASK-023 lighten exited task purge` and
+  `5f09a30 TASK-023 avoid scheduler-wide exited purge`, on top of
+  `0e984f3 TASK-023 drain exited cyclictest tasks`.
+- Official-image `--network none` forced rebuild passed:
+  `make -B all; file kernel-rv kernel-la` produced RISC-V and LoongArch ELF
+  kernels.
+- Focused LA pair gate on fresh `/tmp` copies of the real staged LA image
+  failed twice:
+  - `/tmp/task023-real-logs/la-cyclictest-pair-8bba9d1.log`
+  - `/tmp/task023-real-logs/la-cyclictest-pair-5f09a30.log`
+- Both logs: `cyclictest-glibc` printed START+END and timed out truthfully at
+  90s; `cyclictest-musl` printed START, reached hackbench, logged 92
+  timer-side task kills including parent shell `task 6 syscall 260` (`wait4`),
+  then produced no END marker and the harness failed with
+  `HARNESS STALL: no console output for 120s` / status 7.
+- Per the narrow resume rule, no LA full or RV full validation was run because
+  the focused LA pair gate did not pass. No broad repair loop was restarted,
+  no TASK-024 work was started, and no OJ submission was made.
+- Closure packet:
+  `review_packets/2026-06-12-TASK-023-closure.md`.
+- Acceptance status: blocked, not accepted. OJ resubmission remains blocked;
+  do not dispatch TASK-024+ until the user decides whether to continue
+  TASK-023 repair or relax the closure rule.
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending
