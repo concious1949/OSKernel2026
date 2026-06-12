@@ -33,14 +33,14 @@ const GROUP_ORDER: [&str; 12] = [
     "basic",
     "busybox",
     "lua",
-    "libctest",
     "libcbench",
     "iozone",
     "lmbench",
-    "cyclictest",
-    "unixbench",
     "iperf",
     "netperf",
+    "cyclictest",
+    "unixbench",
+    "libctest",
     "ltp",
 ];
 
