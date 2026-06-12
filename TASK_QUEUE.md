@@ -1285,8 +1285,9 @@ scan/trylock, taskmap guard, keyring stubs); its v4 run died at lmbench-
 glibc 541s with `panic: 'memory allocation of 144 bytes failed'`, which
 seeds TASK-030. Full path to "every score-page test point passing":
 
-030(force-kill completeness Phase A closes TASK-023, then memory Phase B)
--> 024(glibc loader chain) -> 025(LTP scoring infra) -> 026(libctest
+023-verify(pure verify run closes 023 as risk-accepted) -> 024(glibc
+loader chain) -> 030(Phase B memory only; Phase A deferred to dormant
+030-A2) -> 025(LTP scoring infra) -> 026(libctest
 full) -> 027(LTP sweep + batch #1) -> 028(network) -> 029(perf groups
 complete) -> 031(LTP batch #2) -> 032(LTP batch #3 + coverage) ->
 033(perf tuning vs baselines) -> 034(final regression gate + submission
@@ -1909,6 +1910,25 @@ hundreds of named cases, the timer-interrupt global deadline guarantees
 shutdown even through a stall — worst case is burned time, not a lost
 run); that is a user click, not an automation step.
 
+RISK-ACCEPTANCE RULING (2026-06-12 ~21:25 CST, after TASK-030 Phase A
+failed twice on the same class and the sentinel stopped iteration 3):
+the force-kill exit-path defect is now FIVE attempts deep (three
+perimeter fixes in TASK-023, two bounded Phase A iterations in
+TASK-030) and stops gating the queue. It is downgraded to a KNOWN RISK
+carried with three mitigations already in main: (1) cyclictest — the
+strongest trigger — is fully SKIPped; (2) ltp is the last group, so a
+stall can only truncate the ltp tail, never lose other groups; (3) the
+timer-interrupt global deadline guarantees shutdown and preserves all
+printed output. The mid-repair WIP (289a927) is REVERTED from main
+(known-good kernel restored, tag `known-good-20260612`); the WIP stays
+in history for the 030-A2 opportunity card. TASK-023 closes as
+`completed (risk-accepted)` as soon as a pure VERIFY run (no repair
+authority) confirms the known-good kernel on BOTH architectures: one LA
+full + the first-ever RV full, survivability bar, binding file
+`.hermes/task023-verify-run.md`. Any failure in verify = evidence +
+escalate (the OJ-submission bet is then the user's call); verify green =
+023 completed, OJ resubmission UNBLOCKED, TASK-024 next.
+
 FINAL CLOSURE RUN v3 RESULT (2026-06-12 WSL Codex): blocked, not accepted.
 The diagnosis gate did not confirm the authorized settime-moving-clock
 hypothesis, so no kernel repair was made. On a disposable fresh LA image copy
@@ -2312,7 +2332,33 @@ cases) never completes its exit path, so whoever waits on it goes silent
 forever. That single defect is what keeps TASK-023 from closing and what
 would burn judge time on a bad day.
 
-EXECUTION ORDER RESCOPE (2026-06-12):
+PHASE A OUTCOME (2026-06-12 ~21:25 CST): two bounded iterations both
+failed on the SAME class (cyclictest-musl mass kill -> parent shell task
+6 in wait4 killed -> 120s silence); the sentinel stopped iteration 3 as
+out of bounds, rescued the WIP (289a927, later reverted from main to
+restore the known-good kernel — recover it from history when resuming),
+and closed the run blocked. Phase A is now DEFERRED WITH MITIGATIONS
+(cyclictest skipped; ltp last; global deadline bounds the damage) as
+opportunity card 030-A2 below. THIS task's active scope is Phase B
+(memory resilience, items 1,2,4,5,6 and the leak-audit part of 3) at its
+original queue position after TASK-024.
+
+OPPORTUNITY CARD 030-A2 (dormant — reopen only when triggered):
+- Trigger: OJ or local full-run evidence that random wait4-kill stalls
+  truncate >30% of the reachable ltp tail, or TASK-027's sweep math
+  demands it.
+- FIRST strategy to try on reopen (cheaper by an order of magnitude than
+  fixing force-kill semantics): KILL-CHILDREN-FIRST — when the per-task
+  watchdog times out a task that is BLOCKED IN wait4, do not SIGKILL the
+  waiter; SIGKILL its children instead. The children's exits let wait4
+  return naturally and the parent exits through the NORMAL path — the
+  broken force-kill exit path is never exercised. Estimated tens of
+  lines in the watchdog kill-selection logic.
+- Budget on reopen: 2 iterations against the cyclictest pair gate, then
+  stop either way.
+
+EXECUTION ORDER RESCOPE (2026-06-12, superseded by PHASE A OUTCOME
+above for ordering; kept for history):
 - Phase A (FIRST, gates everything): force-kill completeness — item 3b
   below. Flagship regression gates, both already scripted from the
   TASK-023 closures: (1) the cyclictest pair gate must end with

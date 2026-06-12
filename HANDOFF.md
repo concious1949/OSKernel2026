@@ -209,10 +209,17 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: none by default. TASK-030 Phase A is blocked after two
-consecutive same-class cyclictest pair-gate stalls and a local sentinel stop of
-an attempted third iteration. TASK-023 remains blocked; TASK-024+ and OJ
-resubmission stay blocked until the next explicit scope ruling.
+Next dispatch: TASK-023 VERIFY run via `scripts/hermes-run-task.sh
+TASK-023 .hermes/task023-verify-run.md` — pure verification of the
+known-good kernel (tag `known-good-20260612`, WIP 289a927 reverted) on
+both arches; zero repair authority; 2.5h wall. Green => 023 closes
+`completed (risk-accepted)`, OJ resubmission UNBLOCKED (user should
+submit promptly), then TASK-024 -> 030(Phase B) -> 025 -> ... per the
+reordered queue. Any failure => evidence only + user scope decision.
+The force-kill defect is risk-accepted with mitigations (cyclictest
+skipped, ltp last, global deadline) and parked as dormant card 030-A2
+(first strategy on reopen: kill-children-first for wait4-blocked
+victims).
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

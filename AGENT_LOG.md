@@ -1294,3 +1294,36 @@ new scope ruling.
 AI usage note: Local Codex performed sentinel monitoring, governance-stop
 intervention, WIP preservation, and state repair under the user's handoff
 instruction.
+
+2026-06-12 21:35 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Risk-acceptance ruling — unblock the queue from the force-kill defect
+Actions: After TASK-030 Phase A failed twice on the same class and the
+sentinel correctly stopped iteration 3, ruled that the force-kill
+exit-path defect (now five failed attempts across TASK-023/030) stops
+gating the queue. Downgraded it to a known risk carried by three
+mitigations already in main (cyclictest fully skipped; ltp last so a
+stall only truncates the ltp tail; timer-interrupt global deadline
+guarantees shutdown and preserves printed output). Reverted the
+mid-repair WIP 289a927 from main (a11a69f) to restore the known-good
+kernel and tagged `known-good-20260612`; the WIP remains in history.
+Parked the defect as dormant opportunity card 030-A2 with a trigger
+(>30% ltp-tail truncation in real runs) and a first strategy for reopen:
+KILL-CHILDREN-FIRST — a watchdog-timed-out task blocked in wait4 gets
+its children SIGKILLed instead of itself, so wait4 returns naturally and
+the parent exits through the normal path, never exercising the broken
+force-kill path (estimated tens of lines). TASK-030's active scope is
+now Phase B (memory) at its original position after 024. Dispatched a
+pure VERIFY run (.hermes/task023-verify-run.md, zero repair authority,
+2.5h wall): one LA full + the first-ever RV full on the known-good
+kernel; both green closes TASK-023 as completed (risk-accepted) and
+unblocks OJ resubmission; any failure is evidence + user decision.
+Updated queue ruling blocks, dispatch order, HANDOFF, sentinel brief.
+Commands: git revert + tag; scripted queue/handoff/brief edits;
+dispatch.
+Result: the queue is unblocked on a deterministic verify; five-failure
+repair debt is parked with a cheap re-entry strategy; known-good kernel
+is what the judge would build.
+AI usage note: Claude (Fable 5) performed scope adjudication, version
+management, and dispatch under user direction; no kernel logic authored.
+Commit: pending

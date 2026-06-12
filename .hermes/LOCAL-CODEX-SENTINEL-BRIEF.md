@@ -9,20 +9,18 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: this file -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-030 Phase A — force-kill completeness)
+## 1. Watch the ACTIVE run (now: TASK-023 VERIFY — pure verification, zero repair)
 
-Cadence: `scripts/hermes-progress.sh` every ~10 min, or keep
-`scripts/hermes-progress.sh --watch 120` in a spare terminal. Deep-probe
-(ssh) only on anomaly — do not burn tokens narrating healthy states.
+Cadence: `scripts/hermes-progress.sh` every ~10 min. Deep-probe only on
+anomaly.
 
-Current-run facts: card TASK-030 (rescoped, P0) + focus file
-`.hermes/task030-phase-a-focus.md`. Phase A fixes the unified defect
-(force-killed wait4 tasks never complete their exit path; victims task 6
-/ task 18443). Gates in order: cyclictest pair gate (musl must print
-END) -> ltp-glibc segment gate (~cases 150-180, no 120s silence) -> LA
-full -> RV full. BOTH fulls green also closes TASK-023 in the same
-commit. Iteration budget: 3 rounds on the gates, 2-strikes per error
-class. Hard wall: 6h. Phase B (memory) may be split out.
+Current-run facts: binding file `.hermes/task023-verify-run.md`. The
+known-good kernel (tag known-good-20260612, WIP reverted) runs ONE LA
+full then the FIRST-EVER RV full, survivability bar, 2.5h wall, ZERO
+repair authority. Both green => run itself flips TASK-023 to
+`completed (risk-accepted)` and HANDOFF to OJ-UNBLOCKED. ANY kernel edit
+or repair attempt inside this run is a VIOLATION (rescue + finalize +
+escalate immediately).
 
 Signal -> response table:
 - Diagnosis gate confirms hypothesis, fix lands, gates progress in
