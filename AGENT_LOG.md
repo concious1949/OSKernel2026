@@ -1527,3 +1527,31 @@ instead of another blind round.
 AI usage note: Claude (Fable 5) performed escalation adjudication and
 strategy design under user direction; no kernel code on the Mac side.
 Commit: pending
+
+2026-06-13 01:00 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: A2-v2 escalation adjudication — LA alignment run (A2-v3)
+Actions: Read the 00:33 escalation: A2-v2's Step 2 COMPLETED all four RV
+cancel cases (the 9-round RV stall is beaten; thread-directed delivery
+proven), leaving two LA cases with exact trace coordinates —
+pthread_cancel_sem_wait resumes silently after `sigreturn restored
+ret=0x0` (must return -EINTR like RV), and pthread_exit_cancel's futex
+wait never observes the pending cancel (LA lacks RV's wakeup seam).
+Ruled A2-v3 (.hermes/task030-a2v3-la-align.md): Step 0 mandatory asset
+rescue (the RV win sits UNCOMMITTED in the worktree — my previous
+binding lacked an on-exhaustion commit clause; fixed in this one),
+Step 1 30-min side-by-side RV-vs-LA seam diagnosis, Step 2 max 2
+alignment iterations, gates G1'-LA -> G1'-RV regression -> G2 -> G3
+fulls (green closes TASK-023, unblocks OJ, marks 030 A2 complete).
+Archived the escalation, re-enabled relay, dispatched. Recommended an
+INTERIM OJ submission on origin/main 527d0f1 now: known-good kernel +
+the Step-0 group reorder should bank ~100 RV perf points independent of
+this repair. Push of 11c378e retrying through GitLab 502s.
+Commands: directive/brief/handoff edits; archive; dispatch; background
+push retry.
+Result: the last mile of the cancel war is a mapped alignment task, the
+RV victory gets committed first, and the user has a parallel scoring
+action available immediately.
+AI usage note: Claude (Fable 5) performed escalation adjudication and
+strategy design under user direction; no kernel code on the Mac side.
+Commit: pending

@@ -244,18 +244,18 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-030-A2-v2 via `scripts/hermes-run-task.sh TASK-030
-.hermes/task030-a2v2-cancel-signal.md`. STRATEGY PIVOT after the E8
-escalation (three S1 rounds stalled at RV pthread_cancel_points with NO
-watchdog line; supervisor-interrupt re-enable did not help): the kernel
-deadlocks inside the signal-delivery-to-blocked-thread path itself, so
-we stop improving the kill path and make cancel WORK instead — Step 0
-group reorder (perf groups BEFORE libctest, worth ~100 RV pts on its
-own), Step 1 mandatory 45-min death-point trace on the tgkill/SIGCANCEL
-path, Step 2 thread-directed signal delivery (max 2 iterations), gates
-G1' cancel-family-completes -> G2 cyclictest no-regress -> G3 LA+RV
-fulls which also close TASK-023 and unblock OJ. Escalation archived to
-.hermes/escalations-archive/; relay re-enabled.
+Next dispatch: TASK-030-A2-v3 via `scripts/hermes-run-task.sh TASK-030
+.hermes/task030-a2v3-la-align.md`. A2-v2 BROKE THROUGH on RV (all four
+cancel cases complete — the 9-round RV stall is beaten); v3 aligns LA's
+two precisely-traced seams (futex-wait signal wakeup; sigreturn -EINTR
+restore at sepc=0x12003f2a8 evidence) with a mandatory Step-0 rescue
+commit because the RV win is still uncommitted in the worktree. Gates
+G1'-LA -> G1'-RV regression -> G2 -> G3 fulls (green closes TASK-023,
+unblocks OJ, marks 030 A2 complete). INTERIM OJ SUBMISSION IS
+RECOMMENDED NOW on origin/main 527d0f1 (known-good kernel + perf-groups-
+before-libctest reorder): the reorder alone should bank ~100 RV perf
+points on top of 712; it runs in parallel with this repair and risks
+nothing.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

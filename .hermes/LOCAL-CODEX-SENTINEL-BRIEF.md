@@ -9,21 +9,21 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: .hermes/CHARTER.md -> this file -> .hermes/RUNBOOK.md -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-030-A2-v2 — cancel signal delivery pivot)
+## 1. Watch the ACTIVE run (now: TASK-030-A2-v3 — LA alignment to the proven RV cancel fix)
 
 Cadence: autopilot probes; you act on alerts per RUNBOOK.
 
-Current-run facts: binding file `.hermes/task030-a2v2-cancel-signal.md`.
-Phases: Step 0 group reorder commit (perf groups before libctest) ->
-Step 1 mandatory 45-min death-point trace (gated) on the
-tgkill/SIGCANCEL delivery path -> Step 2 thread-directed signal delivery
-(max 2 iterations) -> G1' all four cancel cases COMPLETE + runtest
-continues + END (RV then LA) -> G2 cyclictest pair no-regress -> G3
-LA+RV fulls (green also closes TASK-023, sets OJ-UNBLOCKED). Hard wall
-5h. VIOLATIONS to watch: skipping Step 1 and patching blind; any
-S1/S2-style kill-path diff; a 3rd Step-2 iteration; full logs outside
-G3. On exhaustion the death-point trace MUST be in the evidence — that
-is the input Claude needs for the RV-trap-layer escalation.
+Current-run facts: binding `.hermes/task030-a2v3-la-align.md`. RV cancel
+family is PROVEN WORKING (A2-v2 win); this run aligns LA's two seams
+(futex-wait pending-signal wakeup; sigreturn restoring -EINTR for the
+interrupted syscall). Phases: Step 0 MANDATORY asset rescue commit (the
+RV win is currently uncommitted in the worktree!) -> Step 1 30-min
+side-by-side diagnosis -> Step 2 max 2 iterations -> G1'-LA all four
+cancel cases complete -> G1'-RV regression -> G2 cyclictest pair -> G3
+LA+RV fulls (green also closes TASK-023, sets OJ-UNBLOCKED, marks 030
+"A2 complete, Phase B pending"). Hard wall 4h. VIOLATIONS: skipping the
+Step-0 rescue commit, kill-path diffs, a 3rd Step-2 iteration, full
+logs outside G3.
 
 Signal -> response table:
 - Diagnosis gate confirms hypothesis, fix lands, gates progress in
