@@ -256,7 +256,6 @@ dependencies = [
  "bitflags 2.9.0",
  "devfs",
  "devices",
- "executor",
  "ext4fs",
  "ext4rsfs",
  "fatfs",

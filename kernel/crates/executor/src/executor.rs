@@ -79,7 +79,7 @@ impl Executor {
         if let Some(task_item) = task {
             let AsyncTaskItem { task, mut future } = task_item;
             if task.get_task_type() != TaskType::BlankKernel {
-                if task.exit_finalized() {
+                if task.exit_code().is_some() {
                     TASK_MAP.lock().remove(&task.get_task_id());
                     return;
                 }
@@ -98,7 +98,7 @@ impl Executor {
                 Poll::Ready(()) => {} // task done
                 Poll::Pending => {
                     if task.get_task_type() != TaskType::BlankKernel {
-                        if task.exit_finalized() {
+                        if task.exit_code().is_some() {
                             TASK_MAP.lock().remove(&task.get_task_id());
                         } else {
                             TASK_QUEUE.lock().push_back(AsyncTaskItem { future, task });
@@ -151,12 +151,7 @@ pub fn tid2task(tid: usize) -> Option<Arc<dyn AsyncTask>> {
 
 /// Release task
 pub fn release_task(tid: usize) {
-    let task = TASK_MAP.lock().get(&tid).cloned();
-    if let Some(Some(task)) = task.map(|task| task.upgrade()) {
-        if task.get_task_type() != TaskType::BlankKernel && !task.exit_finalized() {
-            return;
-        }
-    }
+    // Remove task from TASK_MAP
     TASK_MAP.lock().remove(&tid);
 }
 
@@ -166,7 +161,7 @@ pub fn purge_exited_user_tasks() -> usize {
         if item.task.get_task_type() == TaskType::BlankKernel {
             return true;
         }
-        if item.task.exit_finalized() {
+        if item.task.exit_code().is_some() {
             TASK_MAP.lock().remove(&item.task.get_task_id());
             purged += 1;
             false

@@ -100,7 +100,7 @@ async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
 
         let exited: Vec<_> = targets
             .iter()
-            .filter_map(|(task_id, task)| task.exit_finalized().then_some(*task_id))
+            .filter_map(|(task_id, task)| task.exit_code().is_some().then_some(*task_id))
             .collect();
         for task_id in exited {
             release_task(task_id);
@@ -187,12 +187,7 @@ async fn command_in_dir(
                     release_task(task_id);
                     break CommandResult::TimedOut;
                 }
-                if task.exit_code().is_some()
-                    && user_task
-                        .as_ref()
-                        .map(|task| task.exit_finalized())
-                        .unwrap_or(true)
-                {
+                if task.exit_code().is_some() {
                     let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
                     break CommandResult::Exited(exit_code);
@@ -462,10 +457,7 @@ fn task_budget(group: &str, marker_group: &str) -> Duration {
     Duration::from_secs(secs)
 }
 
-fn skip_script(script: &TestScript, focused_cyclictest_gate: bool) -> bool {
-    if focused_cyclictest_gate && script.group == "cyclictest" {
-        return false;
-    }
+fn skip_script(script: &TestScript) -> bool {
     SKIPPED_MARKER_GROUPS
         .iter()
         .any(|skipped| *skipped == script.marker_group || *skipped == script.group)
@@ -480,8 +472,8 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
     });
 }
 
-async fn run_test_script(script: &TestScript, focused_cyclictest_gate: bool) {
-    if skip_script(script, focused_cyclictest_gate) {
+async fn run_test_script(script: &TestScript) {
+    if skip_script(script) {
         println!("initproc watchdog: group {} skipped by profile-A", script.marker_group);
         return;
     }
@@ -578,7 +570,6 @@ pub async fn initproc() {
         let global_deadline_secs = global_deadline_secs();
         arm_global_deadline_after(Duration::from_secs(global_deadline_secs));
         let global_deadline = current_time() + Duration::from_secs(global_deadline_secs);
-        let focused_cyclictest_gate = scripts.iter().all(|script| script.group == "cyclictest");
         for script in scripts.iter() {
             if current_time() >= global_deadline {
                 println!(
@@ -587,7 +578,7 @@ pub async fn initproc() {
                 );
                 break;
             }
-            run_test_script(script, focused_cyclictest_gate).await;
+            run_test_script(script).await;
         }
         disarm_global_deadline();
     }

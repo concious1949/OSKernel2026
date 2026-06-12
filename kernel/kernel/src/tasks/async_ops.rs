@@ -24,7 +24,6 @@ impl Future for WaitPid {
             .iter()
             .find(|x| {
                 (self.1 == -1 || x.task_id == self.1 as usize) && x.final_exit_code().is_some()
-                    && x.process_exit_finalized()
             })
             .cloned();
         drop(inner);

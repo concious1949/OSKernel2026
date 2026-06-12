@@ -109,9 +109,6 @@ impl Future for WaitBlockingRead<'_> {
     type Output = VfsResult<usize>;
 
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if executor::current_task().exit_code().is_some() {
-            return Poll::Ready(Err(Errno::EINTR));
-        }
         let offset = self.2;
         let file = self.0.clone();
         let buffer = &mut self.1;
@@ -134,9 +131,6 @@ impl Future for WaitBlockingWrite<'_> {
     type Output = VfsResult<usize>;
 
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if executor::current_task().exit_code().is_some() {
-            return Poll::Ready(Err(Errno::EINTR));
-        }
         let offset = self.2;
         let file = self.0.clone();
         let buffer = &self.1;
