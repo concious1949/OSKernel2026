@@ -20,6 +20,10 @@ pub trait AsyncTask: DowncastSync {
     fn exit(&self, exit_code: usize);
     /// Check if the task was exited successfully
     fn exit_code(&self) -> Option<usize>;
+    /// True when the task's own exit epilogue has run.
+    fn exit_finalized(&self) -> bool {
+        self.exit_code().is_some()
+    }
 }
 
 /// This is a enum that indicates the task type.

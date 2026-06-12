@@ -5,6 +5,7 @@ use devices::PAGE_SIZE;
 use executor::{yield_now, AsyncTask, TaskId};
 use libc_types::signal::SignalNum;
 use log::{debug, warn};
+use polyhal::irq::IRQ;
 use polyhal::timer::get_ticks;
 use polyhal::{MappingFlags, VirtAddr};
 use polyhal_trap::trap::{run_user_task, EscapeReason};
@@ -89,6 +90,7 @@ impl UserTaskContainer {
             cx_ref.prmd = (cx_ref.prmd & !0b111) | 0b111;
         }
         let reason = run_user_task(cx_ref);
+        IRQ::int_enable();
         self.task.check_wall_deadline();
         if self.task.exit_code().is_some() {
             return UserTaskControlFlow::Break;

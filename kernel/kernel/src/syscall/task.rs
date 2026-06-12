@@ -204,7 +204,10 @@ impl UserTaskContainer {
                 "wait ok: {}  waiter: {}",
                 child_task.task_id, self.task.task_id
             );
-            child_task.cleanup_resources_after_exit();
+            let child_exit_code = child_task.final_exit_code().unwrap_or(0);
+            if child_task.exit_finalized() {
+                child_task.cleanup_resources_after_exit();
+            }
             // release the task resources
             self.task
                 .pcb
@@ -212,10 +215,10 @@ impl UserTaskContainer {
                 .children
                 .retain(|x| x.task_id != child_task.task_id);
             child_task.release();
-            debug!("wait pid: {}", child_task.final_exit_code().unwrap());
+            debug!("wait pid: {}", child_exit_code);
 
             if status.is_valid() {
-                status.write((child_task.final_exit_code().unwrap() as i32) << 8);
+                status.write((child_exit_code as i32) << 8);
             }
             Ok(child_task.task_id)
         } else if options == 1 {
@@ -231,7 +234,9 @@ impl UserTaskContainer {
             match exit {
                 Some(t1) => {
                     let child_task = child_task.unwrap();
-                    child_task.cleanup_resources_after_exit();
+                    if child_task.exit_finalized() {
+                        child_task.cleanup_resources_after_exit();
+                    }
                     // Release task.
                     self.task
                         .pcb
@@ -388,8 +393,7 @@ impl UserTaskContainer {
         }
     }
 
-    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
-        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
+    fn send_signal_to_thread(&self, tid: usize, signum: usize) -> SysResult {
         let target_signal = SignalNum::from_num(signum).ok_or(Errno::EINVAL)?;
         let mut child = self.task.inner_map(|x| {
             x.threads
@@ -424,8 +428,24 @@ impl UserTaskContainer {
                 //     .add_signal(SignalFlags::from_usize(signum));
                 Ok(0)
             }
-            None => Err(Errno::ECHILD),
+            None => Err(Errno::ESRCH),
         }
+    }
+
+    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
+        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
+        self.send_signal_to_thread(tid, signum)
+    }
+
+    pub fn sys_tgkill(&self, tgid: usize, tid: usize, signum: usize) -> SysResult {
+        debug!(
+            "sys_tgkill @ tgid: {}, tid: {}, signum: {}",
+            tgid, tid, signum
+        );
+        if tgid != self.task.process_id {
+            return Err(Errno::ESRCH);
+        }
+        self.send_signal_to_thread(tid, signum)
     }
 
     pub fn sys_sigreturn(&self) -> SysResult {
