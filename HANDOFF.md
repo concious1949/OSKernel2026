@@ -122,16 +122,20 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 19:00 CST
-- Last run: TASK-023 final closure v3 focused diagnosis.
-- Status: blocked, not accepted.
-- Next task: none unless the user explicitly overrides TASK-023. OJ
-  resubmission remains blocked.
-- Latest log: `/tmp/task023-v3-diag/la-clock-settime-before.log`.
-- Summary: build passed and `kernel-rv`/`kernel-la` are ELF files. The focused
-  LA `clock_settime*` diagnostic completed with START+END and no watchdog or
-  harness-stall lines, so the settime-moving-clock hypothesis was not
-  confirmed. Per the v3 STOP rule, no repair or full LA/RV run was attempted.
+Last updated: 2026-06-12 19:55 CST
+- Last run: `TASK-030-20260612-192204` Phase A force-kill completeness.
+- Status: blocked by local sentinel stop, not accepted.
+- Next task: none until the user/Claude makes a new scope ruling. TASK-024 and
+  OJ resubmission remain blocked.
+- Latest logs: `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter1-focused-v2.log`,
+  `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter2.log`, and partial
+  `/tmp/task030-phase-a-logs/la-cyclictest-pair-iter3.log`.
+- Summary: Phase A iteration 1 and 2 both reproduced the same cyclictest-musl
+  failure class: mass watchdog kills ending with parent shell `task 6 syscall
+  260` (`wait4`) and then `HARNESS STALL: no console output for 120s`. The
+  remote run then started iteration 3 despite the 2-strikes-per-error-class
+  rule. Local Codex rescue-committed WIP `289a927`, stopped the run/container,
+  forced Hermes status to blocked, and did not dispatch TASK-024.
 
 ## Current Goal
 
@@ -205,19 +209,10 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-030 (PROMOTED ahead of 024 by the 2026-06-12 scope
-ruling) via `scripts/hermes-run-task.sh TASK-030
-.hermes/task030-phase-a-focus.md`. v3 refuted the settime hypothesis
-(clock_settime* are ENOSYS and run clean in isolation), unifying both
-open stalls into ONE defect: force-killed tasks blocked in wait4 never
-complete their exit path. TASK-030 Phase A fixes exactly that; its green
-LA+RV fulls double as TASK-023's final acceptance and unblock TASK-024 +
-OJ resubmission. Separately the user MAY make an interim OJ submission on
-current main before 030 lands: busybox/lua/libctest gains are locked in,
-ltp prints hundreds of named cases, and the timer-interrupt global
-deadline guarantees shutdown even through a stall — worst case is burned
-judge time, not a lost run; expected score is several hundred points
-above the standing 408.
+Next dispatch: none by default. TASK-030 Phase A is blocked after two
+consecutive same-class cyclictest pair-gate stalls and a local sentinel stop of
+an attempted third iteration. TASK-023 remains blocked; TASK-024+ and OJ
+resubmission stay blocked until the next explicit scope ruling.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

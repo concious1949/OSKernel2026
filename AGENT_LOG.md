@@ -1268,3 +1268,29 @@ TASK-023's acceptance; local Codex continues the watch per the brief.
 AI usage note: Claude (Fable 5) performed hypothesis adjudication, scope
 ruling, and dispatch under user direction; no kernel code on Mac.
 Commit: pending
+
+2026-06-12 19:55 CST
+Agent: Local Codex (GPT-5, macOS)
+Task: Sentinel stop for TASK-030 Phase A
+Actions: Re-read `.hermes/LOCAL-CODEX-SENTINEL-BRIEF.md` and
+`.hermes/task030-phase-a-focus.md`, watched `TASK-030-20260612-192204`, and
+confirmed Phase A iteration 1 and iteration 2 both failed with the same
+cyclictest-musl signature: mass watchdog kills ending with parent shell `task 6
+syscall 260` (`wait4`) followed by `HARNESS STALL: no console output for 120s`.
+When the remote run started iteration 3 despite the 2-strikes-per-error-class
+rule, local Codex used the rescue path: touched the focus file, committed WIP,
+stopped the Hermes run processes and the orphaned Docker/QEMU container, wrote
+exit-status 130, and forced Hermes status to blocked.
+Commands: `scripts/hermes-progress.sh --watch-log 120`; `ssh -p 2222
+lenovo@100.92.143.96 'cd /home/lenovo/oskernel2025-x && touch
+.hermes/task030-phase-a-focus.md && git add -A && git commit -m "TASK-030 WIP
+rescue after pair-gate repeat stall"'`; `docker stop e7aa210f522a`;
+`scripts/hermes-status-from-run.sh TASK-030-20260612-192204 blocked`.
+Result: blocked, not accepted. Sanitized rescue commit `289a927` preserves only
+the bounded kernel WIP and excludes the generated `.hermes` image artifacts
+that the raw WSL rescue commit had captured. TASK-030 remains blocked;
+TASK-023 remains blocked; TASK-024 and OJ resubmission remain blocked pending a
+new scope ruling.
+AI usage note: Local Codex performed sentinel monitoring, governance-stop
+intervention, WIP preservation, and state repair under the user's handoff
+instruction.

@@ -2300,7 +2300,7 @@ publication status.
 
 ### TASK-030: Force-kill completeness + kernel memory resilience
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — PROMOTED AHEAD OF TASK-024 by the 2026-06-12 scope ruling.
 TASK-023's v3 diagnosis gate refuted the settime hypothesis (all
@@ -2424,6 +2424,21 @@ allocation-bomb reproductions (record exact commands).
 Return must include: allocation-failure policy diff summary, leak-audit
 findings table (path -> leak found? -> fix), watermark tables before/after,
 soak logs, diff stat, commit hash, publication status.
+
+Result (2026-06-12 local sentinel stop, run `TASK-030-20260612-192204`):
+- Phase A did not pass. Iteration 1 and iteration 2 of the focused LA
+  cyclictest pair gate both reproduced the same failure class: mass watchdog
+  kills ending with parent shell `task 6 syscall 260` (`wait4`) and then
+  `HARNESS STALL: no console output for 120s`.
+- The remote run then started iteration 3 despite the standing 2-strikes rule
+  for the same error class. Local Codex treated that as a governance boundary,
+  rescue-committed the WIP, stopped the run/container, and forced the Hermes
+  status to blocked.
+- Sanitized WIP commit: `289a927` (`TASK-030 WIP rescue after pair-gate repeat
+  stall`) preserves the bounded kernel attempt without committing generated
+  `.hermes` images.
+- TASK-023 remains blocked; TASK-024 and OJ resubmission remain blocked pending
+  a new scope ruling.
 
 ### TASK-031: LTP batch #2 — credentials, limits, clocks, proc surface
 
