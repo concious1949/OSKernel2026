@@ -205,9 +205,19 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: none by default. TASK-023 remains blocked after closure v2; do
-not dispatch TASK-024+ or resubmit OJ unless the user explicitly overrides the
-block or provides a new TASK-023 repair packet.
+Next dispatch: TASK-030 (PROMOTED ahead of 024 by the 2026-06-12 scope
+ruling) via `scripts/hermes-run-task.sh TASK-030
+.hermes/task030-phase-a-focus.md`. v3 refuted the settime hypothesis
+(clock_settime* are ENOSYS and run clean in isolation), unifying both
+open stalls into ONE defect: force-killed tasks blocked in wait4 never
+complete their exit path. TASK-030 Phase A fixes exactly that; its green
+LA+RV fulls double as TASK-023's final acceptance and unblock TASK-024 +
+OJ resubmission. Separately the user MAY make an interim OJ submission on
+current main before 030 lands: busybox/lua/libctest gains are locked in,
+ltp prints hundreds of named cases, and the timer-interrupt global
+deadline guarantees shutdown even through a stall — worst case is burned
+judge time, not a lost run; expected score is several hundred points
+above the standing 408.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

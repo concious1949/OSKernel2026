@@ -1285,12 +1285,15 @@ scan/trylock, taskmap guard, keyring stubs); its v4 run died at lmbench-
 glibc 541s with `panic: 'memory allocation of 144 bytes failed'`, which
 seeds TASK-030. Full path to "every score-page test point passing":
 
-023(real-image acceptance, running) -> 024(glibc loader chain) ->
-030(kernel memory resilience) -> 025(LTP scoring infra) -> 026(libctest
+030(force-kill completeness Phase A closes TASK-023, then memory Phase B)
+-> 024(glibc loader chain) -> 025(LTP scoring infra) -> 026(libctest
 full) -> 027(LTP sweep + batch #1) -> 028(network) -> 029(perf groups
 complete) -> 031(LTP batch #2) -> 032(LTP batch #3 + coverage) ->
 033(perf tuning vs baselines) -> 034(final regression gate + submission
 endgame) -> 035+(extra LTP batches as ROI allows).
+(REORDERED 2026-06-12: TASK-030 promoted ahead of 024 after v3 refuted
+the settime hypothesis and unified both open stalls into the force-kill
+exit-path defect; 030 Phase A's green LA+RV fulls also close TASK-023.)
 
 lua needs no task (36/36 on the judge). Monitoring: use
 `scripts/hermes-progress.sh` (CLI) or `scripts/hermes-progress.sh --watch
@@ -1891,6 +1894,21 @@ case again, or at a DIFFERENT case, both mean STOP and close blocked
 (third error class = TASK-030 systemic work). Full settime semantics
 (proper monotonic+offset) is routed to TASK-029/030 as follow-up.
 
+FINAL RULING (2026-06-12 ~20:30 CST, after v3 closed blocked
+compliantly): the v3 diagnosis gate REFUTED the settime hypothesis —
+clock_settime01/02/03 all return ENOSYS and the focused gate ran clean
+(START+END, zero kills, zero stalls). Therefore the v2 ltp-glibc stall
+and the cyclictest-musl stall share ONE root cause: force-killed-task
+exit-path incompleteness (wait4 victims task 6 and task 18443). TASK-023
+stops carrying this: TASK-030 is PROMOTED ahead of TASK-024 with Phase A
+= force-kill completeness, whose green LA+RV fulls double as TASK-023's
+final acceptance. TASK-023 stays `blocked` until TASK-030 Phase A closes
+it. Separately, the user may choose an interim OJ submission on the
+current main (basic+busybox+lua+libctest gains are locked in, ltp prints
+hundreds of named cases, the timer-interrupt global deadline guarantees
+shutdown even through a stall — worst case is burned time, not a lost
+run); that is a user click, not an automation step.
+
 FINAL CLOSURE RUN v3 RESULT (2026-06-12 WSL Codex): blocked, not accepted.
 The diagnosis gate did not confirm the authorized settime-moving-clock
 hypothesis, so no kernel repair was made. On a disposable fresh LA image copy
@@ -2280,14 +2298,39 @@ publication status.
 
 ## M5 Queue — Hardening, Score Ramp, Endgame (TASK-030..034)
 
-### TASK-030: Kernel memory resilience under long full-profile runs
+### TASK-030: Force-kill completeness + kernel memory resilience
 
 Status: pending
 Executor: Hermes/Codex
-Priority: P1 — sits right after TASK-024 in dispatch order. An OOM panic
-anywhere kills every later group on that architecture, exactly like the
-freeze did; ltp's ~8.5k cases and the perf groups are the heaviest memory
-abusers we will ever run.
+Priority: P0 — PROMOTED AHEAD OF TASK-024 by the 2026-06-12 scope ruling.
+TASK-023's v3 diagnosis gate refuted the settime hypothesis (all
+clock_settime* return ENOSYS and run clean in isolation), which unifies
+both open blockers — the cyclictest-musl stall (task 6) and the
+ltp-glibc stall (task 18443) — into ONE root cause: a task force-killed
+while blocked in a kernel wait future (wait4 / syscall 260 in both
+cases) never completes its exit path, so whoever waits on it goes silent
+forever. That single defect is what keeps TASK-023 from closing and what
+would burn judge time on a bad day.
+
+EXECUTION ORDER RESCOPE (2026-06-12):
+- Phase A (FIRST, gates everything): force-kill completeness — item 3b
+  below. Flagship regression gates, both already scripted from the
+  TASK-023 closures: (1) the cyclictest pair gate must end with
+  cyclictest-musl printing END after the hackbench kill storm; (2) an
+  ltp-glibc segment gate around the v2 stall window (cases ~150-180 by
+  bin order, including clock_settime*) must run through without a 120s
+  silence. Repair iterations on Phase A are cheap (gates run in
+  minutes); budget up to 3 iterations, same 2-strikes rule per error
+  class.
+- Phase A acceptance doubles as TASK-023's final acceptance: after the
+  gates pass, run ONE LA full + ONE RV full (survivability bar). Both
+  green => mark TASK-023 `completed (partial: cyclictest skipped;
+  settime follow-up -> TASK-029)` in the same closing commit.
+- Phase B (after A is green): the memory-resilience scope below (items
+  1,2,3,4,5,6). If the run's 6h hard wall approaches, Phase B may be
+  split out and closed as a follow-up run; Phase A alone with green
+  fulls is an acceptable partial closure (`030-A accepted`).
+- Hard wall: 6h. Never start TASK-024 work inside this run.
 
 Goal:
 Make kernel memory exhaustion survivable and rare: an allocation failure

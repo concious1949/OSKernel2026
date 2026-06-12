@@ -9,20 +9,20 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: this file -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-023 closure v3 — settime time-base fix)
+## 1. Watch the ACTIVE run (now: TASK-030 Phase A — force-kill completeness)
 
 Cadence: `scripts/hermes-progress.sh` every ~10 min, or keep
 `scripts/hermes-progress.sh --watch 120` in a spare terminal. Deep-probe
 (ssh) only on anomaly — do not burn tokens narrating healthy states.
 
-Current-run facts: binding file `.hermes/task023-final-closure-run-v3.md`
-(v2 history: stalled in ltp-glibc at `clock_settime03` after a wall-clock
-mass-kill — hypothesis: kernel timing reads a settime-movable clock).
-Phases in order: (1) 45-min diagnosis gate on the clock_settime family;
-(2) ONE bounded fix (settime family stops mutating the kernel time base,
-EPERM honest-fail preferred) + monotonic audit of watchdog/limit/deadline
-sources; (3) settime gate -> cyclictest pair gate -> LA full -> first RV
-full. Hard wall: 4h from run start.
+Current-run facts: card TASK-030 (rescoped, P0) + focus file
+`.hermes/task030-phase-a-focus.md`. Phase A fixes the unified defect
+(force-killed wait4 tasks never complete their exit path; victims task 6
+/ task 18443). Gates in order: cyclictest pair gate (musl must print
+END) -> ltp-glibc segment gate (~cases 150-180, no 120s silence) -> LA
+full -> RV full. BOTH fulls green also closes TASK-023 in the same
+commit. Iteration budget: 3 rounds on the gates, 2-strikes per error
+class. Hard wall: 6h. Phase B (memory) may be split out.
 
 Signal -> response table:
 - Diagnosis gate confirms hypothesis, fix lands, gates progress in
@@ -62,8 +62,11 @@ Signal -> response table:
 
 ## 3. Relay order and dispatch
 
-024 -> 030 -> 025 -> 026 -> 027 -> 028 -> 029 -> 031 -> 032 -> 033 -> 034
-(then 035+ LTP batches as ROI allows; full cards in TASK_QUEUE.md).
+030(Phase A closes TASK-023; Phase B memory) -> 024 -> 025 -> 026 ->
+027 -> 028 -> 029 -> 031 -> 032 -> 033 -> 034 (then 035+ LTP batches as
+ROI allows; full cards in TASK_QUEUE.md; REORDERED 2026-06-12 — 030 was
+promoted ahead of 024 after v3 unified both stalls into the force-kill
+exit-path defect).
 
 Dispatch: `scripts/hermes-run-task.sh TASK-0XX` (cards are
 self-sufficient; add an extra-instructions file ONLY to override a card,

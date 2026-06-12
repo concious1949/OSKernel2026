@@ -1241,3 +1241,30 @@ decision is whether to move TASK-030 ahead as the systemic killed-task
 exit-path work.
 AI usage note: Local Codex performed sentinel monitoring, boundary-state
 verification, and GitLab publication under the user's handoff instruction.
+
+2026-06-12 20:45 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: Scope ruling after v3 refutation — TASK-030 promoted, Phase A first
+Actions: v3's diagnosis gate refuted the settime hypothesis exactly as
+designed (clock_settime01/02/03 are ENOSYS and run clean in isolation;
+45 minutes of diagnosis replaced 4 hours of blind repair). That
+unified TASK-023's two open stalls (cyclictest-musl task 6, ltp-glibc
+task 18443 — both force-killed in syscall 260/wait4, both followed by
+console silence) into ONE defect: force-killed tasks blocked in kernel
+wait futures never complete their exit path. Executed the pre-agreed
+ruling: TASK-030 promoted to P0 ahead of TASK-024 and rescoped with
+EXECUTION ORDER (Phase A = force-kill completeness with two flagship
+gates — cyclictest pair gate and an ltp-glibc segment gate around the
+v2 stall window — then ONE LA full + first RV full whose green ALSO
+closes TASK-023 in the same commit; Phase B = memory resilience,
+splittable; 6h wall; 3-iteration gate budget). Updated the TASK-023
+card (FINAL RULING block), dispatch order, HANDOFF next-dispatch (incl.
+the user's option of an interim OJ submission on current main — gains
+locked in, global deadline guarantees shutdown), sentinel brief §1/§3,
+and wrote the dispatch focus file `.hermes/task030-phase-a-focus.md`.
+Commands: scripted queue/handoff/brief edits; dispatch of TASK-030.
+Result: TASK-030 Phase A is the active run; its fulls double as
+TASK-023's acceptance; local Codex continues the watch per the brief.
+AI usage note: Claude (Fable 5) performed hypothesis adjudication, scope
+ruling, and dispatch under user direction; no kernel code on Mac.
+Commit: pending
