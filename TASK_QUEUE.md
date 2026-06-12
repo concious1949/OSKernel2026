@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1851,6 +1851,21 @@ change only, one LA full + first-ever RV full (one RV-only fix + one
 rerun allowed), 2h hard wall, then close as
 `completed (partial: cyclictest skipped; musl stall -> TASK-030; post-LTP
 damage -> TASK-025)` or evidence-and-stop.
+
+FINAL CLOSURE RUN v2 RESULT (2026-06-12 WSL Codex): blocked, not accepted.
+Applied only the allowed config-level route-around: skipped the entire
+cyclictest group and restored `ltp` as the final group in `GROUP_ORDER`.
+Official-image `--network none` forced rebuild passed and produced ELF
+`kernel-rv`/`kernel-la`. LA full on a fresh `/tmp` copy of the real staged
+LA image failed the harness stall gate in `ltp-glibc`: after 164 named RUN
+lines, case `clock_settime03` logged
+`kernel watchdog: task 18443 syscall 260 exceeded wall-clock limit; killed
+with SIGKILL semantics`, then no console output for 120s. Harness exited
+status 7 with `HARNESS STALL: no console output for 120s`. Panic/page-error
+matches: 0. Per the binding failure rule, no RV full was run, no kernel
+repair was attempted, TASK-024 was not started, and OJ resubmission remains
+blocked. Evidence: `/tmp/task023-final-v2-logs/la-full-v2.log` and
+`review_packets/2026-06-12-TASK-023-closure.md`.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 

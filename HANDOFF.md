@@ -1,8 +1,26 @@
 # Handoff
 
-Last updated: 2026-06-12 17:42 Asia/Shanghai
+Last updated: 2026-06-12 18:40 Asia/Shanghai
 
 ## TASK-023 WSL Codex Update
+
+Final closure v2 result (2026-06-12 18:40 CST): TASK-023 is still BLOCKED,
+not accepted. WSL Codex made only the allowed config-level route-around:
+both `cyclictest-glibc` and `cyclictest-musl` are skipped in profile-A, and
+`ltp` is again the final group in the order. Official-image `--network none`
+rebuild passed and produced ELF `kernel-rv` and `kernel-la`.
+
+The required LA full run used a fresh `/tmp` copy of
+`/home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img` and log
+`/tmp/task023-final-v2-logs/la-full-v2.log`. It failed the harness stall gate
+inside `ltp-glibc`: after 164 named `RUN LTP CASE` lines, the case
+`clock_settime03` logged `kernel watchdog: task 18443 syscall 260 exceeded
+wall-clock limit; killed with SIGKILL semantics`, then the console was silent
+for 120s. Harness exit was status 7 with `HARNESS STALL: no console output for
+120s`. Panic/page-error matches were 0. Per the binding failure rule, no RV
+full was run, no repair was attempted, TASK-024 was not started, and OJ
+resubmission remains blocked. Evidence is appended in
+`review_packets/2026-06-12-TASK-023-closure.md`.
 
 Final closure result (2026-06-12 17:42 CST): TASK-023 is still BLOCKED, not
 accepted. WSL Codex made only the allowed config-level route-around:
@@ -88,15 +106,15 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 17:42 CST
-- Last run: TASK-023 final closure route-around.
+Last updated: 2026-06-12 18:40 CST
+- Last run: TASK-023 final closure route-around v2.
 - Status: blocked, not accepted.
 - Next task: none unless the user explicitly overrides TASK-023. OJ
   resubmission remains blocked.
-- Latest log: `/tmp/task023-final-logs/la-full-final-closure.log`.
-- Summary: build passed; LA full had zero stalls and zero panic/page-error
-  matches, but failed status 5 because `cyclictest-glibc` was not runnable
-  after LTP. RV full was not run under the binding failure rule.
+- Latest log: `/tmp/task023-final-v2-logs/la-full-v2.log`.
+- Summary: build passed; LA full skipped all cyclictest and kept LTP last, but
+  failed status 7 with a 120s stall in `ltp-glibc` after `clock_settime03`
+  and 164 named RUN lines. RV full was not run under the binding failure rule.
 
 ## Current Goal
 
@@ -129,14 +147,12 @@ Current goal is the M2/M3/M4 ramp toward the 50,000-point target (deadline
 - TASK-022 (partially accepted): busybox threshold met on rv-glibc,
   rv-musl, la-musl; la-glibc sits at 27/55 — that residue is glibc-loader
   territory and folds into TASK-024.
-- TASK-023 (P0, BLOCKED): the final route-around moved cyclictest to the
-  end and skipped `cyclictest-musl`, but LA full still failed because
-  `cyclictest-glibc` could not be launched after LTP. The run had no freeze,
-  no 120s output stall, and no panic/page-error match; LTP glibc/musl both
-  printed END or truthful timeout. No RV full was run. OJ resubmission
-  remains blocked until the user explicitly accepts this partial state or
-  dispatches another TASK-023 repair. See
-  `review_packets/2026-06-12-TASK-023-closure.md`.
+- TASK-023 (P0, BLOCKED): the v2 final route-around skipped the entire
+  cyclictest group and kept LTP last, but LA full still failed the 120s harness
+  stall detector in `ltp-glibc` after `clock_settime03` and 164 named RUN
+  lines. No RV full was run. OJ resubmission remains blocked until the user
+  explicitly accepts this partial state or dispatches another TASK-023 repair.
+  See `review_packets/2026-06-12-TASK-023-closure.md`.
 - TASK-024 (P1): glibc dynamic-loader chain (GLIBC_PRIVATE mixing, silent
   libcbench-glibc death, ltp-glibc exit-139 storms, busybox la-glibc
   27/55 residue; musl is the regression baseline).
@@ -172,12 +188,9 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-023 closure v2 run `TASK-023-20260612-174821` is
-ACTIVE (binding file `.hermes/task023-final-closure-run-v2.md`: skip all
-cyclictest, ltp last, one LA full + first RV full, hard wall 19:48 CST).
-Local Codex watches it per the sentinel brief; on green close: boundary
-review, dispatch TASK-024, and tell the user OJ resubmission is
-UNBLOCKED.
+Next dispatch: none by default. TASK-023 remains blocked after closure v2; do
+not dispatch TASK-024+ or resubmit OJ unless the user explicitly overrides the
+block or provides a new TASK-023 repair packet.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

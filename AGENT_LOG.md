@@ -1086,3 +1086,38 @@ returns to planning/scope; the user's interrupt surface is minimized.
 AI usage note: Claude (Fable 5) performed workflow-governance design and
 documentation under user direction; no kernel code touched.
 Commit: pending
+
+2026-06-12 18:40 CST
+Agent: Codex (GPT-5, WSL)
+Task: TASK-023 final closure v2 (skip all cyclictest; keep LTP last)
+Actions: Applied only the binding config-level route-around in
+`kernel/kernel/src/tasks/initproc.rs`: added `cyclictest-glibc` to the
+profile-A skip list and restored `ltp` as the final group order entry.
+Made no watchdog, executor, purge, or syscall-loop repair. Rebuilt in the
+official Docker image with `--network none`, copied the staged LA/RV sdcard
+masters to `/tmp` copies, and ran the required LA full survivability gate.
+Commands: `docker run --rm --network none -v "$PWD:/workspace" -w
+/workspace zhouzhouyi/os-contest:20260510 bash -lc 'export
+RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all;
+file kernel-rv kernel-la'`; `cp --reflink=auto
+/home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img
+/tmp/task023-final-v2/sdcard-la.img`; `cp --reflink=auto
+/home/lenovo/Downloads/oscomp-sdcard/sdcard-rv.img
+/tmp/task023-final-v2/sdcard-rv.img`; `docker run --rm --network none -v
+"$PWD:/workspace" -v /tmp:/tmp -w /workspace
+zhouzhouyi/os-contest:20260510 bash -lc '... TEST_IMAGE=/tmp/task023-final-v2/sdcard-la.img
+TEST_IMAGE_LAYOUT=nested TIMEOUT_SECONDS=6600 STALL_TIMEOUT_SECONDS=120
+EXPECTED_GROUPS=... ./harness/run-la.sh'`.
+Result: blocked, not accepted. Build passed and produced ELF `kernel-rv`
+and `kernel-la`. LA full failed with harness status 7: `ltp-glibc` printed
+164 named RUN lines and then stalled after `clock_settime03`; last kernel
+line was `kernel watchdog: task 18443 syscall 260 exceeded wall-clock
+limit; killed with SIGKILL semantics`, followed by `HARNESS STALL: no
+console output for 120s`. Panic/page-error matches: 0. Per the binding
+failure rule, no RV full was run, no repair was attempted, TASK-024 was
+not started, and OJ was not submitted. Evidence log:
+`/tmp/task023-final-v2-logs/la-full-v2.log`.
+AI usage note: Remote WSL Codex executed the build, route-around config
+change, LA full run, and evidence documentation under the user's binding
+task packet.
+Commit: pending
