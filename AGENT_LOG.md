@@ -1369,3 +1369,36 @@ Commands: `scripts/hermes-run-task.sh TASK-023`; run `TASK-023-20260612-212712`.
 Result: finalized at the Hermes process layer, but task-level verdict is blocked/not accepted. Build passed in `zhouzhouyi/os-contest:20260510` with `--network none` and produced ELF `kernel-rv`/`kernel-la`. LA full passed survivability with zero `HARNESS STALL`, zero panic/page-error, all expected non-skip markers present, `ltp-glibc` 102 RUN lines exited, and `ltp-musl` 753 RUN lines hit the truthful 900s timeout. RV full failed status 7 after clearing basic/busybox/lua and stalling silently in `libctest-musl` `entry-static.exe pthread_cancel_points` before any task-watchdog line. Classification: new RV-specific survivability failure, not the known wait4/syscall-260 killed-task signature. No kernel/harness repair was made, no OJ submission was made, and TASK-024 was not dispatched.
 AI usage note: Remote WSL Codex executed the task; local Codex coordinated dispatch, collection, dashboard sync, and workflow finalization.
 Commit: pending
+
+2026-06-12 23:40 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: OJ 712.2 analysis — revoke risk-acceptance, activate TASK-030-A2
+Actions: Analyzed the 2026-06-12 22:03 OJ result for judged 0fad45e:
+total 712.2 (+304 over 408). Wins: basic 408 + lua 36 full; busybox
+rv-glibc 53/55 near-full; lmbench la 42+43 with many better-than-
+baseline ratios; iozone musl-la 21; libcbench la 13; the ltp table
+materialized. Losses with one signature: RV's entire pipeline died after
+libctest-musl froze at pthread_cancel_points (libcbench/iozone/lmbench/
+ltp all unreached on rv — the VERIFY run's RV red, live on the judge);
+both arches' libctest zeroed ~80 known-passing later cases; la
+ltp-glibc stalled after 17 cases. Priced the force-kill/wait silence
+defect at ~300-400 points, refuting the risk-acceptance premise; REVOKED
+it and ACTIVATED dormant card 030-A2 as the single highest-value task,
+with a new strategy ladder distilled from five failures: S1 minimal
+visible death (only guarantee the killed task's death is visible —
+exit_code set + parent's wait4 woken; defer/log reclamation), then S2
+kill-children-first; S3 full cleanup forbidden. New light reproducer
+promoted to gate G1: the libctest pthread_cancel window on RV (exactly
+what the VERIFY run hit), then G2 cyclictest pair, then G3 LA+RV fulls
+which also close TASK-023. Separate new mystery routed to TASK-024:
+busybox file-write chain fails on la-glibc/la-musl/rv-musl but rv-glibc
+is 53/55 and local runs were all-green — suspects include judge QEMU
+9.2.1 vs official-image 10.0.2, image state, prior-group side effects.
+Updated queue/HANDOFF/brief, recorded the score row, dispatched 030-A2.
+Commands: scripted edits; oj-scores.csv append; dispatch.
+Result: 030-A2 running with 3-iteration budget and 6h wall; green
+unblocks OJ and closes TASK-023; the 50k path now has a priced map.
+AI usage note: Claude (Fable 5) performed score forensics, scope
+revocation, strategy design, and dispatch under user direction; no
+kernel code on the Mac side.
+Commit: pending

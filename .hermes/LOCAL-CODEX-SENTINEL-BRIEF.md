@@ -9,18 +9,21 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: this file -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-023 VERIFY — pure verification, zero repair)
+## 1. Watch the ACTIVE run (now: TASK-030-A2 — minimal visible death)
 
 Cadence: `scripts/hermes-progress.sh` every ~10 min. Deep-probe only on
 anomaly.
 
-Current-run facts: binding file `.hermes/task023-verify-run.md`. The
-known-good kernel (tag known-good-20260612, WIP reverted) runs ONE LA
-full then the FIRST-EVER RV full, survivability bar, 2.5h wall, ZERO
-repair authority. Both green => run itself flips TASK-023 to
-`completed (risk-accepted)` and HANDOFF to OJ-UNBLOCKED. ANY kernel edit
-or repair attempt inside this run is a VIOLATION (rescue + finalize +
-escalate immediately).
+Current-run facts: binding file `.hermes/task030-a2-activate.md`.
+Strategy ladder S1 (minimal visible death: exit_code + wake parent's
+wait4, defer reclamation) then S2 (kill-children-first); S3 full cleanup
+is FORBIDDEN (five prior failures). Gates: G1 libctest pair on RV (the
+pthread_cancel window must kill hangs AND continue to qsort/setjmp/
+string_* AND print END) -> G2 cyclictest pair on LA (musl END after
+hackbench storm) -> G3 one LA full + one RV full (green also closes
+TASK-023 in the same commit). 3 iterations across S1/S2 max, 6h wall.
+Watch for: a 4th iteration, any S3-style mass-cleanup diff, or new full
+logs outside G3 = VIOLATION (rescue + finalize + escalate).
 
 Signal -> response table:
 - Diagnosis gate confirms hypothesis, fix lands, gates progress in

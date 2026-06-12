@@ -244,17 +244,18 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-023 VERIFY run via `scripts/hermes-run-task.sh
-TASK-023 .hermes/task023-verify-run.md` — pure verification of the
-known-good kernel (tag `known-good-20260612`, WIP 289a927 reverted) on
-both arches; zero repair authority; 2.5h wall. Green => 023 closes
-`completed (risk-accepted)`, OJ resubmission UNBLOCKED (user should
-submit promptly), then TASK-024 -> 030(Phase B) -> 025 -> ... per the
-reordered queue. Any failure => evidence only + user scope decision.
-The force-kill defect is risk-accepted with mitigations (cyclictest
-skipped, ltp last, global deadline) and parked as dormant card 030-A2
-(first strategy on reopen: kill-children-first for wait4-blocked
-victims).
+Next dispatch: TASK-030-A2 (ACTIVATED by OJ evidence — judged 0fad45e
+scored 712.2 and priced the force-kill/wait silence defect at ~300-400
+points: RV pipeline died after libctest, both arches froze at
+pthread_cancel, ltp-glibc stalled at case 17) via
+`scripts/hermes-run-task.sh TASK-030 .hermes/task030-a2-activate.md`.
+Strategy ladder S1 minimal-visible-death (exit_code + wake parent's
+wait4; defer/log resource reclamation) -> S2 kill-children-first; gates
+G1 libctest pair (new light reproducer) -> G2 cyclictest pair -> G3
+LA+RV fulls which also close TASK-023. 3-round budget, 6h wall. Green =>
+OJ resubmission UNBLOCKED (submit promptly), then TASK-024 with grown
+scope (busybox file-write matrix incl. QEMU 9.2.1-vs-10.0.2 suspect,
+netperf GLIBC_PRIVATE, iozone-glibc).
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

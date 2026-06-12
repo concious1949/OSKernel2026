@@ -1933,6 +1933,29 @@ full + the first-ever RV full, survivability bar, binding file
 escalate (the OJ-submission bet is then the user's call); verify green =
 023 completed, OJ resubmission UNBLOCKED, TASK-024 next.
 
+Post-OJ review (2026-06-12 22:03, judged 0fad45e known-good kernel):
+**Accepted, total 712.2** (+304 over 408). basic 408 full; lua 36 full;
+busybox 106 (rv-glibc 53/55 near-full; la-glibc 21, rv-musl 22, la-musl
+10 — the entire file-write command chain fails off-host while clean
+locally); libctest 43 (both arches frozen at the pthread_cancel family,
+zeroing ~80 known-passing later cases per arch; rv dynamic all 0 while
+la dynamic has 15); lmbench la 42.1+42.9 with many >1x-baseline ratios
+(rv 0 — never reached); iozone musl-la 21; libcbench la 13.2; ltp 0 but
+the table materialized (la-glibc printed 17 cases then stalled; rv `-`
+everywhere = never reached). Verdict: the force-kill/wait silence defect
+killed the WHOLE RV pipeline after libctest and froze libctest on both
+arches — its real price is ~300-400 points, so the risk-acceptance
+premise ("only truncates the ltp tail") is REFUTED by evidence.
+TASK-030-A2 is ACTIVATED as the single highest-value task
+(`.hermes/task030-a2-activate.md`: strategy ladder S1 minimal-visible-
+death -> S2 kill-children-first; gates G1 libctest pair (the new light
+reproducer from the VERIFY red) -> G2 cyclictest pair -> G3 LA+RV fulls
+which also close TASK-023). TASK-024's scope grows: busybox file-write
+failure matrix (suspects: judge QEMU 9.2.1 vs local 10.0.2, image
+state, prior-group side effects), netperf GLIBC_PRIVATE, iozone-glibc
+silence — note lmbench-glibc la already scores 42, so the loader chain
+is partially healthy.
+
 FINAL CLOSURE RUN v3 RESULT (2026-06-12 WSL Codex): blocked, not accepted.
 The diagnosis gate did not confirm the authorized settime-moving-clock
 hypothesis, so no kernel repair was made. On a disposable fresh LA image copy

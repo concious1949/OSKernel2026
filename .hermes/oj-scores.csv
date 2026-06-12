@@ -3,3 +3,4 @@ date,judged_commit,total,note
 2026-06-10,dc9f1cb,0.0,basic prologue-only / dynamic loader
 2026-06-11,37728d5,408.0,basic full 102x4
 2026-06-11,5657cca,TBD,unlock run; LA froze in ltp-glibc; awaiting judge timeout
+2026-06-12,0fad45e,712.2,basic408+busybox106+lua36+libctest43+lmbench85+iozone21+libcbench13; RV died at libctest pthread_cancel stall (lost all later RV groups); LA ltp stalled at case17
