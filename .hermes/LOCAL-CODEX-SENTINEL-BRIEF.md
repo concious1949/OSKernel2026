@@ -9,21 +9,21 @@ clicks, the escalation cases in §6, and hard-wall overruns.
 Read order on cold start: .hermes/CHARTER.md -> this file -> .hermes/RUNBOOK.md -> HANDOFF.md -> TASK_QUEUE.md (live
 cards) -> docs/PLAYBOOK.md.
 
-## 1. Watch the ACTIVE run (now: TASK-030-A2 — minimal visible death)
+## 1. Watch the ACTIVE run (now: TASK-030-A2-v2 — cancel signal delivery pivot)
 
-Cadence: `scripts/hermes-progress.sh` every ~10 min. Deep-probe only on
-anomaly.
+Cadence: autopilot probes; you act on alerts per RUNBOOK.
 
-Current-run facts: binding file `.hermes/task030-a2-activate.md`.
-Strategy ladder S1 (minimal visible death: exit_code + wake parent's
-wait4, defer reclamation) then S2 (kill-children-first); S3 full cleanup
-is FORBIDDEN (five prior failures). Gates: G1 libctest pair on RV (the
-pthread_cancel window must kill hangs AND continue to qsort/setjmp/
-string_* AND print END) -> G2 cyclictest pair on LA (musl END after
-hackbench storm) -> G3 one LA full + one RV full (green also closes
-TASK-023 in the same commit). 3 iterations across S1/S2 max, 6h wall.
-Watch for: a 4th iteration, any S3-style mass-cleanup diff, or new full
-logs outside G3 = VIOLATION (rescue + finalize + escalate).
+Current-run facts: binding file `.hermes/task030-a2v2-cancel-signal.md`.
+Phases: Step 0 group reorder commit (perf groups before libctest) ->
+Step 1 mandatory 45-min death-point trace (gated) on the
+tgkill/SIGCANCEL delivery path -> Step 2 thread-directed signal delivery
+(max 2 iterations) -> G1' all four cancel cases COMPLETE + runtest
+continues + END (RV then LA) -> G2 cyclictest pair no-regress -> G3
+LA+RV fulls (green also closes TASK-023, sets OJ-UNBLOCKED). Hard wall
+5h. VIOLATIONS to watch: skipping Step 1 and patching blind; any
+S1/S2-style kill-path diff; a 3rd Step-2 iteration; full logs outside
+G3. On exhaustion the death-point trace MUST be in the evidence — that
+is the input Claude needs for the RV-trap-layer escalation.
 
 Signal -> response table:
 - Diagnosis gate confirms hypothesis, fix lands, gates progress in

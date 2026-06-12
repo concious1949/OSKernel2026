@@ -244,18 +244,18 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-030-A2 (ACTIVATED by OJ evidence — judged 0fad45e
-scored 712.2 and priced the force-kill/wait silence defect at ~300-400
-points: RV pipeline died after libctest, both arches froze at
-pthread_cancel, ltp-glibc stalled at case 17) via
-`scripts/hermes-run-task.sh TASK-030 .hermes/task030-a2-activate.md`.
-Strategy ladder S1 minimal-visible-death (exit_code + wake parent's
-wait4; defer/log resource reclamation) -> S2 kill-children-first; gates
-G1 libctest pair (new light reproducer) -> G2 cyclictest pair -> G3
-LA+RV fulls which also close TASK-023. 3-round budget, 6h wall. Green =>
-OJ resubmission UNBLOCKED (submit promptly), then TASK-024 with grown
-scope (busybox file-write matrix incl. QEMU 9.2.1-vs-10.0.2 suspect,
-netperf GLIBC_PRIVATE, iozone-glibc).
+Next dispatch: TASK-030-A2-v2 via `scripts/hermes-run-task.sh TASK-030
+.hermes/task030-a2v2-cancel-signal.md`. STRATEGY PIVOT after the E8
+escalation (three S1 rounds stalled at RV pthread_cancel_points with NO
+watchdog line; supervisor-interrupt re-enable did not help): the kernel
+deadlocks inside the signal-delivery-to-blocked-thread path itself, so
+we stop improving the kill path and make cancel WORK instead — Step 0
+group reorder (perf groups BEFORE libctest, worth ~100 RV pts on its
+own), Step 1 mandatory 45-min death-point trace on the tgkill/SIGCANCEL
+path, Step 2 thread-directed signal delivery (max 2 iterations), gates
+G1' cancel-family-completes -> G2 cyclictest no-regress -> G3 LA+RV
+fulls which also close TASK-023 and unblock OJ. Escalation archived to
+.hermes/escalations-archive/; relay re-enabled.
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

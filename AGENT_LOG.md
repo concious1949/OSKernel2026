@@ -1474,3 +1474,35 @@ runbook, Claude is paged only for genuinely new problems.
 AI usage note: Claude (Fable 5) designed and installed workflow
 automation under user direction; no kernel code touched.
 Commit: pending
+
+2026-06-13 00:15 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: E8 adjudication — pivot from kill-path repair to cancel delivery
+Actions: Took the TASK-030-A2 escalation (three S1 rounds stalled at RV
+pthread_cancel_points with NO watchdog output; iter3's
+supervisor-interrupt re-enable ineffective; S2 never reachable).
+Re-diagnosed: the stall is not "a hung case awaiting a kill" — the
+kernel deadlocks inside the signal-delivery-to-blocked-thread path that
+pthread_cancel exercises, taking timer/watchdog down with it, so all
+eight kill-path-frame attempts were aimed at the wrong layer. Ruled the
+pivot (.hermes/task030-a2v2-cancel-signal.md): Step 0 unconditional
+group reorder putting the scored perf groups BEFORE libctest (the judge
+showed RV dying in libctest cost ~100 pts of perf groups LA banked;
+zero-risk config change); Step 1 mandatory 45-min gated death-point
+trace on the tgkill/SIGCANCEL path (lock acquisition, pending-signal
+set, future wakeup, trap return, plus a timer heartbeat to test whether
+interrupts survive); Step 2 implement thread-directed signal delivery so
+the cancel family COMPLETES normally (max 2 iterations, kill-path work
+forbidden); gates G1' cancel-completes -> G2 cyclictest no-regress ->
+G3 LA+RV fulls which also close TASK-023 and unblock OJ. On exhaustion
+the death-point trace becomes the coordinates for a formal RV-trap-layer
+escalation. Archived the escalation file, re-enabled autopilot relay,
+dispatched the run; push of 9d69799+ retrying through GitLab 502s.
+Commands: directive + handoff + brief edits; escalation archive; relay
+re-enable; dispatch; background push retry.
+Result: the highest-value defect now gets attacked at the correct layer
+with a mandatory diagnosis gate; worst case yields precise coordinates
+instead of another blind round.
+AI usage note: Claude (Fable 5) performed escalation adjudication and
+strategy design under user direction; no kernel code on the Mac side.
+Commit: pending
