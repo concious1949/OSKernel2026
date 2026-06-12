@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: blocked
+Status: pending
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1835,6 +1835,23 @@ failure rule, no RV full was run, no fourth kernel repair was attempted, and
 OJ resubmission remains blocked. Evidence:
 `/tmp/task023-final-logs/la-full-final-closure.log` and
 `review_packets/2026-06-12-TASK-023-closure.md`.
+
+USER DECISION v2 (2026-06-12 ~17:55 CST): the v1 red was self-inflicted —
+cyclictest-glibc placed AFTER ltp was damaged by ~753 hostile LTP cases
+running on the shared writable sdcard before it. Resolution: SKIP the
+ENTIRE cyclictest group (zero score cost — cyclictest scored 0 on the
+judge anyway; unrun groups are not scored), keep ltp as the LAST group,
+and adopt the standing rule "NOTHING is ever scheduled after ltp". The
+post-LTP sibling-file damage is routed to TASK-025 (rootfs/devfs
+hardening). Survivability is otherwise PROVEN by the v1 LA full (zero
+stalls, zero panics, both LTP groups complete with named cases). Final
+closure run v2 dispatched with binding file
+`.hermes/task023-final-closure-run-v2.md`: skip-all-cyclictest config
+change only, one LA full + first-ever RV full (one RV-only fix + one
+rerun allowed), 2h hard wall, then close as
+`completed (partial: cyclictest skipped; musl stall -> TASK-030; post-LTP
+damage -> TASK-025)` or evidence-and-stop.
+
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
 Status: pending

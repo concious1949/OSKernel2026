@@ -1036,3 +1036,24 @@ change, and documentation update under the user's binding task packet.
 Commit: 6047c4a. Push failed because GitLab HTTPS requested a password in the
 non-interactive WSL session (`could not read Password ... No such device or
 address`).
+
+2026-06-12 17:58 CST
+Agent: Claude (Fable 5, Claude Code)
+Task: TASK-023 closure v2 (skip all cyclictest; ltp-last standing rule)
+Actions: v1 route-around proved survivability (LA full: zero stalls, zero
+panics, ltp-glibc 102 named RUN lines, ltp-musl 753 + truthful timeout)
+and the binding rules were followed exactly. The only red was
+self-inflicted: cyclictest-glibc placed after ltp was damaged by the ~753
+hostile LTP cases on the shared writable sdcard (`unknown command:
+busybox sh /glibc/cyclictest_testcode.sh`). Decision: skip the ENTIRE
+cyclictest group (zero score cost), keep ltp last, adopt the standing
+rule that nothing is ever scheduled after ltp, route the post-LTP
+sibling-file damage to TASK-025. Dispatched closure run v2
+(.hermes/task023-final-closure-run-v2.md): config-only skip, one LA full
++ first-ever RV full, 2h wall, close as completed(partial).
+Commands: queue/HANDOFF edits; scripts/hermes-run-task.sh TASK-023
+.hermes/task023-final-closure-run-v2.md; monitor re-armed.
+Result: v2 closure run dispatched; expected green within ~1.5h.
+AI usage note: Claude (Fable 5) performed result analysis, decision
+codification, and dispatch under user direction.
+Commit: pending
