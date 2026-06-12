@@ -1523,7 +1523,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-023: Fix the executor freeze, three-layer watchdog, budget profile
 
-Status: pending
+Status: blocked
 Executor: Hermes/Codex
 Priority: P0 — nothing else may be dispatched before this is green. A frozen
 run burns the judge's full 7200s per architecture and the user must NOT
@@ -1890,6 +1890,20 @@ pair gate -> LA full -> first RV full, 4h hard wall. A stall at the SAME
 case again, or at a DIFFERENT case, both mean STOP and close blocked
 (third error class = TASK-030 systemic work). Full settime semantics
 (proper monotonic+offset) is routed to TASK-029/030 as follow-up.
+
+FINAL CLOSURE RUN v3 RESULT (2026-06-12 WSL Codex): blocked, not accepted.
+The diagnosis gate did not confirm the authorized settime-moving-clock
+hypothesis, so no kernel repair was made. On a disposable fresh LA image copy
+pruned to only `clock_settime01`, `clock_settime02`, and `clock_settime03`, the
+official-image focused run completed cleanly: all three cases returned
+`ENOSYS`, `ltp-glibc` printed START+END, QEMU exited 0, watchdog kill lines 0,
+and `HARNESS STALL` lines 0. Audit found no implemented `clock_settime`,
+`settimeofday`, `adjtimex`, or `clock_adjtime` path mutating kernel time.
+Per the v3 STOP rule, no cyclictest pair gate, LA full, or RV full was run.
+The v2 full-run stall remains routed to TASK-030 killed-task exit-path
+completeness. Evidence:
+`/tmp/task023-v3-diag/la-clock-settime-before.log` and
+`review_packets/2026-06-12-TASK-023-closure.md`.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 

@@ -1190,3 +1190,35 @@ AI usage note: Claude (Fable 5) performed failure analysis, repair
 authorization, and instruction design under user direction; no kernel
 code touched on the Mac side.
 Commit: pending
+
+2026-06-12 19:00 CST
+Agent: WSL Codex (GPT-5)
+Task: TASK-023 final closure v3 diagnosis gate
+Actions: Read the required playbook/handoff/rules files and the v3 binding
+packet. Verified the staged LA sdcard hashes, copied the LA master to
+`/tmp/task023-v3-diag/sdcard-la-clock.img`, and pruned only the disposable copy
+so the glibc LTP bin directory exposed `clock_settime01`, `clock_settime02`,
+and `clock_settime03`. Rebuilt both kernels in the official image, then ran the
+focused LA `ltp-glibc` gate. Audited the syscall table and time/watchdog paths
+for settable-clock mutation.
+Commands:
+`sed -n ... docs/PLAYBOOK.md HANDOFF.md TASK_QUEUE.md HERMES_RULES.md REMOTE_EXECUTION.md`;
+`sed -n '1,260p' .hermes/task023-final-closure-run-v3.md`;
+`rg -n 'clock_settime|settimeofday|stime|adjtimex|clock_adjtime|gettimeofday|CLOCK|deadline|watchdog|wall-clock|GROUP_ORDER|PROFILE|cyclictest|ltp' kernel harness -S`;
+`sha256sum /home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img.xz /home/lenovo/Downloads/oscomp-sdcard/sdcard-rv.img.xz`;
+`cp /home/lenovo/Downloads/oscomp-sdcard/sdcard-la.img /tmp/task023-v3-diag/sdcard-la-clock.img`;
+`debugfs -w -f /tmp/task023-v3-diag/prune-clock.debugfs /tmp/task023-v3-diag/sdcard-la-clock.img`;
+`docker run --rm --network none -v "$PWD:/workspace" -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; make -B all; file kernel-rv kernel-la'`;
+`docker run --rm --network none -v "$PWD:/workspace" -v /tmp:/tmp -w /workspace zhouzhouyi/os-contest:20260510 bash -lc 'export RUSTUP_TOOLCHAIN=nightly-2025-01-18 CARGO_NET_OFFLINE=true; TEST_IMAGE=/tmp/task023-v3-diag/sdcard-la-clock.img TEST_IMAGE_LAYOUT=nested TIMEOUT_SECONDS=600 STALL_TIMEOUT_SECONDS=120 EXPECTED_GROUPS=ltp-glibc ./harness/run-la.sh'`.
+Result: blocked, not accepted. The diagnosis gate did not confirm the
+authorized settime-moving-clock hypothesis. The focused run returned ENOSYS for
+all three `clock_settime*` cases, printed `ltp-glibc` START+END, exited through
+QEMU status 0, and logged zero watchdog-kill and zero `HARNESS STALL` lines.
+Audit found no implemented `clock_settime`, `settimeofday`, `adjtimex`, or
+`clock_adjtime` path mutating kernel time. Per the v3 STOP rule, no kernel
+repair, cyclictest pair gate, LA full, or RV full was run. Evidence:
+`/tmp/task023-v3-diag/la-clock-settime-before.log` and
+`review_packets/2026-06-12-TASK-023-closure.md`.
+AI usage note: WSL Codex executed the v3 diagnosis and evidence documentation
+under the user's binding task packet.
+Commit: pending
