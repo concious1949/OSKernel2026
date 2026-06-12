@@ -1,7 +1,10 @@
 use super::SysResult;
 use crate::{
     syscall::{time::WaitUntilsec, types::signal::SignalUserContext},
-    tasks::{exec::exec_with_process, futex_requeue, futex_wake, UserTask, WaitFutex, WaitPid},
+    tasks::{
+        exec::exec_with_process, futex_requeue, futex_wake, remove_from_futex, UserTask, WaitFutex,
+        WaitPid,
+    },
     user::{entry::user_entry, UserTaskContainer},
     utils::useref::UserRef,
 };
@@ -420,6 +423,12 @@ impl UserTaskContainer {
                         child_tcb.signal_queue[index] += 1;
                     }
                 }
+                let futex_table = child_task.pcb.lock().futex_table.clone();
+                let removed_from_futex = remove_from_futex(&futex_table, child_task.task_id);
+                let in_syscall = child_tcb.in_syscall;
+                if matches!(target_signal, SignalNum::CANCEL) || in_syscall || removed_from_futex {
+                    child_tcb.syscall_interrupted = true;
+                }
                 // let signal = child
                 //     .upgrade().unwrap()
                 //     .tcb
@@ -456,6 +465,12 @@ impl UserTaskContainer {
             ctx.restore_ctx(cx_ref);
             self.task.tcb.write().sigmask = ctx.sig_mask();
         });
+        self.task.set_signal_frame_active(false);
+        if self.task.take_syscall_interrupted_by_signal() {
+            let interrupted = (-(Errno::EINTR.into_raw() as isize)) as usize;
+            cx_ref[TrapFrameArgs::RET] = interrupted;
+            return Ok(interrupted);
+        }
         Ok(cx_ref[TrapFrameArgs::RET])
     }
 

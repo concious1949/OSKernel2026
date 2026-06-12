@@ -16,7 +16,8 @@ use alloc::{
     {sync::Arc, vec::Vec},
 };
 pub use async_ops::{
-    futex_requeue, futex_wake, WaitFutex, WaitHandleAbleSignal, WaitPid, WaitSignal,
+    futex_requeue, futex_wake, remove_from_futex, WaitFutex, WaitHandleAbleSignal, WaitPid,
+    WaitSignal,
 };
 use devices::get_net_device;
 use exec::exec_with_process;

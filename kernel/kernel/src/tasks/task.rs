@@ -67,6 +67,9 @@ pub struct ThreadControlBlock {
     pub set_child_tid: usize,
     pub signal: SigSet,
     pub signal_queue: [usize; REAL_TIME_SIGNAL_NUM], // a queue for real time signals
+    pub syscall_interrupted: bool,
+    pub in_syscall: bool,
+    pub signal_frame_active: bool,
     /// 低 7 位：终止信号编号（如 SIGKILL 为 9）
     /// 第 8 位（bit 7）：是否生成 core dump（core 被生成则为 1）
     /// 高 8 位：如果是正常退出（如 exit(3)），则 exit_code = 3 << 8
@@ -272,6 +275,9 @@ impl UserTask {
             set_child_tid: 0,
             signal: SigSet::empty(),
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
+            syscall_interrupted: false,
+            in_syscall: false,
+            signal_frame_active: false,
             exit_signal: 0,
             thread_exit_code: Option::None,
             task_exit_finalized: false,
@@ -552,6 +558,34 @@ impl UserTask {
     }
 
     #[inline]
+    pub fn syscall_interrupted_by_signal(&self) -> bool {
+        self.tcb.read().syscall_interrupted
+    }
+
+    #[inline]
+    pub fn take_syscall_interrupted_by_signal(&self) -> bool {
+        let mut tcb = self.tcb.write();
+        let interrupted = tcb.syscall_interrupted;
+        tcb.syscall_interrupted = false;
+        interrupted
+    }
+
+    #[inline]
+    pub fn set_in_syscall(&self, in_syscall: bool) {
+        self.tcb.write().in_syscall = in_syscall;
+    }
+
+    #[inline]
+    pub fn set_signal_frame_active(&self, active: bool) {
+        self.tcb.write().signal_frame_active = active;
+    }
+
+    #[inline]
+    pub fn signal_frame_active(&self) -> bool {
+        self.tcb.read().signal_frame_active
+    }
+
+    #[inline]
     pub fn cow_fork(self: Arc<Self>) -> Arc<Self> {
         // Give the frame_tracker in the memset a type.
         // it will contains the frame used for page mapping、
@@ -610,6 +644,9 @@ impl UserTask {
             set_child_tid: 0,
             signal: SigSet::empty(),
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
+            syscall_interrupted: false,
+            in_syscall: false,
+            signal_frame_active: false,
             exit_signal: 0,
             thread_exit_code: Option::None,
             task_exit_finalized: false,

@@ -110,11 +110,13 @@ impl UserTaskContainer {
             if self.task.exit_code().is_some() {
                 return UserTaskControlFlow::Break;
             }
-            let result = self
+            self.task.set_in_syscall(true);
+            let syscall_result = self
                 .syscall(cx_ref[TrapFrameArgs::SYSCALL], cx_ref.args())
-                .await
-                .map_or_else(|e| -e.into_raw() as isize, |x| x as isize)
-                as usize;
+                .await;
+            self.task.set_in_syscall(false);
+            let result =
+                syscall_result.map_or_else(|e| -e.into_raw() as isize, |x| x as isize) as usize;
             self.task.check_wall_deadline();
             if self.task.exit_code().is_some() {
                 return UserTaskControlFlow::Break;
@@ -126,7 +128,9 @@ impl UserTaskContainer {
                 result as isize
             );
 
-            cx_ref[TrapFrameArgs::RET] = result;
+            if !(self.task.signal_frame_active() && self.task.syscall_interrupted_by_signal()) {
+                cx_ref[TrapFrameArgs::RET] = result;
+            }
             self.task
                 .inner_map(|inner| inner.tms.stime += (get_ticks() - sstart) as u64);
         }

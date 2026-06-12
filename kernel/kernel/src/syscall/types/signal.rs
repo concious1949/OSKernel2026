@@ -125,6 +125,7 @@ impl SignalUserContext {
             i += 1;
         }
         self.0.regs.pc = ctx.era;
+        self.0.regs.gregs[4] = ctx.regs[4];
     }
 
     pub const fn restore_ctx(&self, ctx: &mut TrapFrame) {
@@ -133,6 +134,7 @@ impl SignalUserContext {
             ctx.regs[i] = self.0.regs.gregs[i];
             i += 1;
         }
+        ctx.regs[4] = self.0.regs.gregs[4];
         ctx.era = self.0.regs.pc;
     }
 

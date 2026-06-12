@@ -32,6 +32,9 @@ impl UserTaskContainer {
 
     pub async fn check_signal(&self) {
         loop {
+            if self.task.signal_frame_active() {
+                break;
+            }
             let sig_mask = self.task.tcb.read().sigmask;
             let signal = self.task.tcb.read().signal.clone().pop_one(Some(sig_mask));
             if let Some(signal) = signal {
