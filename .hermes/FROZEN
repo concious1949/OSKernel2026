@@ -1,6 +1,6 @@
-FROZEN 2026-06-13 ~21:40 CST by Claude: pipeline paused for VM stability.
-Root cause: WSL VM dies every 13-31 min (boot history), no OOM — caused by
-experimental .wslconfig features (autoMemoryReclaim=gradual + mirrored).
-No task can complete (each needs 1-2h). Park-and-advance was churning the
-queue on infra-death. Do NOT dispatch tasks until the VM is proven stable
-(uptime > 1h continuous). User is applying the .wslconfig fix.
+FROZEN 2026-06-14 by Claude: WSL vhdx move C:->E: in progress (C: at 2.86GB).
+Do NOT dispatch. Resume after the move + SSH verify + Claude unfreeze.
+Backups confirmed safe off-machine before move:
+- main = f3ef95f (712 floor) on GitLab
+- 026 completed work = wip/TASK-026-rtsig on GitLab (bb5fd1b)
+- wip/TASK-025, wip/TASK-026 on GitLab
