@@ -1,10 +1,7 @@
 use super::SysResult;
 use crate::{
     syscall::{time::WaitUntilsec, types::signal::SignalUserContext},
-    tasks::{
-        exec::exec_with_process, futex_requeue, futex_wake, remove_from_futex, UserTask, WaitFutex,
-        WaitPid,
-    },
+    tasks::{exec::exec_with_process, futex_requeue, futex_wake, UserTask, WaitFutex, WaitPid},
     user::{entry::user_entry, UserTaskContainer},
     utils::useref::UserRef,
 };
@@ -207,10 +204,7 @@ impl UserTaskContainer {
                 "wait ok: {}  waiter: {}",
                 child_task.task_id, self.task.task_id
             );
-            let child_exit_code = child_task.final_exit_code().unwrap_or(0);
-            if child_task.exit_finalized() {
-                child_task.cleanup_resources_after_exit();
-            }
+            child_task.cleanup_resources_after_exit();
             // release the task resources
             self.task
                 .pcb
@@ -218,10 +212,10 @@ impl UserTaskContainer {
                 .children
                 .retain(|x| x.task_id != child_task.task_id);
             child_task.release();
-            debug!("wait pid: {}", child_exit_code);
+            debug!("wait pid: {}", child_task.final_exit_code().unwrap());
 
             if status.is_valid() {
-                status.write((child_exit_code as i32) << 8);
+                status.write((child_task.final_exit_code().unwrap() as i32) << 8);
             }
             Ok(child_task.task_id)
         } else if options == 1 {
@@ -237,9 +231,7 @@ impl UserTaskContainer {
             match exit {
                 Some(t1) => {
                     let child_task = child_task.unwrap();
-                    if child_task.exit_finalized() {
-                        child_task.cleanup_resources_after_exit();
-                    }
+                    child_task.cleanup_resources_after_exit();
                     // Release task.
                     self.task
                         .pcb
@@ -354,11 +346,10 @@ impl UserTaskContainer {
                     let wait_func = WaitFutex(futex_table.clone(), self.tid);
                     if value2 != 0 {
                         let timeout = UserRef::<TimeSpec>::from(value2).read().into();
-                        let res =
-                            match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
-                                executor::Either::Left((res, _)) => res,
-                                executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
-                            };
+                        let res = match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
+                            executor::Either::Left((res, _)) => res,
+                            executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
+                        };
                         if let Some(result) = self.task_killed_result() {
                             return result;
                         }
@@ -397,7 +388,8 @@ impl UserTaskContainer {
         }
     }
 
-    fn send_signal_to_thread(&self, tid: usize, signum: usize) -> SysResult {
+    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
+        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
         let target_signal = SignalNum::from_num(signum).ok_or(Errno::EINVAL)?;
         let mut child = self.task.inner_map(|x| {
             x.threads
@@ -424,12 +416,6 @@ impl UserTaskContainer {
                         child_tcb.signal_queue[index] += 1;
                     }
                 }
-                let futex_table = child_task.pcb.lock().futex_table.clone();
-                let removed_from_futex = remove_from_futex(&futex_table, child_task.task_id);
-                let in_syscall = child_tcb.in_syscall;
-                if matches!(target_signal, SignalNum::CANCEL) || in_syscall || removed_from_futex {
-                    child_tcb.syscall_interrupted = true;
-                }
                 // let signal = child
                 //     .upgrade().unwrap()
                 //     .tcb
@@ -438,24 +424,8 @@ impl UserTaskContainer {
                 //     .add_signal(SignalFlags::from_usize(signum));
                 Ok(0)
             }
-            None => Err(Errno::ESRCH),
+            None => Err(Errno::ECHILD),
         }
-    }
-
-    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
-        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
-        self.send_signal_to_thread(tid, signum)
-    }
-
-    pub fn sys_tgkill(&self, tgid: usize, tid: usize, signum: usize) -> SysResult {
-        debug!(
-            "sys_tgkill @ tgid: {}, tid: {}, signum: {}",
-            tgid, tid, signum
-        );
-        if tgid != self.task.process_id {
-            return Err(Errno::ESRCH);
-        }
-        self.send_signal_to_thread(tid, signum)
     }
 
     pub fn sys_sigreturn(&self) -> SysResult {
@@ -466,12 +436,6 @@ impl UserTaskContainer {
             ctx.restore_ctx(cx_ref);
             self.task.tcb.write().sigmask = ctx.sig_mask();
         });
-        self.task.set_signal_frame_active(false);
-        if self.task.take_syscall_interrupted_by_signal() {
-            let interrupted = (-(Errno::EINTR.into_raw() as isize)) as usize;
-            cx_ref[TrapFrameArgs::RET] = interrupted;
-            return Ok(interrupted);
-        }
         Ok(cx_ref[TrapFrameArgs::RET])
     }
 

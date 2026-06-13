@@ -38,7 +38,10 @@ pub fn build_devfs() -> Arc<DevFS> {
     {
         let block_count = get_blk_devices().len();
         if block_count > 0 {
-            dev_dir.add("vda", Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)));
+            dev_dir.add(
+                "vda",
+                Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
+            );
             dev_dir.add(
                 "vda1",
                 Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
@@ -92,7 +95,6 @@ pub fn init() {
         mount_fs(RamFs::new(), "/");
     }
     mount_fs(build_devfs(), "/dev");
-    mount_fs(RamFs::new(), "/bin");
     mount_fs(RamFs::new(), "/tmp");
     mount_fs(RamFs::new(), "/dev/shm");
     mount_fs(RamFs::new(), "/home");
@@ -107,9 +109,6 @@ impl Future for WaitBlockingRead<'_> {
     type Output = VfsResult<usize>;
 
     fn poll(mut self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if executor::current_task().exit_code().is_some() {
-            return Poll::Ready(Err(Errno::EINTR));
-        }
         let offset = self.2;
         let file = self.0.clone();
         let buffer = &mut self.1;
@@ -132,9 +131,6 @@ impl Future for WaitBlockingWrite<'_> {
     type Output = VfsResult<usize>;
 
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if executor::current_task().exit_code().is_some() {
-            return Poll::Ready(Err(Errno::EINTR));
-        }
         let offset = self.2;
         let file = self.0.clone();
         let buffer = &self.1;

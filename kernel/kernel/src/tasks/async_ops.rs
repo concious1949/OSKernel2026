@@ -58,15 +58,11 @@ pub fn in_futex(futex_table: Arc<Mutex<FutexTable>>, task_id: usize) -> bool {
         .is_some()
 }
 
-pub fn remove_from_futex(futex_table: &Arc<Mutex<FutexTable>>, task_id: usize) -> bool {
+fn remove_from_futex(futex_table: &Arc<Mutex<FutexTable>>, task_id: usize) {
     let mut futex_table = futex_table.lock();
-    let mut removed = false;
     for queue in futex_table.values_mut() {
-        let before = queue.len();
         queue.retain(|queued| *queued != task_id);
-        removed |= queue.len() != before;
     }
-    removed
 }
 
 pub struct WaitFutex(pub Arc<Mutex<FutexTable>>, pub usize);
@@ -76,7 +72,7 @@ impl Future for WaitFutex {
 
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
         let task = current_user_task();
-        if task.is_killed() || task.syscall_interrupted_by_signal() {
+        if task.is_killed() {
             remove_from_futex(&self.0, self.1);
             return Poll::Ready(Err(Errno::EINTR));
         }
@@ -103,9 +99,6 @@ impl Future for WaitHandleAbleSignal {
     fn poll(self: Pin<&mut Self>, _cx: &mut core::task::Context<'_>) -> Poll<Self::Output> {
         let task = &self.0;
         if task.is_killed() {
-            return Poll::Ready(());
-        }
-        if task.syscall_interrupted_by_signal() {
             return Poll::Ready(());
         }
         let sig_mask = task.tcb.read().sigmask;

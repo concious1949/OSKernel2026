@@ -1,29 +1,22 @@
-# OJ-READY — STATUS: GO (submit current main now)
+# OJ-READY — STATUS: GO (restored to the 712 floor — submit now)
 
-UPDATED 2026-06-13 ~18:50 (Opus). HOLD lifted. Submit GitLab main HEAD
-(151a2b6 — kernel content = RV cancel fix + perf-before-libctest reorder
-+ af1080b glibc loader tree-isolation + 025 LTP scoring infra).
+UPDATED 2026-06-14 (Opus). The 1b137b4-lineage submission scored 289 — a
+REGRESSION: the unverified RV-cancel + af1080b loader WIP broke RISC-V
+basic (RV basic 102->19/0; LA stayed 102). main kernel/ has been RESTORED
+to the confirmed-712 commit 0fad45e (byte-identical kernel -> rebuilds to
+the 712 binary).
 
-WHY GO now (decoupling from the flaky WSL):
-- OJ submission only needs GitLab + the judge — it is INDEPENDENT of the
-  unreachable WSL box. Waiting for a local verify the flaky WSL cannot
-  deliver = never banking the gains. The judge IS the verifier.
-- Gain stack over the 712 floor:
-  * RV cancel fixed -> RV survives libctest -> recovers ~100 perf points
-    (RV lmbench/iozone/libcbench/ltp that died last time).
-  * 025 LTP scoring infra (named cases + /proc/meminfo + /tmp) -> LTP
-    cases can finally SCORE (the 50k pool; potentially a large jump).
-  * af1080b narrows glibc lib search to /glibc/lib (tree-isolation, the
-    safe direction; basic/busybox/lua-glibc libs live there).
-- Builds + boots confirmed (025/026 ran on this main).
+ACTION: submit GitLab main now -> restores total 712.2.
 
-RISK + FALLBACK:
-- Low regression risk (af1080b is tree-isolation, not a rewrite). Floor is
-  high: basic/busybox/lua/perf print before any risky group.
-- If the judge total DROPS below 712: reset main to tag `rvcancel-clean`
-  (ea39d4b, RV cancel without the loader WIP) or `oj-712-floor`
-  (0fad45e), push, resubmit. Tags are in place.
+LESSON ENFORCED GOING FORWARD: never put unverified kernel changes on
+main. The judge-as-verifier gamble cost 712->289. From now: every kernel
+increment is verified (full basic on BOTH arches, on the now-stable WSL
+VM) BEFORE it reaches main; WIP stays on wip/<TASK> branches. main only
+moves up from a verified state, never sideways into unverified WIP.
 
-ACTION: submit the GitLab repo link to OJ now. Then paste the score sheet
-back (or append to .hermes/oj-scores.csv) so the queue ROI + LTP batch
-plan recalibrate against real numbers.
+Recoverable work (in git history / branches, to re-verify one-by-one):
+- 025 LTP scoring infra (procfs/meminfo + named-case fix) — likely safe,
+  re-verify first.
+- RV cancel delivery (91eb559) — SUSPECT for the RV basic break; verify
+  in isolation.
+- af1080b glibc loader WIP — SUSPECT; verify in isolation.

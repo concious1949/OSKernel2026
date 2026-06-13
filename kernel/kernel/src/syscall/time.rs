@@ -73,7 +73,7 @@ impl UserTaskContainer {
         );
 
         let dura = match clock_id {
-            0 | 5 => current_time(),         // CLOCK_REALTIME / CLOCK_REALTIME_COARSE
+            0 | 5 => current_time(), // CLOCK_REALTIME / CLOCK_REALTIME_COARSE
             1 | 4 | 6 | 7 => current_time(), // MONOTONIC / RAW / COARSE / BOOTTIME
             2 => {
                 warn!("CLOCK_PROCESS_CPUTIME_ID not implemented");
@@ -145,11 +145,7 @@ impl UserTaskContainer {
 
         let interval = req_ptr.read().into();
         if flags == 1 {
-            select(
-                WaitHandleAbleSignal(self.task.clone()),
-                WaitUntilsec(interval),
-            )
-            .await;
+            select(WaitHandleAbleSignal(self.task.clone()), WaitUntilsec(interval)).await;
             if rem_ptr.is_valid() {
                 rem_ptr.write(Default::default());
             }

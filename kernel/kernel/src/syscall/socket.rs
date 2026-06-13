@@ -471,10 +471,7 @@ impl UserTaskContainer {
             }
             yield_now().await;
         }
-        let wlen = socket
-            .inner
-            .sendto(buffer, remote)
-            .map_err(|_| Errno::EIO)?;
+        let wlen = socket.inner.sendto(buffer, remote).map_err(|_| Errno::EIO)?;
         socket::note_socket_enqueue(wlen);
         Ok(wlen)
     }

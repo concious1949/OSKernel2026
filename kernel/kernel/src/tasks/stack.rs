@@ -11,16 +11,6 @@ use crate::{
 
 use super::UserTask;
 
-fn default_ld_library_path(path: &str) -> String {
-    if path == "/glibc" || path.starts_with("/glibc/") {
-        String::from("LD_LIBRARY_PATH=/glibc/lib:./lib")
-    } else if path == "/musl" || path.starts_with("/musl/") {
-        String::from("LD_LIBRARY_PATH=/musl/lib:./lib")
-    } else {
-        String::from("LD_LIBRARY_PATH=./lib")
-    }
-}
-
 pub fn init_task_stack(
     user_task: Arc<UserTask>,
     args: Vec<String>,
@@ -60,7 +50,7 @@ pub fn init_task_stack(
 
     // push stack
     let mut stack_envp = vec![
-        default_ld_library_path(path),
+        String::from("LD_LIBRARY_PATH=./lib:../lib:../../lib:/lib:/lib64:/usr/lib:/usr/lib64:/"),
         String::from("PS1=\x1b[1m\x1b[32mByteOS\x1b[0m:\x1b[1m\x1b[34m\\w\x1b[0m\\$ \0"),
         String::from("PATH=/:/bin:/usr/bin"),
         String::from("UB_BINDIR=./"),

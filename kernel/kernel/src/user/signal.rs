@@ -78,7 +78,6 @@ impl UserTaskContainer {
         cx.set_sig_mask(tcb.sigmask);
 
         tcb.sigmask = sigaction.mask;
-        tcb.signal_frame_active = true;
         tcb.cx[TrapFrameArgs::SP] = sp;
         tcb.cx[TrapFrameArgs::SEPC] = sigaction.handler;
         tcb.cx[TrapFrameArgs::RA] = restorer;

@@ -5,7 +5,6 @@ use devices::PAGE_SIZE;
 use executor::{yield_now, AsyncTask, TaskId};
 use libc_types::signal::SignalNum;
 use log::{debug, warn};
-use polyhal::irq::IRQ;
 use polyhal::timer::get_ticks;
 use polyhal::{MappingFlags, VirtAddr};
 use polyhal_trap::trap::{run_user_task, EscapeReason};
@@ -90,7 +89,6 @@ impl UserTaskContainer {
             cx_ref.prmd = (cx_ref.prmd & !0b111) | 0b111;
         }
         let reason = run_user_task(cx_ref);
-        IRQ::int_enable();
         self.task.check_wall_deadline();
         if self.task.exit_code().is_some() {
             return UserTaskControlFlow::Break;
@@ -110,13 +108,11 @@ impl UserTaskContainer {
             if self.task.exit_code().is_some() {
                 return UserTaskControlFlow::Break;
             }
-            self.task.set_in_syscall(true);
-            let syscall_result = self
+            let result = self
                 .syscall(cx_ref[TrapFrameArgs::SYSCALL], cx_ref.args())
-                .await;
-            self.task.set_in_syscall(false);
-            let result =
-                syscall_result.map_or_else(|e| -e.into_raw() as isize, |x| x as isize) as usize;
+                .await
+                .map_or_else(|e| -e.into_raw() as isize, |x| x as isize)
+                as usize;
             self.task.check_wall_deadline();
             if self.task.exit_code().is_some() {
                 return UserTaskControlFlow::Break;
@@ -128,9 +124,7 @@ impl UserTaskContainer {
                 result as isize
             );
 
-            if !(self.task.signal_frame_active() && self.task.syscall_interrupted_by_signal()) {
-                cx_ref[TrapFrameArgs::RET] = result;
-            }
+            cx_ref[TrapFrameArgs::RET] = result;
             self.task
                 .inner_map(|inner| inner.tms.stime += (get_ticks() - sstart) as u64);
         }
