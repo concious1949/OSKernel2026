@@ -1785,3 +1785,26 @@ restored. Remaining user step: ensure WSL ssh.service is enabled on boot.
 AI usage note: Claude (Opus 4.8) performed infrastructure root-cause and
 the port reconfiguration under user direction; no kernel code.
 Commit: pending
+
+2026-06-13 18:42 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: SSH stabilized + boot-history root cause + pipeline restart
+Actions: Enabled ssh.service --now + on boot (sshd now auto-starts on
+every WSL start, on port 22). ping-up/port-22-timeout proved the drops
+were sshd-down (not network/active-use). journalctl --list-boots was
+decisive: boot -7 ran 06-10 13:12 -> 06-12 14:24 (2 days STABLE), proving
+WSL is fundamentally stable; the frequent short boots all started
+06-13 morning, correlating with OUR SSH-debugging interventions
+(wsl --shutdown, sshd/socket/.wslconfig changes). So the run-killing
+restarts were self-inflicted by the debugging, not an autonomous fault.
+Confirmed TASK-026 died at 14:25 (boot -3 end) and nothing was running.
+With SSH fixed and WSL stable when left alone, re-dispatched TASK-026
+(run TASK-026-20260613-184125, PID 1685). User guidance: stop running
+wsl --shutdown / touching sshd — infra is fixed; let it run.
+Commands: systemctl enable --now ssh.service (user-side); ping/ssh
+diagnosis; journalctl --list-boots; hermes-run-task.sh TASK-026.
+Result: SSH stable on 22 with boot persistence; WSL confirmed stable;
+pipeline restarted on 026. OJ still HELD until a verified close.
+AI usage note: Claude (Opus 4.8) performed infra root-cause and pipeline
+restart under user direction; no kernel code.
+Commit: pending
