@@ -1,7 +1,10 @@
 # RUNBOOK — error taxonomy and pre-authorized responses (E1..E9)
 
-Audience: the autopilot script (machine layer) and the local Codex duty
-session (judgment layer). Every incident MUST be matched against this
+Audience: the local Codex duty session (codex-native scheduler). NOTE
+(2026-06-13): the launchd autopilot layer was RETIRED — macOS TCC blocks
+launchd from the Desktop workspace. The Codex Automation duty session is
+now the single automation layer; it probes AND acts AND relays per
+.hermes/CODEX-DUTY-PROMPT.md. Every incident MUST be matched against this
 taxonomy first. Only E8 (no match) escalates to Claude. Every action
 taken gets one line in `.hermes/autopilot.log` (machine) or
 AGENT_LOG.md (Codex).

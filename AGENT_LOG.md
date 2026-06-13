@@ -37,6 +37,14 @@ AI usage note: Codex duty session triaged the completed remote run and executed
 the RUNBOOK E4 escalation path.
 Commit: pending
 
+2026-06-13 11:43 CST
+Agent: Codex Duty Automation
+Task: E8 infrastructure escalation — launchd autopilot blocked by macOS permissions
+Actions: Read CODEX-DUTY-PROMPT/RUNBOOK/alerts/progress/brief; saw no prior post-ACK alerts, then found `com.oskernel.hermes-autopilot` stuck at launchd exit 126 with `.hermes/autopilot.err` reporting `Operation not permitted`. Manual probe worked from Codex, but launchd could not execute/read scripts under the Desktop workspace. Tried clearing xattrs, a workspace-local launcher, then a `~/Library/oskernel-hermes-autopilot.sh` entrypoint and bootout/bootstrap/kickstart. The job now starts the external entrypoint, but launchd still cannot read/write the Desktop workspace, so this is classified as E8 rather than silently calling the machine layer healthy.
+Result: Relay remains frozen (`.hermes/autopilot.enabled` absent); wrote `.hermes/ESCALATION-FOR-CLAUDE.md`; no kernel code or OJ action touched.
+AI usage note: Codex performed local duty triage and launchd containment only.
+Commit: pending
+
 2026-06-13 00:33 CST
 Agent: Local Codex duty automation
 Task: TASK-030-A2-v2 escalation
@@ -1604,4 +1612,33 @@ hole closed for future escalations.
 AI usage note: Claude (Opus 4.8) performed escalation adjudication,
 strategy, and workflow-gap repair under user direction; no kernel code
 on the Mac side.
+Commit: pending
+
+2026-06-13 11:55 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: WSL SSH recovered + retire TCC-broken launchd, fold into duty session
+Actions: User restarted WSL ssh; confirmed SSH-OK and the host pings fine
+(the earlier outage was sshd/WSL-layer, not power). The background
+watcher auto-dispatched the A2 ship-verify run; confirmed verify run
+TASK-030-20260613-114943 is alive on the remote (RV+LA survivability
+verify of the RV-cancel-fix kernel). Resolved the E8 launchd escalation:
+macOS TCC permanently blocks launchd agents from the ~/Desktop workspace,
+so retired BOTH launchd agents (com.oskernel.hermes-autopilot and
+com.oskernel.codex-duty) and folded their probe+green-relay job into the
+Codex Automation duty session, which runs in codex's own context and DOES
+have Desktop access (it has been writing DUTY-ACK lines all along).
+Rewrote .hermes/CODEX-DUTY-PROMPT.md as a single self-contained layer:
+probe via hermes-progress.sh, then act by state (healthy-ack / E1 wedge /
+green-relay with boundary review + OJ-READY + next dispatch / E4 / E10 /
+E8). Added a RUNBOOK header note recording the launchd retirement.
+Archived the escalation, set the relay flag. Net: one reliable automation
+layer instead of two, no TCC fragility.
+Commands: launchctl bootout + plist rm; duty-prompt rewrite; runbook
+note; escalation archive; SSH/run-alive probes.
+Result: verify run live; automation simplified to the codex-native duty
+session; awaiting verify green -> OJ-READY + TASK-023 close + relay to
+024.
+AI usage note: Claude (Opus 4.8) performed infrastructure repair and
+workflow simplification under user direction; no kernel code on the Mac
+side.
 Commit: pending
