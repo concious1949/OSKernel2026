@@ -18,3 +18,18 @@ these froze the queue.
   restore (interrupted syscall must return -EINTR, evidence sepc
   =0x12003f2a8) and futex-wait pending-signal wakeup to match the working
   RV path. Low value (2 cases, contained), do AFTER the high-ROI queue.
+
+## 2026-06-13 13:23 TASK-024 glibc loader-chain run became stale  [status: PARKED]
+- What blocked: TASK-024 run `TASK-024-20260613-122234` lost its remote
+  Codex/QEMU process with no `exit-status.txt`; final mirrored log ended
+  while preparing focused `/tmp/task024-*` images and a loader-path patch.
+- Evidence: rescue commit `af1080b`; review packet
+  `review_packets/2026-06-13-TASK-024-TASK-024-20260613-122234-hermes-blocker.md`;
+  local log `.hermes/runs/TASK-024-20260613-122234/codex.log`.
+- Tried: baseline QEMU probes, loader-tree tracing, LD_LIBRARY_PATH/tree
+  isolation edits; WIP was rescue-committed and pushed before advancing.
+- Pipeline action taken: parked; advanced to TASK-025.
+- For Claude: decide whether to resume TASK-024 from `af1080b` or
+  rewrite the loader-chain card with a smaller first gate; the candidate
+  fix narrows interpreter/library search to `/glibc/lib` vs `/musl/lib`
+  but did not reach acceptance before the stale-run closure.

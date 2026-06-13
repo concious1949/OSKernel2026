@@ -37,6 +37,31 @@ AI usage note: Codex duty session triaged the completed remote run and executed
 the RUNBOOK E4 escalation path.
 Commit: pending
 
+2026-06-13 13:23 CST
+Agent: Codex Duty Automation
+Task: E1 stale TASK-024 -> rescue, park, advance
+Actions: Rechecked the prior E1 condition. SSH recovered enough to probe:
+TASK-024 run `TASK-024-20260613-122234` had no remote Codex/QEMU process,
+no `exit-status.txt`, and a dirty remote worktree. Per RUNBOOK E1,
+rescued the WIP with remote commit `af1080b` (`TASK-024 WIP rescue`) and
+finalized the run as blocked; pushed `af1080b` to origin/main. Per the
+autonomy doctrine, marked TASK-024 parked and appended its coordinates to
+`.hermes/PARKED-FOR-CLAUDE.md` instead of freezing.
+Result: TASK-024 preserved and parked; pipeline set to advance to TASK-025.
+AI usage note: Codex performed duty triage, rescue, and queue control only;
+no local kernel code was written and OJ was not submitted.
+Commit: pending
+
+2026-06-13 13:24 CST
+Agent: Codex Duty Automation
+Task: Relay to TASK-025
+Actions: After parking TASK-024, dispatched the next independent queue item
+with `scripts/hermes-run-task.sh TASK-025`.
+Result: TASK-025 run `TASK-025-20260613-132448` started on WSL with remote
+PID 1882.
+AI usage note: Codex relayed the queue only; no OJ submission.
+Commit: pending
+
 2026-06-13 13:07 CST
 Agent: Codex Duty Automation
 Task: E1 deep-probe blocked — WSL SSH resets during TASK-024

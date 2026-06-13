@@ -1995,7 +1995,7 @@ and `review_packets/2026-06-12-TASK-023-closure.md`.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
-Status: pending
+Status: parked
 Executor: Hermes/Codex
 Priority: P1 — half of every group's score is glibc; today glibc dynamic
 binaries beyond basic/busybox/lua are dead.
@@ -2073,6 +2073,14 @@ Return must include: /glibc/lib + /musl/lib inventory, the traced open
 sequences before/after, the injected-search-path diff, per-symptom
 before/after evidence, diff stat, commit hash, publication status.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-024-20260613-122234`
+- Status: blocked
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-024-20260613-122234/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-024-20260613-122234/codex.log`
+- Summary: // push stack
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-025: LTP scoring infrastructure (case names, /proc, /tmp)
 
 Status: pending
