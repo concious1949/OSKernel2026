@@ -17,11 +17,11 @@ use vfscore::INodeInterface;
 
 use fs::pathbuf::PathBuf;
 
-use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 use crate::watchdog::{
     arm_global_deadline_after, clear_child_task_budget, disarm_global_deadline,
     set_child_task_budget,
 };
+use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 
 use super::UserTask;
 
@@ -170,10 +170,21 @@ async fn command_in_dir(
             let mut args_extend = vec![filename];
             args_extend.extend(args.into_iter());
             let path_env = format!("PATH={}:/:/bin:/usr/bin", work_dir.path());
+            let lib_env = if work_dir.path() == "/glibc" || work_dir.path().starts_with("/glibc/") {
+                String::from("LD_LIBRARY_PATH=/glibc/lib:./lib")
+            } else if work_dir.path() == "/musl" || work_dir.path().starts_with("/musl/") {
+                String::from("LD_LIBRARY_PATH=/musl/lib:./lib")
+            } else {
+                String::from("LD_LIBRARY_PATH=./lib")
+            };
             clear_child_task_budget();
-            let task_id =
-                add_user_task_with_cwd(work_dir, &filename, args_extend, vec![path_env.as_str()])
-                    .await;
+            let task_id = add_user_task_with_cwd(
+                work_dir,
+                &filename,
+                args_extend,
+                vec![path_env.as_str(), lib_env.as_str()],
+            )
+            .await;
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };
@@ -235,7 +246,10 @@ async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
     prepare_group_rootfs(&work_dir, true);
     if script.group == "ltp" {
-        let _ = File::open(work_dir.join("tmp"), OpenFlags::DIRECTORY | OpenFlags::CREAT);
+        let _ = File::open(
+            work_dir.join("tmp"),
+            OpenFlags::DIRECTORY | OpenFlags::CREAT,
+        );
         let _ = File::open(
             work_dir.join("mntpoint"),
             OpenFlags::DIRECTORY | OpenFlags::CREAT,
