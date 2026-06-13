@@ -11,7 +11,11 @@ AGENT_LOG.md (Codex).
 
 Severity legend: [AUTO] = machine handles it, no tokens.
 [CODEX] = duty session handles it within this guide.
-[ESCALATE] = write `.hermes/ESCALATION-FOR-CLAUDE.md` + notify user.
+[PARK] = doctrine default: rescue-commit, append to
+`.hermes/PARKED-FOR-CLAUDE.md`, mark card `parked`, ADVANCE to the next
+independent task (NO freeze). See `.hermes/AUTONOMY-DOCTRINE.md`.
+[FREEZE] = ONLY F1 OJ-regression / F2 no-independent-work / F3
+data-loss: write `.hermes/FROZEN` + escalate. Never freeze otherwise.
 
 ## E1. Remote run wedged — process alive but no log progress >20 min
 [CODEX] Deep-probe once (qemu alive? codex.log mtime? full-log mtime?).
@@ -36,13 +40,11 @@ blocked -> one-line violation note in the card -> E4 decides next. Do
 NOT let it finish the forbidden work first.
 
 ## E4. Run closed `blocked` after following its rules (2-strikes etc.)
-[CODEX] Verify the evidence was committed; pull+push it. Then consult
-the card's own "on failure" clause:
-- If the card names a fallback strategy not yet tried -> redispatch the
-  SAME task with the next strategy (counts against its budget).
-- If budgets are exhausted or no fallback exists -> [ESCALATE] with the
-  5-line summary template (below). Autopilot freezes relay until the
-  escalation file is cleared.
+[CODEX] Verify evidence committed; pull+push. If the card names an
+untried fallback strategy within budget -> redispatch the SAME task with
+it. Otherwise [PARK]: this is the doctrine DEFAULT — append to
+PARKED-FOR-CLAUDE.md, mark the card `parked`, and ADVANCE to the next
+independent pending task. Do NOT freeze (that was the 10h-idle bug).
 
 ## E5. Hard wall passed without closure
 [CODEX] Same as E1 rescue path, then E4. A run may never outlive its
@@ -63,11 +65,12 @@ rationale) and notify the user loudly — OJ submission is ALWAYS human.
 Then mark the card completed if the run did not, and let autopilot relay
 the next pending task.
 
-## E8. NO MATCH in this taxonomy (a genuinely new error class)
-[ESCALATE] Freeze relay (`rm .hermes/autopilot.enabled`), write
-`.hermes/ESCALATION-FOR-CLAUDE.md` using the template, notify the user:
-"new error class — wake Claude". Do not improvise strategy; that is
-Claude's job by standing decision.
+## E8. NO MATCH / genuinely new error class
+[PARK] — do NOT freeze. A new error class is async homework, not a
+pipeline stop: rescue-commit, append to PARKED-FOR-CLAUDE.md with full
+coordinates, mark the card `parked`, and ADVANCE to the next independent
+task. Claude designs the strategy asynchronously next time the user opens
+the chat. FREEZE only if this new error is itself F1/F2/F3.
 
 ## E10. Repair task closed BLOCKED but with a committed net-positive partial
 Signs: a TASK-030-style repair run ends blocked, BUT (a) it committed a

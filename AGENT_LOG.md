@@ -1642,3 +1642,33 @@ AI usage note: Claude (Opus 4.8) performed infrastructure repair and
 workflow simplification under user direction; no kernel code on the Mac
 side.
 Commit: pending
+
+2026-06-13 12:10 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: Autonomy doctrine — stop the idle-on-blocker waste for good
+Actions: Root-caused the recurring pain (Codex idles for hours when it
+hits something needing Claude, because "wake Claude" is not automatable —
+Claude only runs when the user opens the chat). Fixed it by INVERTING the
+default: wrote .hermes/AUTONOMY-DOCTRINE.md establishing park-and-advance
+as the ~95% path (blocked task -> rescue-commit -> append to an
+append-only .hermes/PARKED-FOR-CLAUDE.md async queue -> mark card parked
+-> dispatch the next INDEPENDENT pending task; the 17-day backlog of
+024/025/026/027/028/029 is all independent of any single defect). Defined
+the ONLY three freeze conditions (F1 OJ score regression, F2 no
+independent work left, F3 data-loss/corruption) which write .hermes/FROZEN;
+while FROZEN exists the duty session exits in one cheap line (no probe, no
+re-ack — kills the token burn that wasted last night). Rewrote
+CODEX-DUTY-PROMPT.md around this (FROZEN gate first, park-and-advance on
+blocked, freeze only on F1/F2/F3) and rewired RUNBOOK E4/E8 from
+escalate-and-freeze to PARK. Seeded PARKED-FOR-CLAUDE.md with the
+TASK-030-A3 LA cancel holdout (RV cancel is fixed; LA exit_cancel stall +
+sem_wait 139 contained) as async homework. Replaced the single-blocking
+escalation file model with the accumulating queue so Claude batch-resolves
+parked items with zero pipeline downtime.
+Commands: doctrine + duty-prompt + runbook + parked-queue writes; log.
+Result: the pipeline no longer waits on Claude — a blocker parks and the
+queue advances; Claude is consulted async via PARKED-FOR-CLAUDE.md; only
+F1/F2/F3 freeze, and frozen waiting is now zero-cost.
+AI usage note: Claude (Opus 4.8) designed the autonomy doctrine and
+rewired the workflow control files under user direction; no kernel code.
+Commit: pending
