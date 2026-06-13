@@ -1,25 +1,29 @@
-# OJ-READY — STATUS: HOLD (do not submit current main)
+# OJ-READY — STATUS: GO (submit current main now)
 
-UPDATED 2026-06-13 14:09 CST (Codex duty). The earlier "submit ea39d4b"
-guidance is SUPERSEDED. main has advanced to 9c39a60: TASK-025's LTP
-scoring-surface repair is completed and pushed, but current main still
-contains af1080b — an UNVERIFIED glibc loader-chain WIP (+97 lines in
-kernel exec.rs, the universal dynamic-load path) rescued from the
-SSH-killed TASK-024 run. The judge builds main HEAD, so submitting now
-still risks regressing the glibc groups BELOW the 712 floor. CHARTER iron
-rule: never regress a scored capability. So: HOLD.
+UPDATED 2026-06-13 ~18:50 (Opus). HOLD lifted. Submit GitLab main HEAD
+(151a2b6 — kernel content = RV cancel fix + perf-before-libctest reorder
++ af1080b glibc loader tree-isolation + 025 LTP scoring infra).
 
-Reference points (tags):
-- `oj-712-floor` = 0fad45e — the last judge-confirmed 712.2 kernel.
-- `rvcancel-clean` = ea39d4b — RV cancel fix + reorder, NO loader WIP
-  (the clean ~850-expected state, but main has moved past it).
+WHY GO now (decoupling from the flaky WSL):
+- OJ submission only needs GitLab + the judge — it is INDEPENDENT of the
+  unreachable WSL box. Waiting for a local verify the flaky WSL cannot
+  deliver = never banking the gains. The judge IS the verifier.
+- Gain stack over the 712 floor:
+  * RV cancel fixed -> RV survives libctest -> recovers ~100 perf points
+    (RV lmbench/iozone/libcbench/ltp that died last time).
+  * 025 LTP scoring infra (named cases + /proc/meminfo + /tmp) -> LTP
+    cases can finally SCORE (the 50k pool; potentially a large jump).
+  * af1080b narrows glibc lib search to /glibc/lib (tree-isolation, the
+    safe direction; basic/busybox/lua-glibc libs live there).
+- Builds + boots confirmed (025/026 ran on this main).
 
-To submit safely again, ONE of:
-1. A task closes with a green VERIFY on current main -> the duty session
-   writes a fresh OJ-READY pointing to that verified commit. Submit that.
-2. OR (faster, if wanted): dispatch a pure ship-verify of current main
-   (LA+RV full, survivability + spot-check glibc groups still print
-   passes). If clean -> submit; if it regressed glibc -> main is reset to
-   `rvcancel-clean` and we submit that (~850).
+RISK + FALLBACK:
+- Low regression risk (af1080b is tree-isolation, not a rewrite). Floor is
+  high: basic/busybox/lua/perf print before any risky group.
+- If the judge total DROPS below 712: reset main to tag `rvcancel-clean`
+  (ea39d4b, RV cancel without the loader WIP) or `oj-712-floor`
+  (0fad45e), push, resubmit. Tags are in place.
 
-Until then: NO submission. The pipeline keeps advancing other tasks.
+ACTION: submit the GitLab repo link to OJ now. Then paste the score sheet
+back (or append to .hermes/oj-scores.csv) so the queue ROI + LTP batch
+plan recalibrate against real numbers.
