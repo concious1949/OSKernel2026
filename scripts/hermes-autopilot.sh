@@ -21,7 +21,7 @@ ENABLED="$H/autopilot.enabled"
 MAX_DISPATCH_PER_DAY=6
 # shellcheck disable=SC1091
 [ -f "$H/config.env" ] && . "$H/config.env"
-R_HOST="${HERMES_REMOTE_HOST:-100.92.143.96}"; R_PORT="${HERMES_REMOTE_PORT:-2222}"
+R_HOST="${HERMES_REMOTE_HOST:-100.92.143.96}"; R_PORT="${HERMES_REMOTE_PORT:-22}"
 R_USER="${HERMES_REMOTE_USER:-lenovo}"; R_WD="${HERMES_REMOTE_WORKDIR:-/home/lenovo/oskernel2025-x}"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=6 -p $R_PORT $R_USER@$R_HOST"
 

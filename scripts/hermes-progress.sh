@@ -24,7 +24,7 @@ SCORES_CSV="${ROOT_DIR}/.hermes/oj-scores.csv"
 # shellcheck disable=SC1091
 [ -f "${ROOT_DIR}/.hermes/config.env" ] && . "${ROOT_DIR}/.hermes/config.env"
 R_HOST="${HERMES_REMOTE_HOST:-100.92.143.96}"
-R_PORT="${HERMES_REMOTE_PORT:-2222}"
+R_PORT="${HERMES_REMOTE_PORT:-22}"
 R_USER="${HERMES_REMOTE_USER:-lenovo}"
 R_WORKDIR="${HERMES_REMOTE_WORKDIR:-/home/lenovo/oskernel2025-x}"
 SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5"

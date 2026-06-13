@@ -1759,3 +1759,29 @@ Commands: `scripts/hermes-progress.sh`; `ping -c 2 -W 2000 100.92.143.96`; `nc -
 Result: E1 rescue is blocked by WSL SSH reset. No freeze, no kill, no OJ submission, and no local kernel edits. User should restart/check WSL sshd if the next probe still cannot connect.
 AI usage note: Codex performed duty triage and notification only.
 Commit: pending
+
+2026-06-13 18:35 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: Root-cause and fix the chronic SSH instability (port conflict)
+Actions: Diagnosed the recurring "kex reset" definitively via WSL-side
+logs. NOT IP drift / not a restart loop / not sshd flapping: WSL sshd was
+healthy on :22 but FAILED to bind :2222 with "Address already in use" —
+in mirrored networking mode something on the WINDOWS side holds 2222, and
+all our tooling was connecting to 2222. The intermittent past successes
+were hitting that flaky Windows :2222 listener. Fix: stop fighting 2222 —
+use port 22 directly (WSL sshd binds 0.0.0.0:22 cleanly; mirrored mode
+exposes it on the shared Tailscale IP 100.92.143.96). Cleared stale
+known_hosts entries, confirmed `ssh -p 22 lenovo@100.92.143.96` connects
+to WSL and sees the repo + TASK-026 run. Switched all Hermes tooling from
+2222 to 22: HERMES_REMOTE_PORT in config.env, every scripts/hermes-*.sh
+fallback default, and the port references in the brief/runbook/doctrine.
+Verified hermes-progress.sh now targets :22. Also disabled the conflicting
+ssh.socket on WSL so ssh.service binds per sshd_config standalone.
+Commands: WSL-side ss/journalctl/sshd -T diagnosis; ssh-keygen -R;
+port-22 connectivity test; sed port switch across config+scripts+docs.
+Result: SSH is stable on port 22; the multi-hour outage saga is resolved
+at the root (port conflict, not flakiness). Pipeline observation/relay
+restored. Remaining user step: ensure WSL ssh.service is enabled on boot.
+AI usage note: Claude (Opus 4.8) performed infrastructure root-cause and
+the port reconfiguration under user direction; no kernel code.
+Commit: pending

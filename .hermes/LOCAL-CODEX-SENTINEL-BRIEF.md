@@ -45,7 +45,7 @@ Signal -> response table:
   `scripts/hermes-finalize-run.sh <RUN_ID>`, escalate.
 - Hard wall passes without closure: same rescue path, no exceptions.
 - Rescue-commit recipe (preserves work, never lose a dirty worktree):
-  `ssh -p 2222 lenovo@100.92.143.96 'cd /home/lenovo/oskernel2025-x &&
+  `ssh -p 22 lenovo@100.92.143.96 'cd /home/lenovo/oskernel2025-x &&
   git add -A && git commit -m "TASK-0XX WIP rescue"'` — WSL never pushes;
   local pulls and pushes.
 
