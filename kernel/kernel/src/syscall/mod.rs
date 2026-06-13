@@ -266,6 +266,7 @@ impl UserTaskContainer {
                 self.sys_sendfile(args[0] as _, args[1] as _, args[2] as _, args[3] as _)
             }
             Sysno::tkill => self.sys_tkill(args[0] as _, args[1] as _),
+            Sysno::tgkill => self.sys_tgkill(args[0] as _, args[1] as _, args[2] as _),
             Sysno::rt_sigreturn => self.sys_sigreturn(),
             Sysno::get_robust_list => {
                 warn!("SYS_GET_ROBUST_LIST @ ");

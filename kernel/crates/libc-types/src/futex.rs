@@ -27,6 +27,12 @@ pub enum FutexFlags {
     TrylockPi = 8,
     /// 等待指定的位集合（bitset），类似于 Wait，但支持位掩码
     WaitBitset = 9,
+    /// Wake waiters selected by a bitset.
+    WakeBitset = 10,
+    /// Wait on a PI futex with bitset selection.
+    WaitRequeuePi = 11,
+    /// Requeue waiters onto a PI futex.
+    CmpRequeuePi = 12,
 }
 
 /// 标志：表示 futex 是私有的，只在同一进程内使用（性能更好）

@@ -134,14 +134,14 @@ pub fn futex_requeue(
 ) -> usize {
     let mut futex_table = futex_table.lock();
 
-    let waked_size = futex_table
-        .get_mut(&uaddr)
-        .map(|x| x.drain(..wake_count as usize).count())
-        .unwrap_or(0);
+    let waked_size = match futex_table.get_mut(&uaddr) {
+        Some(queue) => queue.drain(..cmp::min(wake_count, queue.len())).count(),
+        None => 0,
+    };
 
     let reque: Option<Vec<_>> = futex_table
         .get_mut(&uaddr)
-        .map(|x| x.drain(..reque_count as usize).collect());
+        .map(|queue| queue.drain(..cmp::min(reque_count, queue.len())).collect());
 
     if let Some(reque) = reque {
         if !futex_table.contains_key(&uaddr2) {

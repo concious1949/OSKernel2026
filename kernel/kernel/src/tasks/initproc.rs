@@ -106,7 +106,7 @@ async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
 
         let exited: Vec<_> = targets
             .iter()
-            .filter_map(|(task_id, task)| task.exit_code().is_some().then_some(*task_id))
+            .filter_map(|(task_id, task)| task.exit_finalized().then_some(*task_id))
             .collect();
         for task_id in exited {
             release_task(task_id);
@@ -192,7 +192,7 @@ async fn command_in_dir(
             if let Some(user_task) = &user_task {
                 user_task.set_wall_deadline_after(group_budget);
             }
-            set_child_task_budget(task_budget, 0);
+            set_child_task_budget(task_budget, task_id);
             let started = current_time();
             let group_deadline = current_time() + group_budget;
             let mut next_heartbeat = current_time() + Duration::from_secs(30);
@@ -559,7 +559,10 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
 
 async fn run_test_script(script: &TestScript) {
     if skip_script(script) {
-        println!("initproc watchdog: group {} skipped by profile-A", script.marker_group);
+        println!(
+            "initproc watchdog: group {} skipped by profile-A",
+            script.marker_group
+        );
         return;
     }
 
