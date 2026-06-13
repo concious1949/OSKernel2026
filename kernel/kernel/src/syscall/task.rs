@@ -354,10 +354,11 @@ impl UserTaskContainer {
                     let wait_func = WaitFutex(futex_table.clone(), self.tid);
                     if value2 != 0 {
                         let timeout = UserRef::<TimeSpec>::from(value2).read().into();
-                        let res = match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
-                            executor::Either::Left((res, _)) => res,
-                            executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
-                        };
+                        let res =
+                            match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
+                                executor::Either::Left((res, _)) => res,
+                                executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
+                            };
                         if let Some(result) = self.task_killed_result() {
                             return result;
                         }

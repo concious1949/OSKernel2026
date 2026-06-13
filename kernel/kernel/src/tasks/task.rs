@@ -195,8 +195,7 @@ impl UserTask {
             pcb.children.drain(..).collect::<Vec<_>>()
         };
 
-        let init_task = executor::tid2task(1)
-            .and_then(|task| task.downcast_arc::<UserTask>().ok());
+        let init_task = executor::tid2task(1).and_then(|task| task.downcast_arc::<UserTask>().ok());
 
         if let Some(init_task) = init_task {
             for child in children {
@@ -230,15 +229,18 @@ impl UserTask {
     #[inline]
     fn mark_exit_visible(&self, exit_code: usize) {
         self.visible_exit_code
-            .compare_exchange(0, exit_code.saturating_add(1), Ordering::SeqCst, Ordering::Relaxed)
+            .compare_exchange(
+                0,
+                exit_code.saturating_add(1),
+                Ordering::SeqCst,
+                Ordering::Relaxed,
+            )
             .ok();
     }
 
     #[inline]
     fn visible_exit_code(&self) -> Option<usize> {
-        self.visible_exit_code
-            .load(Ordering::SeqCst)
-            .checked_sub(1)
+        self.visible_exit_code.load(Ordering::SeqCst).checked_sub(1)
     }
 
     pub fn new(parent: Weak<UserTask>, work_dir: PathBuf) -> Arc<Self> {

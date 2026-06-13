@@ -229,14 +229,16 @@ impl UserTaskContainer {
             Sysno::getgid => self.sys_getgid(),
             Sysno::getuid => self.sys_getuid(),
             Sysno::getpgid => self.sys_getpgid(),
-            Sysno::ioctl => self.sys_ioctl(
-                args[0] as _,
-                args[1] as _,
-                args[2] as _,
-                args[3] as _,
-                args[4] as _,
-            )
-            .await,
+            Sysno::ioctl => {
+                self.sys_ioctl(
+                    args[0] as _,
+                    args[1] as _,
+                    args[2] as _,
+                    args[3] as _,
+                    args[4] as _,
+                )
+                .await
+            }
             Sysno::fcntl => self.sys_fcntl(args[0] as _, args[1] as _, args[2] as _),
             Sysno::utimensat => {
                 self.sys_utimensat(args[0] as _, args[1].into(), args[2].into(), args[3] as _)
@@ -321,15 +323,17 @@ impl UserTaskContainer {
                 )
                 .await
             }
-            Sysno::sendto => self.sys_sendto(
-                args[0] as _,
-                args[1].into(),
-                args[2] as _,
-                args[3] as _,
-                args[4].into(),
-                args[5].into(),
-            )
-            .await,
+            Sysno::sendto => {
+                self.sys_sendto(
+                    args[0] as _,
+                    args[1].into(),
+                    args[2] as _,
+                    args[3] as _,
+                    args[4].into(),
+                    args[5].into(),
+                )
+                .await
+            }
             Sysno::syslog => self.sys_klogctl(args[0] as _, args[1].into(), args[2] as _),
             Sysno::sysinfo => self.sys_info(args[0].into()),
             Sysno::msync => self.sys_msync(args[0], args[1], args[2] as _),

@@ -37,6 +37,22 @@ AI usage note: Codex duty session triaged the completed remote run and executed
 the RUNBOOK E4 escalation path.
 Commit: pending
 
+2026-06-13 13:07 CST
+Agent: Codex Duty Automation
+Task: E1 deep-probe blocked — WSL SSH resets during TASK-024
+Actions: Ran the duty cycle: no FROZEN gate and no post-ACK alerts. `hermes-progress.sh` showed TASK-024 `TASK-024-20260613-122234` local mirror quiet since 12:39:02, crossing the E1 quiet threshold. Performed read-only deep probe: host `100.92.143.96` pings cleanly and TCP 2222 accepts connections, but SSH resets during key exchange (`kex_exchange_identification: read: Connection reset by peer`). Local mirrored log tail shows TASK-024 had entered loader/path work; remote state could not be confirmed or rescue-committed because SSH is unavailable.
+Result: Did not freeze, kill, retry dispatch, submit OJ, or touch local kernel code. User notification sent to restart/check WSL sshd so duty can resume probing.
+AI usage note: Codex performed E1 triage and notification only.
+Commit: pending
+
+2026-06-13 12:23 CST
+Agent: Codex Duty Automation
+Task: Duty relay — OJ-READY pending human submit; TASK-024 dispatched
+Actions: Ran the codex-native duty cycle after the autonomy doctrine rewrite. No FROZEN gate and no post-ACK alerts. `hermes-progress.sh` showed the TASK-030 verify processes gone; `.hermes/OJ-READY.md` now recommends submitting `origin/main` `ea39d4b` for the RV cancel recovery. TASK-030-A3 is already parked in `.hermes/PARKED-FOR-CLAUDE.md`, so advanced the independent next queue item: `scripts/hermes-run-task.sh TASK-024`. The local wrapper was killed after remote start, but remote probe confirmed TASK-024 run `TASK-024-20260613-122234` is alive under Codex on WSL.
+Result: Pipeline moving on TASK-024; OJ submission is ready for the human; no OJ auto-submit and no local kernel code touched.
+AI usage note: Codex performed duty triage, relay, and notification only.
+Commit: pending
+
 2026-06-13 11:43 CST
 Agent: Codex Duty Automation
 Task: E8 infrastructure escalation — launchd autopilot blocked by macOS permissions

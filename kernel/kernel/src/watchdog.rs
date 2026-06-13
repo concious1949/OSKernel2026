@@ -2,8 +2,8 @@ use alloc::{sync::Weak, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 
-use crate::tasks::UserTask;
 use crate::shutdown::shutdown;
+use crate::tasks::UserTask;
 use polyhal::timer::current_time;
 use sync::Mutex;
 

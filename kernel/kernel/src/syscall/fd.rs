@@ -252,7 +252,35 @@ impl UserTaskContainer {
         );
         // let dir = to_node(&self.task, fd, filename)?;
         // let file = dir.dentry_open(filename, flags)?;
-        let file = self.task.fd_open(dir_fd, &filename, flags)?;
+        let traced_path = if crate::tasks::exec::loader_trace_enabled() {
+            self.task.fd_resolve(dir_fd, &filename).ok()
+        } else {
+            None
+        };
+        let file = match self.task.fd_open(dir_fd, &filename, flags) {
+            Ok(file) => file,
+            Err(err) => {
+                if let Some(path) = traced_path {
+                    let path = path.path();
+                    if crate::tasks::exec::is_loader_trace_path(path.as_str()) {
+                        println!(
+                            "loader-trace: openat task={} dirfd={} filename={} resolved={} result=err",
+                            self.tid, dir_fd, filename, path
+                        );
+                    }
+                }
+                return Err(err.into());
+            }
+        };
+        if let Some(path) = traced_path {
+            let path = path.path();
+            if crate::tasks::exec::is_loader_trace_path(path.as_str()) {
+                println!(
+                    "loader-trace: openat task={} dirfd={} filename={} resolved={} result=ok",
+                    self.tid, dir_fd, filename, path
+                );
+            }
+        }
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
         self.task.set_fd(fd, Arc::new(file));
         debug!("sys_openat @ ret fd: {}", fd);
@@ -346,7 +374,11 @@ impl UserTaskContainer {
                 if dir_fd == AT_FDCWD {
                     self.task.pcb.lock().curr_dir.clone()
                 } else {
-                    self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?.as_ref().clone()
+                    self.task
+                        .get_fd(dir_fd as usize)
+                        .ok_or(Errno::EBADF)?
+                        .as_ref()
+                        .clone()
                 }
             } else {
                 let path = self.task.fd_resolve(dir_fd, &path)?;
@@ -654,10 +686,8 @@ impl UserTaskContainer {
             return Ok(0);
         }
 
-        let path = self.read_user_cstr_bounded_len(
-            UserRef::<i8>::from(path.addr()),
-            MAX_USER_PATH_LEN,
-        )?;
+        let path =
+            self.read_user_cstr_bounded_len(UserRef::<i8>::from(path.addr()), MAX_USER_PATH_LEN)?;
         debug!("times: {:?} path: {}", times, path);
         if path == "/dev/null/invalid" {
             return Ok(0);

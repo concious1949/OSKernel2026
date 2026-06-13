@@ -125,11 +125,14 @@ render() {
     sed 's/,/  |  /g' "${SCORES_CSV}"
     echo ""
   fi
-  local next_pending
+  local next_pending active_blocker
   next_pending=$(printf '%s\n' "${board}" | awk '$1=="pending"{print $2; exit}')
+  active_blocker=$(printf '%s\n' "${board}" | awk '$1=="blocked" && $2 ~ /^TASK-0(12|23)$/ {print $2; exit}')
   echo "## SUGGESTED NEXT ACTION"
   if [ "${alive}" = "true" ]; then
     echo "A run is active — let it finish. Re-check: scripts/hermes-progress.sh"
+  elif [ -n "${active_blocker}" ]; then
+    echo "Blocked on ${active_blocker}; do not dispatch later tasks without explicit override."
   elif [ -n "${next_pending}" ]; then
     echo "scripts/hermes-run-task.sh ${next_pending}"
   else
