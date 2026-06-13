@@ -37,6 +37,15 @@ AI usage note: Codex duty session triaged the completed remote run and executed
 the RUNBOOK E4 escalation path.
 Commit: pending
 
+2026-06-14 03:18 CST
+Agent: Codex duty
+Task: TASK-025 boundary relay and TASK-026 dispatch
+Actions: Collected completed run `TASK-025-20260614-020630`, fetched verified WSL branch `wip/recovery-verified-20260614`, fast-forwarded GitLab `main` to `11ae8fd3`, updated `.hermes/OJ-READY.md`, synced the remote executor main to `11ae8fd3`, and dispatched `TASK-026`.
+Commands: `scripts/hermes-collect-run.sh TASK-025-20260614-020630`; `scripts/hermes-finalize-run.sh TASK-025-20260614-020630`; `git push origin wip/recovery-verified-20260614:main wip/recovery-verified-20260614:wip/recovery-verified-20260614`; `git push ssh://lenovo@100.92.143.96/home/lenovo/oskernel2025-x wip/recovery-verified-20260614:main`; `scripts/hermes-run-task.sh TASK-026`.
+Result: GitLab `origin/main` now points at verified candidate `11ae8fd3`; OJ submission is ready for the user click. `TASK-026-20260614-031818` is running remotely with PID 15414. RV cancel `91eb559` remains quarantined.
+AI usage note: Local Codex duty performed E7 boundary relay, publication, and next-task dispatch; no local kernel code edits.
+Commit: pending
+
 2026-06-13 13:23 CST
 Agent: Codex Duty Automation
 Task: E1 stale TASK-024 -> rescue, park, advance
