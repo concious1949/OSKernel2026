@@ -92,6 +92,7 @@ pub fn init() {
         mount_fs(RamFs::new(), "/");
     }
     mount_fs(build_devfs(), "/dev");
+    mount_fs(RamFs::new(), "/bin");
     mount_fs(RamFs::new(), "/tmp");
     mount_fs(RamFs::new(), "/dev/shm");
     mount_fs(RamFs::new(), "/home");

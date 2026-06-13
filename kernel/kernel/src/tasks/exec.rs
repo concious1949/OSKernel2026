@@ -113,6 +113,10 @@ fn env_value<'a>(envp: &'a [String], key: &str) -> Option<&'a str> {
 }
 
 fn resolve_program(curr_dir: &PathBuf, requested: &str, envp: &[String]) -> Option<String> {
+    if requested == "/proc/self/exe" {
+        return Some(requested.to_string());
+    }
+
     if requested.starts_with('/') || requested.contains('/') {
         return Some(requested.to_string());
     }
@@ -184,11 +188,17 @@ pub fn exec_with_process(
     }
 
     let user_task = task.clone();
+    let self_exe_path = user_task.pcb.lock().exe_path.clone();
     user_task.pcb.lock().memset.clear();
     user_task.page_table.restore();
     user_task.page_table.change();
 
     // TODO: 运行程序的时候，判断当前的路径
+    let path = if exec_path == "/proc/self/exe" {
+        PathBuf::from(self_exe_path)
+    } else {
+        path
+    };
     let file = match File::open_link(path.clone(), OpenFlags::RDONLY) {
         Ok(file) => Arc::new(file).clone(),
         Err(err) if busybox_applet(&exec_path).is_some() => {
