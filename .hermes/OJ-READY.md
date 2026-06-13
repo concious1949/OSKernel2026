@@ -2,12 +2,15 @@
 
 UPDATED 2026-06-14 03:18 CST by Codex duty.
 
-ACTION: submit GitLab `main` now.
+ACTION: submit current GitLab `main` now.
 
-Judged commit to submit: `11ae8fd3d95616c5337b8933c3f332a2b09f890e`.
+Kernel verification point: `11ae8fd3d95616c5337b8933c3f332a2b09f890e`.
+Later workflow/doc-only commits on top of this are OK to submit as long
+as `kernel/` remains byte-for-byte at this verified tree.
 
 Why this is ready:
-- GitLab `origin/main` was fast-forwarded from `7950255` to `11ae8fd3`.
+- GitLab `origin/main` was fast-forwarded from `7950255` to the
+  `11ae8fd3` verified kernel tree.
 - Remote WSL recovery run `TASK-025-20260614-020630` completed with exit
   status 0.
 - Verified candidate `11ae8fd3`: `make -B all` PASS; RV basic PASS; LA
