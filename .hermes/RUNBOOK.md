@@ -66,6 +66,28 @@ the next pending task.
 "new error class — wake Claude". Do not improvise strategy; that is
 Claude's job by standing decision.
 
+## E10. Repair task closed BLOCKED but with a committed net-positive partial
+Signs: a TASK-030-style repair run ends blocked, BUT (a) it committed a
+real improvement (e.g. RV cancel fixed), and (b) the unsolved remainder
+has a CONTAINED blast radius (a user-process crash that prints END, or a
+stall on a group/case worth ~0 on the last OJ, bounded by ltp-last +
+the global deadline), and (c) the NEXT pending queue task is INDEPENDENT
+of the unsolved defect (e.g. 024 glibc loader vs an LA cancel stall).
+[CODEX] Do NOT idle-escalate and wait for Claude. Instead:
+1. Confirm the partial is committed and pushed.
+2. Park the remainder as a dormant card (TASK-0XX-AN) in TASK_QUEUE.md
+   with its trace coordinates and a reopen trigger.
+3. Mark the repair task partial-complete; relay the next INDEPENDENT
+   pending task automatically (normal green-path relay).
+4. Write `.hermes/OJ-READY.md` if the partial is shippable, and notify
+   the user.
+This is the ONLY case where a "blocked" outcome still advances the queue.
+If you are unsure whether the blast radius is truly contained, or whether
+the next task is truly independent, fall back to E4/E8 (escalate). The
+point of E10 is to stop 10-hour idle stalls when a safe forward path
+exists — not to make risky scope calls. Claude pre-blesses a specific
+E10 advance in the active run's binding file when applicable.
+
 ## E9. OJ result arrives (user pastes it / scores.csv updated)
 [CODEX] Append the row to `.hermes/oj-scores.csv` and a Post-OJ review
 block on the relevant card. If total DROPPED vs the previous submission:

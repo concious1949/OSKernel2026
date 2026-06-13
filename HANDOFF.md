@@ -244,18 +244,20 @@ budget (2 failed rounds on the same error class => blocker report), and
 the escalation matrix (user is interrupted only for OJ clicks, scope
 rulings, hard-wall overruns). Claude is planning/scope only.
 
-Next dispatch: TASK-030-A2-v3 via `scripts/hermes-run-task.sh TASK-030
-.hermes/task030-a2v3-la-align.md`. A2-v2 BROKE THROUGH on RV (all four
-cancel cases complete — the 9-round RV stall is beaten); v3 aligns LA's
-two precisely-traced seams (futex-wait signal wakeup; sigreturn -EINTR
-restore at sepc=0x12003f2a8 evidence) with a mandatory Step-0 rescue
-commit because the RV win is still uncommitted in the worktree. Gates
-G1'-LA -> G1'-RV regression -> G2 -> G3 fulls (green closes TASK-023,
-unblocks OJ, marks 030 A2 complete). INTERIM OJ SUBMISSION IS
-RECOMMENDED NOW on origin/main 527d0f1 (known-good kernel + perf-groups-
-before-libctest reorder): the reorder alone should bank ~100 RV perf
-points on top of 712; it runs in parallel with this repair and risks
-nothing.
+Next dispatch: TASK-030-A2 SHIP-VERIFY via `scripts/hermes-run-task.sh
+TASK-030 .hermes/task030-a2v3-verify-and-ship.md`. RULING (Opus,
+2026-06-13 11:30): the cancel war is WON enough to ship. RV cancel family
+is FIXED (committed 91eb559); the two LA holdouts are contained
+(sem_wait crashes 139 but group prints END; only pthread_exit_cancel
+stalls, costing an ltp tail that scored 0 last OJ). Verify current HEAD
+on both arches (RV must now pass libctest -> perf+ltp = ~100pt recovery;
+LA must power off), the ONE allowed corrective is reverting f2a6704 if it
+regressed RV. Green => OJ-READY written, TASK-030 A2 marked complete (LA
+holdout parked as dormant 030-A3), TASK-023 finally CLOSED (its verify
+red was this exact RV stall), relay re-enabled -> autopilot advances to
+TASK-024. Autonomy gap patched: RUNBOOK E10 now lets the queue flow past
+a blocked-with-contained-partial onto an independent next task instead of
+idling (this 10h idle was the trigger).
 
 NEW HANDOFF READERS: read `docs/PLAYBOOK.md` FIRST — it holds the hard-won
 lessons (environment iron rules, the ByteOS unblock spell, landmines,

@@ -1574,3 +1574,34 @@ action available immediately.
 AI usage note: Claude (Fable 5) performed escalation adjudication and
 strategy design under user direction; no kernel code on the Mac side.
 Commit: pending
+
+2026-06-13 11:35 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: A2-v3 escalation ruling — bank the RV win, ship, patch autonomy gap
+Actions: Adjudicated the A2-v3 E4 escalation (10h idle while user slept;
+system safely frozen). Read the local run mirror: RV cancel family is
+fully fixed (A2-v2, committed 91eb559); LA pthread_cancel_sem_wait now
+"group END printed but status 139" = CONTAINED user crash not kernel
+panic; only pthread_exit_cancel still stalls. Ruled the cancel war won
+enough to ship: the RV fix recovers ~100 lost perf points (RV died after
+libctest on the 712 OJ) and the LA holdout's blast radius is contained by
+the perf-before-libctest reorder + ltp-last + global deadline (the LA ltp
+tail it risks scored 0 last OJ). Wrote ship-verify directive
+(.hermes/task030-a2v3-verify-and-ship.md): verify current HEAD both
+arches, one allowed corrective (revert f2a6704 if it regressed RV),
+green => OJ-READY + close TASK-030 A2 (LA holdout -> dormant 030-A3) +
+finally CLOSE TASK-023 (its verify red was this RV stall) + re-enable
+relay -> 024. Patched the autonomy gap that caused the 10h idle: added
+RUNBOOK E10 (blocked-with-contained-partial advances the queue onto an
+independent next task instead of idle-escalating), pre-blessed for this
+run. Archived the escalation, dispatched the verify. SSH to WSL was
+flaky (connection reset) so worked from the local run mirror + git.
+Commands: directive/RUNBOOK/HANDOFF/brief edits; escalation archive;
+dispatch; background push retry.
+Result: 11h of cancel-war fighting converted into a banked RV win headed
+to OJ, the LA remainder parked, TASK-023 set to close, and the idle-stall
+hole closed for future escalations.
+AI usage note: Claude (Opus 4.8) performed escalation adjudication,
+strategy, and workflow-gap repair under user direction; no kernel code
+on the Mac side.
+Commit: pending
