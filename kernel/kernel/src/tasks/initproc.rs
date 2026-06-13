@@ -51,6 +51,12 @@ const SKIPPED_MARKER_GROUPS: [&str; 4] = [
     "cyclictest-musl",
 ];
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
+const BUSYBOX_APPLETS: [&str; 42] = [
+    "[", "ash", "basename", "cal", "cat", "clear", "cp", "cut", "date", "df", "dirname", "dmesg",
+    "du", "echo", "expr", "false", "find", "free", "grep", "head", "hexdump", "hwclock", "kill",
+    "ls", "md5sum", "mkdir", "more", "mv", "od", "printf", "ps", "pwd", "rm", "rmdir", "sh",
+    "sleep", "sort", "stat", "strings", "tail", "true", "wc",
+];
 
 fn read_u64_file(path: &str) -> Option<u64> {
     let file = File::open(path, OpenFlags::RDONLY).ok()?;
@@ -227,6 +233,7 @@ async fn command_in_dir(
 
 async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
+    prepare_group_rootfs(&work_dir, true);
     if script.group == "ltp" {
         let _ = File::open(work_dir.join("tmp"), OpenFlags::DIRECTORY | OpenFlags::CREAT);
         let _ = File::open(
@@ -262,6 +269,70 @@ async fn script_command(script: &TestScript) -> CommandResult {
         }
         result => result,
     }
+}
+
+fn prepare_group_rootfs(work_dir: &PathBuf, clean_tmp: bool) {
+    if clean_tmp {
+        clear_dir("/tmp");
+    }
+    refresh_busybox_applets(work_dir);
+}
+
+fn clear_dir(path: &str) {
+    let Ok(dir) = File::open(path, OpenFlags::DIRECTORY) else {
+        return;
+    };
+    let Ok(entries) = dir.read_dir() else {
+        return;
+    };
+    for entry in entries {
+        if entry.filename == "." || entry.filename == ".." {
+            continue;
+        }
+        match entry.file_type {
+            FileType::Directory => {
+                let child = PathBuf::from(path).join(&entry.filename).path();
+                clear_dir(&child);
+                let _ = dir.rmdir(&entry.filename);
+            }
+            _ => {
+                let _ = dir.remove(&entry.filename);
+            }
+        }
+    }
+}
+
+fn refresh_busybox_applets(work_dir: &PathBuf) {
+    let Some(busybox) = find_busybox(work_dir) else {
+        return;
+    };
+    let Ok(bin) = File::open("/bin", OpenFlags::DIRECTORY) else {
+        return;
+    };
+    let Ok(source) = File::open_link(busybox, OpenFlags::RDONLY) else {
+        return;
+    };
+    let source = source.get_bare_file();
+    let _ = bin.remove("busybox");
+    let _ = bin.link("busybox", source.clone());
+    for applet in BUSYBOX_APPLETS {
+        let _ = bin.remove(applet);
+        let _ = bin.link(applet, source.clone());
+    }
+}
+
+fn find_busybox(work_dir: &PathBuf) -> Option<String> {
+    [
+        "busybox",
+        "./busybox",
+        "../busybox",
+        "/busybox",
+        "/glibc/busybox",
+        "/musl/busybox",
+    ]
+    .into_iter()
+    .map(|candidate| work_dir.join(candidate).path())
+    .find(|candidate| File::open_link(candidate.as_str(), OpenFlags::RDONLY).is_ok())
 }
 
 fn test_group(script: &str) -> Option<&str> {

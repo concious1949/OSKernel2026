@@ -62,6 +62,13 @@ procs_blocked 0\n",
             )),
         );
         map.insert("cmdline", Arc::new(StaticFile::new(b"ByteOS\n")));
+        map.insert(
+            "version",
+            Arc::new(StaticFile::new(
+                b"Linux version 5.10.0 (ByteOS) #1 SMP PREEMPT\n",
+            )),
+        );
+        map.insert("self", ProcPidDir::new("self", "busybox"));
         map.insert("1", ProcPidDir::new("1", "initproc"));
         Arc::new(ProcDir { map })
     }
@@ -118,7 +125,34 @@ impl ProcPidDir {
                 b"1 (initproc) S 0 1 1 0 -1 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n",
             )),
         );
+        map.insert(
+            "statm",
+            Arc::new(StaticFile::new(b"1024 256 128 64 0 128 0\n")),
+        );
+        map.insert("exe", Arc::new(ProcSelfExe));
         Arc::new(Self { name, map })
+    }
+}
+
+struct ProcSelfExe;
+
+impl INodeInterface for ProcSelfExe {
+    fn resolve_link(&self) -> VfsResult<alloc::string::String> {
+        Ok("/bin/busybox".to_string())
+    }
+
+    fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        stat.dev = 0;
+        stat.ino = 1;
+        stat.mode = StatMode::LINK;
+        stat.nlink = 1;
+        stat.uid = 0;
+        stat.gid = 0;
+        stat.size = 14;
+        stat.blksize = 512;
+        stat.blocks = 0;
+        stat.rdev = 0;
+        Ok(())
     }
 }
 

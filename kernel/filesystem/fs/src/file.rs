@@ -71,13 +71,14 @@ impl File {
     /// 打开真正的文件，如果 path 是 link 文件，会打开真正的文件
     pub fn open_link<T: Into<PathBuf>>(path: T, flags: OpenFlags) -> Result<File, Errno> {
         let mut file = Self::open(path, flags)?;
-        loop {
+        for _ in 0..8 {
             if file.file_type()? != FileType::Link {
                 return Ok(file);
             }
             let link = file.resolve_link()?;
             file = Self::open(link, flags)?;
         }
+        Err(Errno::EINVAL)
     }
 
     pub fn remove_self(&self) -> VfsResult<()> {
