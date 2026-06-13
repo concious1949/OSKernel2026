@@ -1750,3 +1750,12 @@ Commands: hermes-progress; run log review; `scripts/hermes-finalize-run.sh TASK-
 Result: TASK-025 completed and published; no OJ submission requested; TASK-026 dispatched as `TASK-026-20260613-140948` with remote pid 13413.
 AI usage note: Codex duty session performed boundary review and workflow-state updates; no local kernel code was authored.
 Commit: pending
+
+2026-06-13 14:52 CST
+Agent: Codex duty automation
+Task: E1 deep-probe blocked — WSL SSH resets during TASK-026
+Actions: Ran the duty cycle after TASK-026 mirror log stayed quiet from 14:25:17 to 14:51:25, crossing the E1 quiet threshold. Deep probe showed host `100.92.143.96` ping is healthy and TCP 2222 accepts connections, but SSH resets during key exchange before a remote shell opens. Because SSH is unavailable, Codex could not inspect live QEMU/codex processes or rescue-commit the remote worktree.
+Commands: `scripts/hermes-progress.sh`; `ping -c 2 -W 2000 100.92.143.96`; `nc -vz -w 5 100.92.143.96 2222`; `ssh -vvv -o BatchMode=yes -o ConnectTimeout=8 -p 2222 ...`.
+Result: E1 rescue is blocked by WSL SSH reset. No freeze, no kill, no OJ submission, and no local kernel edits. User should restart/check WSL sshd if the next probe still cannot connect.
+AI usage note: Codex performed duty triage and notification only.
+Commit: pending
