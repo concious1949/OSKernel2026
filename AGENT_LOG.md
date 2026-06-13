@@ -1741,3 +1741,12 @@ unsubmittable. Submission held until a verified state.
 AI usage note: Claude (Opus 4.8) performed diagnosis, git hygiene, and
 workflow hardening under user direction; no kernel code authored.
 Commit: pending
+
+2026-06-13 14:09 CST
+Agent: Codex duty automation
+Task: TASK-025 boundary review + relay
+Actions: Detected TASK-025 finished with exit 0. Ran finalizer; TASK_QUEUE marked TASK-025 completed. Reviewed acceptance summary: root cause was bare `basename` PATH lookup failure; commit `9c39a60` adds `/bin` busybox applet links, `/proc/self/{exe,stat,statm}`, `/proc/version`, Linux-shaped `/proc/meminfo`, bounded symlink resolution, and `/tmp` cleanup. Preserved the commit on `wip/TASK-025`, pushed `origin/main`, and updated OJ-READY to keep HOLD because current main still contains unverified TASK-024 loader WIP.
+Commands: hermes-progress; run log review; `scripts/hermes-finalize-run.sh TASK-025-20260613-132448`; `git branch --force wip/TASK-025 9c39a60`; `git push origin 9c39a60:refs/heads/wip/TASK-025`; `git push origin main`.
+Result: TASK-025 completed and published; no OJ submission requested; TASK-026 dispatched as `TASK-026-20260613-140948` with remote pid 13413.
+AI usage note: Codex duty session performed boundary review and workflow-state updates; no local kernel code was authored.
+Commit: pending

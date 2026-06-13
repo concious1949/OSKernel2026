@@ -1,12 +1,13 @@
 # OJ-READY — STATUS: HOLD (do not submit current main)
 
-UPDATED 2026-06-13 ~13:40 (Opus). The earlier "submit ea39d4b" guidance is
-SUPERSEDED. main has since advanced to 41b372c, which includes af1080b —
-an UNVERIFIED glibc loader-chain WIP (+97 lines in kernel exec.rs, the
-universal dynamic-load path) rescued from the SSH-killed TASK-024 run. The
-judge builds main HEAD, so submitting now risks regressing the glibc
-groups BELOW the 712 floor. CHARTER iron rule: never regress a scored
-capability. So: HOLD.
+UPDATED 2026-06-13 14:09 CST (Codex duty). The earlier "submit ea39d4b"
+guidance is SUPERSEDED. main has advanced to 9c39a60: TASK-025's LTP
+scoring-surface repair is completed and pushed, but current main still
+contains af1080b — an UNVERIFIED glibc loader-chain WIP (+97 lines in
+kernel exec.rs, the universal dynamic-load path) rescued from the
+SSH-killed TASK-024 run. The judge builds main HEAD, so submitting now
+still risks regressing the glibc groups BELOW the 712 floor. CHARTER iron
+rule: never regress a scored capability. So: HOLD.
 
 Reference points (tags):
 - `oj-712-floor` = 0fad45e — the last judge-confirmed 712.2 kernel.

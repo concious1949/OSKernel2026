@@ -153,24 +153,13 @@ full profile-A acceptance on the real images). Treat the staged images as
 read-only masters: copy to /tmp per run; never commit them to git.
 
 ## Hermes Automation Latest
-Last updated: 2026-06-12 22:42:43 CST
-- Last run: `TASK-023-20260612-212712`
-- Status: blocked, not accepted. Hermes process finalization exited cleanly, but
-  the VERIFY acceptance gate failed.
-- Next task: none until the user/Claude makes a new scope ruling. TASK-024 and
-  OJ resubmission remain blocked.
-- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-023-20260612-212712/codex.log`
-- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-023-20260612-212712/codex.log`
-- Summary: Build passed in `zhouzhouyi/os-contest:20260510` with
-  `--network none` and produced ELF `kernel-rv`/`kernel-la`. LA full passed
-  survivability: zero `HARNESS STALL`, zero panic/page-error, all expected
-  non-skip markers present, `ltp-glibc` 102 RUN lines exited, and `ltp-musl`
-  753 RUN lines hit the truthful 900s timeout. RV full failed status 7 after
-  clearing basic/busybox/lua and stalling silently in `libctest-musl`
-  `entry-static.exe pthread_cancel_points` before any task-watchdog line.
-  Classification: new RV-specific survivability failure, not the known
-  wait4/syscall-260 killed-task signature. No kernel/harness repair was made,
-  no OJ submission was made, and TASK-024 was not dispatched.
+Last updated: 2026-06-13 14:07:53 CST
+- Last run: `TASK-025-20260613-132448`
+- Status: completed
+- Next task: `TASK-026` libctest full sweep — kill the hangs, lift the pass counts.
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-025-20260613-132448/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-025-20260613-132448/codex.log`
+- Summary: TASK-025 root cause was bare `basename` PATH lookup failure. Commit `9c39a60` added `/bin` busybox applet links, `/proc/self/{exe,stat,statm}`, `/proc/version`, Linux-shaped `/proc/meminfo`, bounded symlink resolution, and `/tmp` cleanup. Verified fwscanf RV/LA PASS, basic RV/LA regression PASS, and focused LTP no-empty-name/no-old-meminfo-TBROK checks. Commit pushed to `origin/main` and `wip/TASK-025`. OJ remains HOLD because current main still includes unverified TASK-024 loader WIP; dispatch TASK-026 next.
 
 ## Current Goal
 

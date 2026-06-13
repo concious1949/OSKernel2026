@@ -2083,7 +2083,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-025: LTP scoring infrastructure (case names, /proc, /tmp)
 
-Status: pending
+Status: completed
 Executor: Hermes/Codex
 Priority: P1.5 — without this, even PASSING ltp cases score zero because
 the judge cannot attribute them to a case name.
@@ -2151,6 +2151,14 @@ Return must include: the proven root cause for the empty name (which
 candidate), procfs/devfs/rootfs surface added, before/after ltp head-sample
 logs, diff stat, commit hash, publication status.
 
+<!-- HERMES-AUTO-RESULT:START -->
+Result:
+- Hermes run: `TASK-025-20260613-132448`
+- Status: completed
+- Local log: `/Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛/.hermes/runs/TASK-025-20260613-132448/codex.log`
+- Remote log: `/home/lenovo/oskernel2025-x/.hermes/runs/TASK-025-20260613-132448/codex.log`
+- Summary: Root cause was bare `basename` PATH lookup failure. Added `/bin` busybox applet links, `/proc/self/{exe,stat,statm}`, `/proc/version`, regular `/proc/meminfo`, bounded symlink resolution, and `/tmp` cleanup. Verified fwscanf RV/LA PASS and basic RV/LA regression PASS. Focused LTP no longer has empty case names or old meminfo TBROK; the exact 200-entry sweep was partial because trimmed samples did not fully enumerate. Commit `9c39a60` pushed to `origin/main` and `wip/TASK-025`; OJ remains HOLD because current main still contains unverified TASK-024 loader WIP.
+<!-- HERMES-AUTO-RESULT:END -->
 ### TASK-026: libctest full sweep — kill the hangs, lift the pass counts
 
 Status: pending
