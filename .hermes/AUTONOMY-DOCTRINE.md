@@ -68,3 +68,21 @@ fixes, and clears handled entries. The pipeline never waited for this.
 - Pipeline action taken: parked; advanced to <next TASK-id>  (or: FROZEN Fx)
 - For Claude: <the specific decision/strategy needed>
 ```
+
+## MAIN STAYS ALWAYS-SUBMITTABLE (added 2026-06-13 after main got polluted)
+The judge builds main HEAD, so main must always be a clean, verified-good,
+submittable kernel. Therefore:
+- A rescue/WIP commit from a KILLED or BLOCKED run goes to a branch
+  `wip/<TASK-id>` (push the branch), NOT to main. main only advances via
+  (a) doc/workflow-only commits, or (b) a kernel commit that passed its
+  task's verify gate.
+- When a task is parked, its WIP lives on `wip/<TASK-id>`; resuming it
+  means checking out that branch. main is left at the last verified-good
+  commit.
+- If main has ALREADY absorbed unverified kernel WIP (as happened with
+  af1080b/TASK-024), do NOT submit until either a verify re-blesses main
+  or main is reset to the last verified tag (`oj-712-floor` /
+  `rvcancel-clean`). Resetting is only done when no run is building on
+  main (never mid-run).
+- Tags mark submittable points: after any judge-confirmed score, tag
+  `oj-<score>`; after a local green verify, tag `verified-<date>`.

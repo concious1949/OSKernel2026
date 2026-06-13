@@ -23,7 +23,9 @@ If genuinely wedged: rescue-commit the remote worktree
 (`ssh ... 'cd /home/lenovo/oskernel2025-x && git add -A && git commit -m
 "TASK-0XX WIP rescue"'`), `scripts/hermes-finalize-run.sh <RUN_ID>`,
 then E4 logic decides next.
-NEVER kill without the rescue commit. WSL never pushes; local pushes.
+NEVER kill without the rescue commit. The rescue commit goes to a branch
+`wip/<TASK-id>` (so main stays always-submittable — see the doctrine),
+NOT to main. WSL never pushes; local pushes the wip branch.
 
 ## E2. GitLab 502 / "did not send all necessary objects" / push rejected
 [AUTO] Retry with backoff (3,3,5,10,15,30 min, cap 1h). It is a platform

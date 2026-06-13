@@ -1713,3 +1713,31 @@ F1/F2/F3 freeze, and frozen waiting is now zero-cost.
 AI usage note: Claude (Opus 4.8) designed the autonomy doctrine and
 rewired the workflow control files under user direction; no kernel code.
 Commit: pending
+
+2026-06-13 13:42 CST
+Agent: Claude (Opus 4.8, Claude Code)
+Task: TASK-024 infra-casualty review + keep main always-submittable
+Actions: Diagnosed TASK-024's "blocker": it was NOT a kernel wall — the
+WSL instability that keeps resetting SSH killed the remote codex/QEMU
+process mid-run (no exit-status, mirror went quiet). The duty session
+handled it textbook-perfectly per RUNBOOK E1 + the park-and-advance
+doctrine: detected the >25-min-quiet stale run, rescued the WIP to
+af1080b, finalized blocked, parked TASK-024, and advanced to TASK-025
+(now running, PID 1882). Pipeline never idled. Separately fixed a local
+git issue: fetch was erroring on malformed junk refs (`main 2`,
+`origin/main 2` — macOS duplicate artifacts); removed them, fetch clean,
+local synced at 41b372c. CRITICAL finding: main HEAD (41b372c) now
+carries af1080b's UNVERIFIED loader WIP (+97 lines in exec.rs), and since
+the judge builds main HEAD, submitting now risks regressing the glibc
+groups below the 712 floor. Set OJ-READY to HOLD; tagged oj-712-floor
+(0fad45e) and rvcancel-clean (ea39d4b) as safe reference points. Hardened
+the doctrine + RUNBOOK: rescue/WIP commits now go to wip/<TASK-id>
+branches, never main; main only advances via doc-only or verify-passed
+commits, so main stays always-submittable going forward.
+Commands: junk-ref cleanup; tags; OJ-READY HOLD; doctrine/runbook edits.
+Result: 024 understood (infra casualty, work safe on af1080b), 025
+running, git clean, and a durable rule so main never again becomes
+unsubmittable. Submission held until a verified state.
+AI usage note: Claude (Opus 4.8) performed diagnosis, git hygiene, and
+workflow hardening under user direction; no kernel code authored.
+Commit: pending
