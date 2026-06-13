@@ -1,0 +1,6 @@
+FROZEN 2026-06-13 ~21:40 CST by Claude: pipeline paused for VM stability.
+Root cause: WSL VM dies every 13-31 min (boot history), no OOM — caused by
+experimental .wslconfig features (autoMemoryReclaim=gradual + mirrored).
+No task can complete (each needs 1-2h). Park-and-advance was churning the
+queue on infra-death. Do NOT dispatch tasks until the VM is proven stable
+(uptime > 1h continuous). User is applying the .wslconfig fix.

@@ -86,3 +86,15 @@ submittable kernel. Therefore:
   main (never mid-run).
 - Tags mark submittable points: after any judge-confirmed score, tag
   `oj-<score>`; after a local green verify, tag `verified-<date>`.
+
+## INFRA-DEATH IS NOT A TASK BLOCK (added 2026-06-13 — the churn bug)
+If a run died because the WSL VM restarted/was-killed (symptoms: very
+short VM uptime, run process gone with no real code error, SSH was
+flapping) — that is INFRASTRUCTURE death, NOT the task being blocked by
+its own logic. Do NOT park-and-advance (that churns the queue into
+half-done branches and nothing ever completes). Instead: rescue WIP to
+its wip/<TASK> branch, and RE-RUN THE SAME TASK once the VM is stable
+again. Only park-and-advance when a task is blocked by its OWN
+code/logic on a STABLE VM. If the VM cannot stay up >1h, FREEZE the
+pipeline (write .hermes/FROZEN) — dispatching on a dying VM is pure
+waste — and escalate the stability problem, do not keep churning.
