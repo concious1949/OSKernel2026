@@ -42,9 +42,8 @@ impl SigAction {
     }
 }
 
-/// Kernel ABI layout used by rt_sigaction on generic 64-bit Linux arches such
-/// as RISC-V and LoongArch. Unlike the libc-facing sigaction, this layout has
-/// no sa_restorer field; the mask immediately follows flags.
+/// Kernel ABI layout used by rt_sigaction. The shipped RISC-V musl passes
+/// sa_restorer between flags and mask; LoongArch passes only handler/flags/mask.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct KernelSigAction {
@@ -52,6 +51,9 @@ pub struct KernelSigAction {
     pub handler: usize,
     /// Linux sa_flags value.
     pub flags: usize,
+    #[cfg(target_arch = "riscv64")]
+    /// Signal trampoline address used by libc for rt_sigreturn.
+    pub restorer: usize,
     /// Signal mask applied while the handler runs.
     pub mask: SigSet,
 }
@@ -61,7 +63,10 @@ impl From<KernelSigAction> for SigAction {
         Self {
             handler: value.handler,
             flags: value.flags,
+            #[cfg(not(target_arch = "riscv64"))]
             restorer: 0,
+            #[cfg(target_arch = "riscv64")]
+            restorer: value.restorer,
             mask: value.mask,
         }
     }
@@ -72,6 +77,8 @@ impl From<SigAction> for KernelSigAction {
         Self {
             handler: value.handler,
             flags: value.flags,
+            #[cfg(target_arch = "riscv64")]
+            restorer: value.restorer,
             mask: value.mask,
         }
     }
