@@ -7,7 +7,7 @@ export RUSTUP_TOOLCHAIN CARGO_NET_OFFLINE
 KERNEL_DIR := kernel
 
 RV_PLATFORM := riscv64-qemu
-RV_TARGET := riscv64gc-unknown-none-elf
+RV_TARGET := riscv64imac-unknown-none-elf
 RV_ELF := $(KERNEL_DIR)/target/$(RV_TARGET)/release/kernel
 
 LA_PLATFORM := loongarch64-qemu

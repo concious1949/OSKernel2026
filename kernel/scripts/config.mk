@@ -8,7 +8,7 @@ PLATFORM     :=
 ROOT_FS      := ext4
 
 ifeq ($(PLATFORM),riscv64-qemu)
-  TARGET := riscv64gc-unknown-none-elf
+  TARGET := riscv64imac-unknown-none-elf
   ARCH := riscv64
   BOARD := qemu
   DRIVER := kvirtio

@@ -7,7 +7,7 @@ use riscv::register::sstatus::{self, Sstatus, SPP};
 
 use super::TrapFrameArgs;
 
-#[repr(C)]
+#[repr(C, align(16))]
 #[derive(Clone)]
 // 上下文
 pub struct TrapFrame {

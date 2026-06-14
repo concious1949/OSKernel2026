@@ -23,7 +23,7 @@ pub struct UserTaskContainer {
 /// Copy on write.
 /// call this function when trigger store/instruction page fault.
 /// copy page or remap page.
-pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
+pub fn user_cow_int(task: Arc<UserTask>, _cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
     let mut pcb = task.pcb.lock();
     let area = pcb.memset.iter_mut().find(|x| x.contains(vaddr.raw()));
     if let Some(area) = area {
@@ -69,14 +69,6 @@ pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr
         drop(pcb);
         task.map(ppn, vaddr.floor(), MappingFlags::URWX);
     } else {
-        println!(
-            "[DBG-SEGV] FATAL no-area vaddr={} sepc={:#x} tid={}",
-            vaddr,
-            cx_ref[TrapFrameArgs::SEPC],
-            task.get_task_id()
-        );
-        println!("[DBG-REGS] x1..31={:x?}", &cx_ref.x[1..]);
-        println!("[DBG-FS] sstatus.fs={:?}", cx_ref.sstatus.fs());
         task.tcb.write().signal.insert(SignalNum::SEGV);
     }
 }

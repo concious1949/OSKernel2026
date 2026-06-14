@@ -24,6 +24,9 @@ const SIGNAL_RESTORER_CODE: [u8; 8] = [
 #[cfg(not(any(target_arch = "riscv64", target_arch = "loongarch64")))]
 const SIGNAL_RESTORER_CODE: [u8; 0] = [];
 
+#[cfg(target_arch = "riscv64")]
+const SA_RESTORER: usize = 0x0400_0000;
+
 fn install_signal_restorer(sp: usize) -> usize {
     let restorer = sp + size_of::<SignalUserContext>();
     va!(restorer)
@@ -67,6 +70,13 @@ impl UserTaskContainer {
             - SIGNAL_RESTORER_CODE.len())
             & !0xF;
         let cx = unsafe { (sp as *mut SignalUserContext).as_mut().unwrap() };
+        #[cfg(target_arch = "riscv64")]
+        let restorer = if sigaction.flags & SA_RESTORER != 0 && sigaction.restorer > 1 {
+            sigaction.restorer
+        } else {
+            install_signal_restorer(sp)
+        };
+        #[cfg(not(target_arch = "riscv64"))]
         let restorer = match sigaction.restorer {
             0 | 1 => install_signal_restorer(sp),
             restorer => restorer,

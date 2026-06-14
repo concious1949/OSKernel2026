@@ -32,11 +32,12 @@ define generate_common
 endef
 
 ARCH ?= x86_64
+OUT_ARCH ?= $(ARCH)
 #Output: src/liblwext4.a
 musl-generic:
 	$(call generate_common,$@)
 	cd build_$@ && make lwext4
-	cp build_$@/src/liblwext4.a ./liblwext4-$(ARCH).a
+	cp build_$@/src/liblwext4.a ./liblwext4-$(OUT_ARCH).a
 
 generic:
 	$(call generate_common,$@)
