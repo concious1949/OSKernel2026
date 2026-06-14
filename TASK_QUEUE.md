@@ -2316,7 +2316,7 @@ diff stat, harness results, commit hash, publication status.
 
 ### TASK-029: Performance groups run to completion with real numbers
 
-Status: pending
+Status: parked
 Executor: Hermes/Codex
 
 Goal:

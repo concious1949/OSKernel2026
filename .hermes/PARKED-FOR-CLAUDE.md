@@ -48,3 +48,19 @@ these froze the queue.
 - For Claude: decide whether to resume network from `wip/TASK-028` focused on
   UDP readiness/read/shutdown semantics and LA daemon wait, or defer until
   TASK-024 glibc loader work removes the glibc-side 139/GLIBC_PRIVATE blockers.
+
+## 2026-06-14 21:28 TASK-029 performance groups below acceptance  [status: PARKED]
+- What blocked: performance groups produced useful positive measurements but
+  did not complete START->END on all arches/libcs; glibc remains gated by
+  TASK-024 and musl still has libcbench/lmbench blockers.
+- Evidence: commit `c560d18` on local/remote `wip/TASK-029`; review packet
+  `review_packets/2026-06-14-TASK-029-performance-groups.md`; run
+  `TASK-029-20260614-200131`; logs under `/tmp/task029-perf/logs/`.
+- Tried: monotonic user-clock clamp, CPU affinity/sysfs surface, futex
+  flag/bitset handling, `/dev/null` ioctl/poll readiness, and focused perf
+  matrix runs.
+- Pipeline action taken: parked; attempted `git push origin wip/TASK-029` but
+  the push hung with no output and was interrupted; advanced to TASK-031.
+- For Claude: resume from `wip/TASK-029` after publishing the branch; decide
+  whether to target lmbench fork/exec/shell, LA libcbench thread pressure, or
+  wait for TASK-024/TASK-030 dependencies to clear.
