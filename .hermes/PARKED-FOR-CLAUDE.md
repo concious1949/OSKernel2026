@@ -64,3 +64,18 @@ these froze the queue.
 - For Claude: resume from `wip/TASK-029` after publishing the branch; decide
   whether to target lmbench fork/exec/shell, LA libcbench thread pressure, or
   wait for TASK-024/TASK-030 dependencies to clear.
+
+## 2026-06-14 22:03 TASK-024 glibc-RV loader focused gate still 139  [status: PARKED]
+- What blocked: focused RV `basic-glibc` starts then exits code 139 before any
+  basic case output; `basic-musl` still runs 32 cases and prints END.
+- Evidence: run `TASK-024-20260614-215919`; log
+  `/tmp/task024-logs/rv-basic-4.log`; inventory captured from staged sdcard
+  masters; no code commit was made by the remote run.
+- Tried: confirmed loader/lib inventory and ran official-image focused basic
+  gate after the current path-order WIP; `GLIBC_PRIVATE` string no longer
+  appears, but dynamic startup still segfaults.
+- Pipeline action taken: parked; advanced to TASK-surface per Claude's
+  authoritative dispatch order in `HANDOFF.md`.
+- For Claude: continue glibc-RV from the focused 139-at-startup evidence;
+  likely next step is tracing early dynamic startup before `Testing` output,
+  not another broad loader-path retry.

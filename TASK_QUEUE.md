@@ -2314,6 +2314,27 @@ Run: same official-image shape as TASK-023.
 Return must include: per-subtest result matrix (before/after), gaps fixed,
 diff stat, harness results, commit hash, publication status.
 
+### TASK-surface: independent small kernel-surface gaps
+
+Status: pending
+Executor: Hermes/Codex
+
+Goal:
+Handle the small, independent kernel-surface fixes described in
+`.hermes/task-surface-gaps.md`: iperf daemon ENODEV, cyclictest CPU-affinity
+surface, and shell `$!` pid bookkeeping.
+
+Acceptance:
+- `make -B all` passes in the official image.
+- basic-4 non-regression passes.
+- Each attempted gap has a focused repro showing fixed or a parked blocker
+  after two failures.
+- WIP goes to `wip/TASK-surface`; main only after basic-4 passes.
+
+Run / Return:
+Use `.hermes/task-surface-gaps.md` as the binding packet. Return focused repro
+evidence, diff stat, commit hash, publication status, and any parked gap.
+
 ### TASK-029: Performance groups run to completion with real numbers
 
 Status: parked
