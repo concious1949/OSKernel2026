@@ -1,15 +1,24 @@
-## ▶ CURRENT DISPATCH ORDER (Claude, 2026-06-14 — AUTHORITATIVE, overrides queue default)
-Submit anchor = 1296 (tag `oj-1296-floor`). main = honest line (kernel 948d0cda, ~1010 — NOT
-submittable; the ltp-glibc-la garbage-500 was given up by TASK-027). Build forward; submit ONLY
-when the honest total provably beats 1296. basic-4 gate before anything reaches main.
+## ▶ CURRENT DISPATCH ORDER (Claude, 2026-06-14 v2 — AUTHORITATIVE, overrides queue default)
+Submit anchor = 1296 (tag `oj-1296-floor`). main = honest line (~1010, NOT submittable; 027 gave up
+the ltp-glibc-la garbage-500). Build forward; submit ONLY when the honest total provably beats 1296.
 
-DISPATCH IN THIS ORDER (these are reopened even if the card says parked):
-1. **TASK-024 glibc-RV loader** — packet `.hermes/task024-glibc-rv-resume.md`. ROOT CAUSE CONFIRMED
-   (GLIBC_PRIVATE library-version mixing; resume the LD_LIBRARY_PATH single-source fix). Highest
-   ROI: unlocks the whole glibc-RV column + glibc perf + glibc LTP (~+200).
-2. **TASK-surface** — packet `.hermes/task-surface-gaps.md` (iperf `-D` ENODEV, cyclictest
-   affinity mask, shell `$!` pid). Small independent surface fixes.
-3. **Resume LTP grind**: `wip/TASK-031-preglibc-20260614` (rescued WIP) then TASK-032.
+GATE (CORRECTED — the earlier "all four basic pass" was WRONG and wrongly blocked TASK-surface):
+"basic non-regression" = the THREE working quadrants stay green: **rv-musl + la-glibc + la-musl**.
+**RV-glibc basic is a KNOWN separate gap** (deep RV-glibc dynamic-startup SIGSEGV/139, deferred to
+Claude) — it has NEVER passed, so it is NOT a regression. Additive work LANDS on main as long as
+those three stay green and its target group improves.
+
+DISPATCH IN THIS ORDER:
+1. **Land `wip/TASK-surface` (6c6417c) to main**: verify it doesn't regress the three working basic
+   quadrants in the official image; if green, merge to main + push (Mac). Verified foundation
+   (iperf `-D`, cyclictest affinity, `$!`) that perf needs.
+2. **musl LTP grind** — resume `wip/TASK-031-preglibc-20260614` then TASK-032. This is the REACHABLE
+   50k pool (musl LTP works; glibc was always the smaller side).
+3. **musl perf** — retry 028/029 musl iperf/netperf (was 2-3/6, near the 4/6 threshold) now that the
+   surface fixes exist.
+DEFERRED: **TASK-024 glibc-RV** — NOT a config fix; deep RV-specific glibc dynamic-startup 139 (glibc
+works on LA, musl works on RV -> RV+glibc intersection: TLS/auxv/reloc/interp base). Codex maxed out
+(GLIBC_PRIVATE fixed, deeper segfault remains). CLAUDE diagnoses it by hand; do NOT auto-dispatch.
 Do NOT auto-dispatch TASK-026 / any cancel-signal-futex path (crashed RV basic 712->289).
 
 # Handoff
