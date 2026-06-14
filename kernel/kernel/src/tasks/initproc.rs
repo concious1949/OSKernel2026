@@ -17,11 +17,11 @@ use vfscore::INodeInterface;
 
 use fs::pathbuf::PathBuf;
 
+use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 use crate::watchdog::{
     arm_global_deadline_after, clear_child_task_budget, disarm_global_deadline,
     set_child_task_budget,
 };
-use crate::{shutdown::shutdown, tasks::add_user_task_with_cwd};
 
 use super::UserTask;
 
@@ -51,12 +51,6 @@ const SKIPPED_MARKER_GROUPS: [&str; 4] = [
     "cyclictest-musl",
 ];
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
-const BUSYBOX_APPLETS: [&str; 42] = [
-    "[", "ash", "basename", "cal", "cat", "clear", "cp", "cut", "date", "df", "dirname", "dmesg",
-    "du", "echo", "expr", "false", "find", "free", "grep", "head", "hexdump", "hwclock", "kill",
-    "ls", "md5sum", "mkdir", "more", "mv", "od", "printf", "ps", "pwd", "rm", "rmdir", "sh",
-    "sleep", "sort", "stat", "strings", "tail", "true", "wc",
-];
 
 fn read_u64_file(path: &str) -> Option<u64> {
     let file = File::open(path, OpenFlags::RDONLY).ok()?;
@@ -106,7 +100,7 @@ async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
 
         let exited: Vec<_> = targets
             .iter()
-            .filter_map(|(task_id, task)| task.exit_finalized().then_some(*task_id))
+            .filter_map(|(task_id, task)| task.exit_code().is_some().then_some(*task_id))
             .collect();
         for task_id in exited {
             release_task(task_id);
@@ -170,21 +164,10 @@ async fn command_in_dir(
             let mut args_extend = vec![filename];
             args_extend.extend(args.into_iter());
             let path_env = format!("PATH={}:/:/bin:/usr/bin", work_dir.path());
-            let lib_env = if work_dir.path() == "/glibc" || work_dir.path().starts_with("/glibc/") {
-                String::from("LD_LIBRARY_PATH=/glibc/lib:./lib")
-            } else if work_dir.path() == "/musl" || work_dir.path().starts_with("/musl/") {
-                String::from("LD_LIBRARY_PATH=/musl/lib:./lib")
-            } else {
-                String::from("LD_LIBRARY_PATH=./lib")
-            };
             clear_child_task_budget();
-            let task_id = add_user_task_with_cwd(
-                work_dir,
-                &filename,
-                args_extend,
-                vec![path_env.as_str(), lib_env.as_str()],
-            )
-            .await;
+            let task_id =
+                add_user_task_with_cwd(work_dir, &filename, args_extend, vec![path_env.as_str()])
+                    .await;
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };
@@ -192,7 +175,7 @@ async fn command_in_dir(
             if let Some(user_task) = &user_task {
                 user_task.set_wall_deadline_after(group_budget);
             }
-            set_child_task_budget(task_budget, task_id);
+            set_child_task_budget(task_budget, 0);
             let started = current_time();
             let group_deadline = current_time() + group_budget;
             let mut next_heartbeat = current_time() + Duration::from_secs(30);
@@ -244,12 +227,8 @@ async fn command_in_dir(
 
 async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
-    prepare_group_rootfs(&work_dir, true);
     if script.group == "ltp" {
-        let _ = File::open(
-            work_dir.join("tmp"),
-            OpenFlags::DIRECTORY | OpenFlags::CREAT,
-        );
+        let _ = File::open(work_dir.join("tmp"), OpenFlags::DIRECTORY | OpenFlags::CREAT);
         let _ = File::open(
             work_dir.join("mntpoint"),
             OpenFlags::DIRECTORY | OpenFlags::CREAT,
@@ -283,70 +262,6 @@ async fn script_command(script: &TestScript) -> CommandResult {
         }
         result => result,
     }
-}
-
-fn prepare_group_rootfs(work_dir: &PathBuf, clean_tmp: bool) {
-    if clean_tmp {
-        clear_dir("/tmp");
-    }
-    refresh_busybox_applets(work_dir);
-}
-
-fn clear_dir(path: &str) {
-    let Ok(dir) = File::open(path, OpenFlags::DIRECTORY) else {
-        return;
-    };
-    let Ok(entries) = dir.read_dir() else {
-        return;
-    };
-    for entry in entries {
-        if entry.filename == "." || entry.filename == ".." {
-            continue;
-        }
-        match entry.file_type {
-            FileType::Directory => {
-                let child = PathBuf::from(path).join(&entry.filename).path();
-                clear_dir(&child);
-                let _ = dir.rmdir(&entry.filename);
-            }
-            _ => {
-                let _ = dir.remove(&entry.filename);
-            }
-        }
-    }
-}
-
-fn refresh_busybox_applets(work_dir: &PathBuf) {
-    let Some(busybox) = find_busybox(work_dir) else {
-        return;
-    };
-    let Ok(bin) = File::open("/bin", OpenFlags::DIRECTORY) else {
-        return;
-    };
-    let Ok(source) = File::open_link(busybox, OpenFlags::RDONLY) else {
-        return;
-    };
-    let source = source.get_bare_file();
-    let _ = bin.remove("busybox");
-    let _ = bin.link("busybox", source.clone());
-    for applet in BUSYBOX_APPLETS {
-        let _ = bin.remove(applet);
-        let _ = bin.link(applet, source.clone());
-    }
-}
-
-fn find_busybox(work_dir: &PathBuf) -> Option<String> {
-    [
-        "busybox",
-        "./busybox",
-        "../busybox",
-        "/busybox",
-        "/glibc/busybox",
-        "/musl/busybox",
-    ]
-    .into_iter()
-    .map(|candidate| work_dir.join(candidate).path())
-    .find(|candidate| File::open_link(candidate.as_str(), OpenFlags::RDONLY).is_ok())
 }
 
 fn test_group(script: &str) -> Option<&str> {
@@ -559,10 +474,7 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
 
 async fn run_test_script(script: &TestScript) {
     if skip_script(script) {
-        println!(
-            "initproc watchdog: group {} skipped by profile-A",
-            script.marker_group
-        );
+        println!("initproc watchdog: group {} skipped by profile-A", script.marker_group);
         return;
     }
 

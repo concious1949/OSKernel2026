@@ -38,7 +38,10 @@ pub fn build_devfs() -> Arc<DevFS> {
     {
         let block_count = get_blk_devices().len();
         if block_count > 0 {
-            dev_dir.add("vda", Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)));
+            dev_dir.add(
+                "vda",
+                Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
+            );
             dev_dir.add(
                 "vda1",
                 Arc::new(devfs::Sdx::new(0, mount_ext4, umount_ext4)),
@@ -92,7 +95,6 @@ pub fn init() {
         mount_fs(RamFs::new(), "/");
     }
     mount_fs(build_devfs(), "/dev");
-    mount_fs(RamFs::new(), "/bin");
     mount_fs(RamFs::new(), "/tmp");
     mount_fs(RamFs::new(), "/dev/shm");
     mount_fs(RamFs::new(), "/home");

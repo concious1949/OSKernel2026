@@ -35,10 +35,10 @@ impl INodeInterface for MemInfo {
     fn stat(&self, stat: &mut Stat) -> vfscore::VfsResult<()> {
         stat.dev = 0;
         stat.ino = 1; // TODO: convert path to number(ino)
-        stat.mode = StatMode::FILE;
+        stat.mode = StatMode::CHAR; // TODO: add access mode
         stat.nlink = 1;
-        stat.uid = 0;
-        stat.gid = 0;
+        stat.uid = 1000;
+        stat.gid = 1000;
         stat.size = MEMINFO.len() as _;
         stat.blksize = 512;
         stat.blocks = 0;

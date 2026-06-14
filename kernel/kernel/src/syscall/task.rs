@@ -15,7 +15,7 @@ use core::cmp;
 use executor::{select, thread, tid2task, yield_now, AsyncTask};
 use libc_types::{
     fcntl::{OpenFlags, AT_FDCWD},
-    futex::{FutexFlags, FUTEX_CLOCK_REALTIME, FUTEX_PRIVATE},
+    futex::FutexFlags,
     resource::Rusage,
     sched::CloneFlags,
     signal::SignalNum,
@@ -204,10 +204,7 @@ impl UserTaskContainer {
                 "wait ok: {}  waiter: {}",
                 child_task.task_id, self.task.task_id
             );
-            let child_exit_code = child_task.final_exit_code().unwrap_or(0);
-            if child_task.exit_finalized() {
-                child_task.cleanup_resources_after_exit();
-            }
+            child_task.cleanup_resources_after_exit();
             // release the task resources
             self.task
                 .pcb
@@ -215,10 +212,10 @@ impl UserTaskContainer {
                 .children
                 .retain(|x| x.task_id != child_task.task_id);
             child_task.release();
-            debug!("wait pid: {}", child_exit_code);
+            debug!("wait pid: {}", child_task.final_exit_code().unwrap());
 
             if status.is_valid() {
-                status.write((child_exit_code as i32) << 8);
+                status.write((child_task.final_exit_code().unwrap() as i32) << 8);
             }
             Ok(child_task.task_id)
         } else if options == 1 {
@@ -234,9 +231,7 @@ impl UserTaskContainer {
             match exit {
                 Some(t1) => {
                     let child_task = child_task.unwrap();
-                    if child_task.exit_finalized() {
-                        child_task.cleanup_resources_after_exit();
-                    }
+                    child_task.cleanup_resources_after_exit();
                     // Release task.
                     self.task
                         .pcb
@@ -321,7 +316,7 @@ impl UserTaskContainer {
         uaddr2: usize,
         value3: usize,
     ) -> SysResult {
-        let op = op & !(FUTEX_PRIVATE | FUTEX_CLOCK_REALTIME);
+        let op = if op >= 0x80 { op - 0x80 } else { op };
         debug!(
             "[task {}] sys_futex @ uaddr: {} op: {} value: {:#x}, value2: {:#x}, uaddr2: {:#x} , value3: {:#x}",
             self.tid, uaddr_ptr, op, value, value2, uaddr2, value3
@@ -334,7 +329,7 @@ impl UserTaskContainer {
         );
 
         match flags {
-            FutexFlags::Wait | FutexFlags::WaitBitset => {
+            FutexFlags::Wait => {
                 if let Some(result) = self.task_killed_result() {
                     return result;
                 }
@@ -351,11 +346,10 @@ impl UserTaskContainer {
                     let wait_func = WaitFutex(futex_table.clone(), self.tid);
                     if value2 != 0 {
                         let timeout = UserRef::<TimeSpec>::from(value2).read().into();
-                        let res =
-                            match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
-                                executor::Either::Left((res, _)) => res,
-                                executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
-                            };
+                        let res = match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
+                            executor::Either::Left((res, _)) => res,
+                            executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
+                        };
                         if let Some(result) = self.task_killed_result() {
                             return result;
                         }
@@ -372,7 +366,7 @@ impl UserTaskContainer {
                     Err(Errno::EAGAIN)
                 }
             }
-            FutexFlags::Wake | FutexFlags::WakeBitset => {
+            FutexFlags::Wake => {
                 let futex_table = self.task.pcb.lock().futex_table.clone();
                 let count = futex_wake(futex_table, uaddr_ptr.addr(), value);
                 yield_now().await;
@@ -388,26 +382,14 @@ impl UserTaskContainer {
                     value2,
                 ))
             }
-            FutexFlags::CmpRequeue => {
-                if uaddr != value3 as _ {
-                    return Err(Errno::EAGAIN);
-                }
-                let futex_table = self.task.pcb.lock().futex_table.clone();
-                Ok(futex_requeue(
-                    futex_table,
-                    uaddr_ptr.addr(),
-                    value,
-                    uaddr2,
-                    value2,
-                ))
-            }
             _ => {
                 return Err(Errno::EPERM);
             }
         }
     }
 
-    fn send_signal_to_thread(&self, tid: usize, signum: usize) -> SysResult {
+    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
+        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
         let target_signal = SignalNum::from_num(signum).ok_or(Errno::EINVAL)?;
         let mut child = self.task.inner_map(|x| {
             x.threads
@@ -442,24 +424,8 @@ impl UserTaskContainer {
                 //     .add_signal(SignalFlags::from_usize(signum));
                 Ok(0)
             }
-            None => Err(Errno::ESRCH),
+            None => Err(Errno::ECHILD),
         }
-    }
-
-    pub fn sys_tkill(&self, tid: usize, signum: usize) -> SysResult {
-        debug!("sys_tkill @ tid: {}, signum: {}", tid, signum);
-        self.send_signal_to_thread(tid, signum)
-    }
-
-    pub fn sys_tgkill(&self, tgid: usize, tid: usize, signum: usize) -> SysResult {
-        debug!(
-            "sys_tgkill @ tgid: {}, tid: {}, signum: {}",
-            tgid, tid, signum
-        );
-        if tgid != self.task.process_id {
-            return Err(Errno::ESRCH);
-        }
-        self.send_signal_to_thread(tid, signum)
     }
 
     pub fn sys_sigreturn(&self) -> SysResult {

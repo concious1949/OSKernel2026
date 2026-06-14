@@ -1,6 +1,0 @@
-FROZEN 2026-06-14 by Claude: WSL vhdx move C:->E: in progress (C: at 2.86GB).
-Do NOT dispatch. Resume after the move + SSH verify + Claude unfreeze.
-Backups confirmed safe off-machine before move:
-- main = f3ef95f (712 floor) on GitLab
-- 026 completed work = wip/TASK-026-rtsig on GitLab (bb5fd1b)
-- wip/TASK-025, wip/TASK-026 on GitLab

@@ -5,3 +5,4 @@ date,judged_commit,total,note
 2026-06-11,5657cca,TBD,unlock run; LA froze in ltp-glibc; awaiting judge timeout
 2026-06-12,0fad45e,712.2,basic408+busybox106+lua36+libctest43+lmbench85+iozone21+libcbench13; RV died at libctest pthread_cancel stall (lost all later RV groups); LA ltp stalled at case17
 2026-06-13,1b137b4-lineage,289.1,REGRESSION: unverified RV-cancel+af1080b loader WIP broke RV basic (RV 102->19/0; LA ok). Restored main kernel to 0fad45e (712 floor).
+2026-06-14,00:59-submit,1155.6,NEW HIGH: basic full 408 (RV fixed) + LTP scoring (acct02) + busybox/lua/iozone/libcbench/lmbench/libctest. 025 LTP infra works on judge.
