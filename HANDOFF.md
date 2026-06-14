@@ -16,9 +16,11 @@ DISPATCH IN THIS ORDER:
    50k pool (musl LTP works; glibc was always the smaller side).
 3. **musl perf** — retry 028/029 musl iperf/netperf (was 2-3/6, near the 4/6 threshold) now that the
    surface fixes exist.
-DEFERRED: **TASK-024 glibc-RV** — NOT a config fix; deep RV-specific glibc dynamic-startup 139 (glibc
-works on LA, musl works on RV -> RV+glibc intersection: TLS/auxv/reloc/interp base). Codex maxed out
-(GLIBC_PRIVATE fixed, deeper segfault remains). CLAUDE diagnoses it by hand; do NOT auto-dispatch.
+DEFERRED: **TASK-024 glibc-RV — ROOT CAUSE FOUND (Claude 2026-06-15): hard-float FPU.** glibc-RV is
+double-float ABI, musl is soft-float; user sstatus.FS=Off -> glibc FP traps -> task_ilegal SKIPS it
+-> crash. Full diagnosis + WIP fix: `.hermes/task024-fpu-findings.md`, branch `wip/TASK-024-fpu-claude`.
+FS-enable + FP save/restore CONFIRMED but crash morphs (kernel is hard-float too); next step = try a
+SOFT-FLOAT kernel build. Unlocks ~+200. Hard rework; do NOT auto-dispatch — needs a focused session.
 Do NOT auto-dispatch TASK-026 / any cancel-signal-futex path (crashed RV basic 712->289).
 
 # Handoff
