@@ -243,6 +243,15 @@ pub fn exec_with_process(
     let header = elf
         .program_iter()
         .find(|ph| ph.get_type() == Ok(Type::Interp));
+    println!(
+        "[DBG-INTERP] path={} has_interp_ph={} get_data_ok={} is_undef={}",
+        path_string,
+        header.is_some(),
+        header.map(|h| h.get_data(&elf).is_ok()).unwrap_or(false),
+        header
+            .map(|h| matches!(h.get_data(&elf), Ok(SegmentData::Undefined(_))))
+            .unwrap_or(false)
+    );
     if let Some(header) = header {
         if let Ok(SegmentData::Undefined(_data)) = header.get_data(&elf) {
             let Some(interp) = interp_path(_data) else {
@@ -278,6 +287,15 @@ pub fn exec_with_process(
         .mul(PAGE_SIZE);
 
     let base = elf.relocate(USER_DYN_ADDR).unwrap_or(0);
+    println!(
+        "[DBG-LOAD] path={} base={:#x} entry={:#x} dyn={:#x} phaddr={:#x} phnum={}",
+        path.path(),
+        base,
+        entry_point,
+        USER_DYN_ADDR,
+        elf.get_ph_addr().unwrap_or(0),
+        elf_header.pt2.ph_count()
+    );
     init_task_stack(
         user_task.clone(),
         args,

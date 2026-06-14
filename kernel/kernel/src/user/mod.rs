@@ -4,7 +4,7 @@ use alloc::sync::Arc;
 use devices::PAGE_SIZE;
 use executor::{yield_now, AsyncTask, TaskId};
 use libc_types::signal::SignalNum;
-use log::{debug, warn};
+use log::debug;
 use polyhal::timer::get_ticks;
 use polyhal::{MappingFlags, VirtAddr};
 use polyhal_trap::trap::{run_user_task, EscapeReason};
@@ -24,13 +24,6 @@ pub struct UserTaskContainer {
 /// call this function when trigger store/instruction page fault.
 /// copy page or remap page.
 pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
-    warn!(
-        "user memory fault @ {:#x} vaddr: {} paddr: {:?} task_id: {}",
-        cx_ref[TrapFrameArgs::SEPC],
-        vaddr,
-        task.page_table.translate(vaddr),
-        task.get_task_id()
-    );
     let mut pcb = task.pcb.lock();
     let area = pcb.memset.iter_mut().find(|x| x.contains(vaddr.raw()));
     if let Some(area) = area {
@@ -76,6 +69,14 @@ pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr
         drop(pcb);
         task.map(ppn, vaddr.floor(), MappingFlags::URWX);
     } else {
+        println!(
+            "[DBG-SEGV] FATAL no-area vaddr={} sepc={:#x} tid={}",
+            vaddr,
+            cx_ref[TrapFrameArgs::SEPC],
+            task.get_task_id()
+        );
+        println!("[DBG-REGS] x1..31={:x?}", &cx_ref.x[1..]);
+        println!("[DBG-FS] sstatus.fs={:?}", cx_ref.sstatus.fs());
         task.tcb.write().signal.insert(SignalNum::SEGV);
     }
 }

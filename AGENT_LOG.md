@@ -1817,3 +1817,5 @@ pipeline restarted on 026. OJ still HELD until a verified close.
 AI usage note: Claude (Opus 4.8) performed infra root-cause and pipeline
 restart under user direction; no kernel code.
 Commit: pending
+
+[2026-06-14 23:00:02 +0800] Local Codex duty: TASK-surface closed blocked/not accepted due RV basic-glibc exit 139 blocker from TASK-024. WIP 6c6417c pushed to origin/wip/TASK-surface. TASK_QUEUE/PARKED-FOR-CLAUDE updated in e064a1f; dispatched TASK-032-20260614-225943.

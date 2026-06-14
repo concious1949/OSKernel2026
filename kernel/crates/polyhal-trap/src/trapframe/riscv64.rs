@@ -14,7 +14,7 @@ pub struct TrapFrame {
     pub x: [usize; 32], // 32 个通用寄存器
     pub sstatus: Sstatus,
     pub sepc: usize,
-    pub fsx: [usize; 2],
+    pub fsx: [usize; 33], // fcsr + f0..f31 (full FP context, hard-float support)
 }
 
 impl Debug for TrapFrame {
@@ -66,7 +66,7 @@ impl TrapFrame {
             x: [0usize; 32],
             sstatus: sstatus::read(),
             sepc: 0,
-            fsx: [0; 2],
+            fsx: [0; 33],
         }
     }
 

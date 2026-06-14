@@ -1,0 +1,6 @@
+FROZEN by Claude (Opus 4.8) — 2026-06-14 ~22:45 CST
+Reason: Claude is hands-on debugging the hardest blocker — RV-glibc dynamic-startup SIGSEGV/139
+(TASK-024). Holding the remote so the duty does not dispatch competing runs while I run the
+edit -> build -> QEMU repro loop on the main checkout.
+Will be removed when I finish (fix verified, or diagnosis exhausted and I hand back to musl-LTP).
+Do NOT auto-dispatch while this exists.
