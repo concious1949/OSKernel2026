@@ -1,3 +1,17 @@
+## ▶ CURRENT DISPATCH ORDER (Claude, 2026-06-14 — AUTHORITATIVE, overrides queue default)
+Submit anchor = 1296 (tag `oj-1296-floor`). main = honest line (kernel 948d0cda, ~1010 — NOT
+submittable; the ltp-glibc-la garbage-500 was given up by TASK-027). Build forward; submit ONLY
+when the honest total provably beats 1296. basic-4 gate before anything reaches main.
+
+DISPATCH IN THIS ORDER (these are reopened even if the card says parked):
+1. **TASK-024 glibc-RV loader** — packet `.hermes/task024-glibc-rv-resume.md`. ROOT CAUSE CONFIRMED
+   (GLIBC_PRIVATE library-version mixing; resume the LD_LIBRARY_PATH single-source fix). Highest
+   ROI: unlocks the whole glibc-RV column + glibc perf + glibc LTP (~+200).
+2. **TASK-surface** — packet `.hermes/task-surface-gaps.md` (iperf `-D` ENODEV, cyclictest
+   affinity mask, shell `$!` pid). Small independent surface fixes.
+3. **Resume LTP grind**: `wip/TASK-031-preglibc-20260614` (rescued WIP) then TASK-032.
+Do NOT auto-dispatch TASK-026 / any cancel-signal-futex path (crashed RV basic 712->289).
+
 # Handoff
 
 Last updated: 2026-06-12 22:35 Asia/Shanghai
