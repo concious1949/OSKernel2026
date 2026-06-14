@@ -9,12 +9,41 @@ use alloc::{
     sync::Arc,
     vec::Vec,
 };
-use core::ops::{Add, Mul};
+use core::{
+    ops::{Add, Mul},
+    sync::atomic::{AtomicU8, Ordering},
+};
 use devices::{frame_alloc_much, PAGE_SIZE};
 use fs::{file::File, pathbuf::PathBuf};
 use libc_types::fcntl::OpenFlags;
 use syscalls::Errno;
 use xmas_elf::program::{SegmentData, Type};
+
+static LOADER_TRACE_STATE: AtomicU8 = AtomicU8::new(0);
+
+pub(crate) fn loader_trace_enabled() -> bool {
+    match LOADER_TRACE_STATE.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let enabled = File::open("/.loader_trace", OpenFlags::RDONLY).is_ok();
+            LOADER_TRACE_STATE.store(if enabled { 1 } else { 2 }, Ordering::Relaxed);
+            enabled
+        }
+    }
+}
+
+pub(crate) fn is_loader_trace_path(path: &str) -> bool {
+    path.contains("ld-linux")
+        || path.ends_with("libc.so")
+        || path.ends_with("libc.so.6")
+        || path.ends_with("libm.so")
+        || path.ends_with("libm.so.6")
+        || path.ends_with("libpthread.so.0")
+        || path.ends_with("librt.so.1")
+        || path.ends_with("libdl.so.2")
+        || path.ends_with("libresolv.so.2")
+}
 
 fn interp_path(data: &[u8]) -> Option<String> {
     let len = data.iter().position(|x| *x == 0).unwrap_or(data.len());
@@ -25,7 +54,9 @@ fn interp_path(data: &[u8]) -> Option<String> {
 }
 
 fn basename(path: &str) -> &str {
-    path.rsplit('/').find(|part| !part.is_empty()).unwrap_or(path)
+    path.rsplit('/')
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
 }
 
 fn push_candidate(candidates: &mut Vec<String>, candidate: String) {
@@ -38,18 +69,31 @@ fn resolve_interpreter(curr_dir: &PathBuf, requested: &str) -> Option<String> {
     let base = basename(requested);
     let mut candidates = Vec::new();
 
+    if curr_dir.path() == "/glibc" || curr_dir.path().starts_with("/glibc/") {
+        push_candidate(&mut candidates, format!("/glibc/lib/{}", base));
+    } else if curr_dir.path() == "/musl" || curr_dir.path().starts_with("/musl/") {
+        push_candidate(&mut candidates, format!("/musl/lib/{}", base));
+        push_candidate(&mut candidates, "/musl/lib/libc.so".to_string());
+    }
     push_candidate(&mut candidates, requested.to_string());
     push_candidate(&mut candidates, base.to_string());
     push_candidate(&mut candidates, format!("lib/{}", base));
-    push_candidate(&mut candidates, format!("../lib/{}", base));
-    push_candidate(&mut candidates, format!("../../lib/{}", base));
     push_candidate(&mut candidates, "libc.so".to_string());
     push_candidate(&mut candidates, "lib/libc.so".to_string());
-    push_candidate(&mut candidates, "../lib/libc.so".to_string());
-    push_candidate(&mut candidates, "../../lib/libc.so".to_string());
 
     candidates.into_iter().find(|candidate| {
-        File::open_link(curr_dir.join(candidate.as_str()), OpenFlags::RDONLY).is_ok()
+        let resolved = curr_dir.join(candidate.as_str()).path();
+        let found = File::open_link(resolved.as_str(), OpenFlags::RDONLY).is_ok();
+        if loader_trace_enabled() && (found || is_loader_trace_path(resolved.as_str())) {
+            println!(
+                "loader-trace: interp candidate requested={} cwd={} path={} result={}",
+                requested,
+                curr_dir.path(),
+                resolved,
+                if found { "ok" } else { "err" }
+            );
+        }
+        found
     })
 }
 
@@ -69,6 +113,10 @@ fn env_value<'a>(envp: &'a [String], key: &str) -> Option<&'a str> {
 }
 
 fn resolve_program(curr_dir: &PathBuf, requested: &str, envp: &[String]) -> Option<String> {
+    if requested == "/proc/self/exe" {
+        return Some(requested.to_string());
+    }
+
     if requested.starts_with('/') || requested.contains('/') {
         return Some(requested.to_string());
     }
@@ -94,12 +142,16 @@ fn resolve_program(curr_dir: &PathBuf, requested: &str, envp: &[String]) -> Opti
 }
 
 fn resolve_busybox(curr_dir: &PathBuf) -> Option<String> {
-    ["busybox", "../busybox", "/busybox", "/glibc/busybox", "/musl/busybox"]
-        .into_iter()
-        .find(|candidate| {
-            File::open_link(curr_dir.join(candidate), OpenFlags::RDONLY).is_ok()
-        })
-        .map(|candidate| candidate.to_string())
+    [
+        "busybox",
+        "../busybox",
+        "/busybox",
+        "/glibc/busybox",
+        "/musl/busybox",
+    ]
+    .into_iter()
+    .find(|candidate| File::open_link(curr_dir.join(candidate), OpenFlags::RDONLY).is_ok())
+    .map(|candidate| candidate.to_string())
 }
 
 fn busybox_applet(path: &str) -> Option<&str> {
@@ -125,13 +177,28 @@ pub fn exec_with_process(
     let exec_path = path;
     let resolved_path = resolve_program(&curr_dir, &exec_path, &envp);
     let path = curr_dir.join(resolved_path.as_ref().unwrap_or(&exec_path));
+    let path_string = path.path();
+    if loader_trace_enabled() && is_loader_trace_path(path_string.as_str()) {
+        println!(
+            "loader-trace: kernel exec cwd={} requested={} resolved={}",
+            curr_dir.path(),
+            exec_path,
+            path_string
+        );
+    }
 
     let user_task = task.clone();
+    let self_exe_path = user_task.pcb.lock().exe_path.clone();
     user_task.pcb.lock().memset.clear();
     user_task.page_table.restore();
     user_task.page_table.change();
 
     // TODO: 运行程序的时候，判断当前的路径
+    let path = if exec_path == "/proc/self/exe" {
+        PathBuf::from(self_exe_path)
+    } else {
+        path
+    };
     let file = match File::open_link(path.clone(), OpenFlags::RDONLY) {
         Ok(file) => Arc::new(file).clone(),
         Err(err) if busybox_applet(&exec_path).is_some() => {
@@ -185,6 +252,15 @@ pub fn exec_with_process(
                 println!("dynamic interpreter not found: {}", interp);
                 return Err(Errno::ENOENT);
             };
+            if loader_trace_enabled() {
+                println!(
+                    "loader-trace: PT_INTERP program={} cwd={} interp={} loader={}",
+                    path_string,
+                    curr_dir.path(),
+                    interp,
+                    curr_dir.join(loader.as_str()).path()
+                );
+            }
             drop(frame_ppn);
             let mut new_args = vec![loader.clone(), loader_program_arg(&exec_path)];
             new_args.extend(args.into_iter().skip(1));
@@ -238,7 +314,10 @@ pub fn exec_with_process(
             page_space[file_size..].fill(0);
             assert_eq!(ppn_space, &page_space[..file_size]);
             assert_eq!(&buffer[offset..offset + file_size], ppn_space);
-            assert_eq!(&buffer[offset..offset + file_size], &page_space[..file_size]);
+            assert_eq!(
+                &buffer[offset..offset + file_size],
+                &page_space[..file_size]
+            );
         });
     Ok(user_task)
 }
