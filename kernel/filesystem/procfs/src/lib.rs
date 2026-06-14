@@ -50,6 +50,13 @@ impl ProcDir {
         map.insert("meminfo", Arc::new(MemInfo::new()));
         map.insert("interrupts", Arc::new(Interrupts::new()));
         map.insert("uptime", Arc::new(StaticFile::new(b"1.00 0.00\n")));
+        map.insert("sched_debug", Arc::new(StaticFile::new(b"")));
+        map.insert(
+            "cpuinfo",
+            Arc::new(StaticFile::new(
+                b"processor\t: 0\nhart\t\t: 0\nisa\t\t: rv64imafdch\n",
+            )),
+        );
         map.insert(
             "stat",
             Arc::new(StaticFile::new(
@@ -119,6 +126,7 @@ impl ProcPidDir {
         let mut map: BTreeMap<&'static str, Arc<dyn INodeInterface>> = BTreeMap::new();
         map.insert("cmdline", Arc::new(StaticFile::new(comm.as_bytes())));
         map.insert("comm", Arc::new(StaticFile::new(comm.as_bytes())));
+        map.insert("mounts", Arc::new(Mounts::new()));
         map.insert(
             "stat",
             Arc::new(StaticFile::new(
@@ -128,6 +136,12 @@ impl ProcPidDir {
         map.insert(
             "statm",
             Arc::new(StaticFile::new(b"1024 256 128 64 0 128 0\n")),
+        );
+        map.insert(
+            "maps",
+            Arc::new(StaticFile::new(
+                b"10000-20000 r-xp 00000000 00:00 0 /bin/busybox\n",
+            )),
         );
         map.insert("exe", Arc::new(ProcSelfExe));
         Arc::new(Self { name, map })

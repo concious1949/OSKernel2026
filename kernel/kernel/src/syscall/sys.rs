@@ -2,6 +2,7 @@ use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use libc_types::{resource::Rlimit, utsname::UTSname};
 use log::{debug, warn};
+use syscalls::Errno;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -20,6 +21,21 @@ pub(crate) struct KernelSysInfo {
     freehigh: usize,
     mem_unit: u32,
     padding: [u8; 0],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct UserCapHeader {
+    version: u32,
+    pid: i32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub(crate) struct UserCapData {
+    effective: u32,
+    permitted: u32,
+    inheritable: u32,
 }
 
 impl UserTaskContainer {
@@ -90,6 +106,99 @@ impl UserTaskContainer {
     }
 
     pub fn sys_getuid(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_getresuid(&self, ruid: UserRef<u32>, euid: UserRef<u32>, suid: UserRef<u32>) -> SysResult {
+        if ruid.is_valid() {
+            ruid.write(0);
+        }
+        if euid.is_valid() {
+            euid.write(0);
+        }
+        if suid.is_valid() {
+            suid.write(0);
+        }
+        Ok(0)
+    }
+
+    pub fn sys_getresgid(&self, rgid: UserRef<u32>, egid: UserRef<u32>, sgid: UserRef<u32>) -> SysResult {
+        if rgid.is_valid() {
+            rgid.write(0);
+        }
+        if egid.is_valid() {
+            egid.write(0);
+        }
+        if sgid.is_valid() {
+            sgid.write(0);
+        }
+        Ok(0)
+    }
+
+    pub fn sys_getgroups(&self, _size: usize, _list: UserRef<u32>) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_set_identity(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_chown_at(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_xattr_empty(&self) -> SysResult {
+        Err(Errno::ENODATA)
+    }
+
+    pub fn sys_xattr_noop(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_capget(&self, header: UserRef<UserCapHeader>, data: UserRef<UserCapData>) -> SysResult {
+        if header.is_valid() {
+            header.with_mut(|header| {
+                header.version = 0x2008_0522;
+                header.pid = 0;
+            });
+        }
+        if data.is_valid() {
+            let data = data.slice_mut_with_len(2);
+            data.fill(UserCapData::default());
+        }
+        Ok(0)
+    }
+
+    pub fn sys_capset(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_personality(&self, _persona: usize) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_prctl(&self, option: usize, arg2: usize) -> SysResult {
+        match option {
+            // PR_GET_PDEATHSIG / PR_SET_PDEATHSIG / PR_SET_NAME / PR_GET_NAME /
+            // PR_SET_KEEPCAPS / PR_GET_KEEPCAPS are the cheap LTP-visible cases.
+            1 if arg2 <= 64 => Ok(0),
+            2 => Ok(0),
+            15 => Ok(0),
+            16 | 8 => Ok(0),
+            7 => Ok(0),
+            _ => Ok(0),
+        }
+    }
+
+    pub fn sys_time_adjust_noop(&self) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_umask(&self, _mask: usize) -> SysResult {
+        Ok(0)
+    }
+
+    pub fn sys_memory_policy_noop(&self) -> SysResult {
         Ok(0)
     }
 

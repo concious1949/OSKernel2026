@@ -232,8 +232,7 @@ fn loongarch64_trap_handler(tf: &mut TrapFrame) -> TrapType {
         | Trap::Exception(Exception::BoundsCheckFault) => {
             TrapType::LoadPageFault(badv::read().vaddr())
         }
-        Trap::MachineError(_) => todo!(),
-        Trap::Unknown => todo!(),
+        Trap::MachineError(_) | Trap::Unknown => TrapType::IllegalInstruction(tf.era),
         _ => {
             panic!(
                 "Unhandled trap {:?} @ {:#x} BADV: {:#x}:\n{:#x?}",

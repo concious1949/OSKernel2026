@@ -39,17 +39,21 @@ fn kernel_callback(context: &mut TrapFrame) -> TrapType {
             context.sepc += 2;
             TrapType::Breakpoint
         }
-        Trap::Exception(Exception::LoadFault) => {
+        Trap::Exception(Exception::InstructionMisaligned)
+        | Trap::Exception(Exception::InstructionFault) => TrapType::IllegalInstruction(context.sepc),
+        Trap::Exception(Exception::LoadMisaligned) | Trap::Exception(Exception::LoadFault) => {
             if stval > VIRT_ADDR_START {
                 panic!("kernel error: {:#x}", stval);
             }
-            TrapType::Unknown
+            TrapType::LoadPageFault(stval)
         }
         Trap::Exception(Exception::UserEnvCall) => TrapType::SysCall,
         // 时钟中断
         Trap::Interrupt(Interrupt::SupervisorTimer) => TrapType::Timer,
         Trap::Exception(Exception::StorePageFault) => TrapType::StorePageFault(stval),
-        Trap::Exception(Exception::StoreFault) => TrapType::StorePageFault(stval),
+        Trap::Exception(Exception::StoreMisaligned) | Trap::Exception(Exception::StoreFault) => {
+            TrapType::StorePageFault(stval)
+        }
         Trap::Exception(Exception::InstructionPageFault) => TrapType::InstructionPageFault(stval),
         Trap::Exception(Exception::IllegalInstruction) => TrapType::IllegalInstruction(stval),
         Trap::Exception(Exception::LoadPageFault) => TrapType::LoadPageFault(stval),

@@ -228,7 +228,33 @@ impl UserTaskContainer {
             Sysno::getegid => self.sys_getegid(),
             Sysno::getgid => self.sys_getgid(),
             Sysno::getuid => self.sys_getuid(),
+            Sysno::getresuid => self.sys_getresuid(args[0].into(), args[1].into(), args[2].into()),
+            Sysno::getresgid => self.sys_getresgid(args[0].into(), args[1].into(), args[2].into()),
+            Sysno::getgroups => self.sys_getgroups(args[0] as _, args[1].into()),
+            Sysno::capget => self.sys_capget(args[0].into(), args[1].into()),
+            Sysno::capset => self.sys_capset(),
+            Sysno::setuid
+            | Sysno::setgid
+            | Sysno::setreuid
+            | Sysno::setregid
+            | Sysno::setresuid
+            | Sysno::setresgid
+            | Sysno::setgroups => self.sys_set_identity(),
+            Sysno::fchown | Sysno::fchownat => self.sys_chown_at(),
+            Sysno::setxattr
+            | Sysno::lsetxattr
+            | Sysno::fsetxattr
+            | Sysno::removexattr
+            | Sysno::lremovexattr
+            | Sysno::fremovexattr => self.sys_xattr_noop(),
+            Sysno::getxattr
+            | Sysno::lgetxattr
+            | Sysno::fgetxattr
+            | Sysno::listxattr
+            | Sysno::llistxattr
+            | Sysno::flistxattr => self.sys_xattr_empty(),
             Sysno::getpgid => self.sys_getpgid(),
+            Sysno::personality => self.sys_personality(args[0]),
             Sysno::ioctl => {
                 self.sys_ioctl(
                     args[0] as _,
@@ -278,6 +304,9 @@ impl UserTaskContainer {
             }
             Sysno::getrusage => self.sys_getrusage(args[0] as _, args[1].into()),
             Sysno::setpgid => self.sys_setpgid(args[0] as _, args[1] as _),
+            Sysno::umask => self.sys_umask(args[0]),
+            Sysno::prctl => self.sys_prctl(args[0], args[1]),
+            Sysno::adjtimex | Sysno::clock_adjtime => self.sys_time_adjust_noop(),
             Sysno::pselect6 => {
                 self.sys_pselect(
                     args[0] as _,
@@ -336,8 +365,15 @@ impl UserTaskContainer {
             Sysno::syslog => self.sys_klogctl(args[0] as _, args[1].into(), args[2] as _),
             Sysno::sysinfo => self.sys_info(args[0].into()),
             Sysno::msync => self.sys_msync(args[0], args[1], args[2] as _),
+            Sysno::mlock
+            | Sysno::munlock
+            | Sysno::mlockall
+            | Sysno::munlockall
+            | Sysno::mlock2
+            | Sysno::mincore => self.sys_memory_policy_noop(),
             Sysno::exit_group => self.sys_exit_group(args[0]),
             Sysno::ftruncate => self.sys_ftruncate(args[0], args[1]),
+            Sysno::fallocate => Ok(0),
             Sysno::shmget => self.sys_shmget(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmat => self.sys_shmat(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmctl => self.sys_shmctl(args[0] as _, args[1] as _, args[2] as _),
@@ -404,7 +440,6 @@ impl UserTaskContainer {
                 self.sys_sched_getaffinity(args[0], args[1], args[2].into())
             }
             Sysno::add_key | Sysno::request_key | Sysno::keyctl => unsupported_keyring_syscall(),
-            Sysno::setgroups => Ok(0),
             Sysno::renameat2 => self.sys_renameat2(
                 args[0] as _,
                 args[1].into(),

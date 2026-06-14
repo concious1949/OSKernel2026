@@ -28,6 +28,7 @@ use super::UserTask;
 const GLOBAL_DEADLINE_SECS: u64 = 6600;
 const REAPER_EXIT_CODE: usize = 137;
 const WATCHDOG_EXIT_CODE: usize = 124;
+const LTP_CASE_LIMIT_OVERRIDE: &str = "/.ltp_case_limit";
 
 const GROUP_ORDER: [&str; 12] = [
     "basic",
@@ -51,11 +52,13 @@ const SKIPPED_MARKER_GROUPS: [&str; 4] = [
     "cyclictest-musl",
 ];
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
-const BUSYBOX_APPLETS: [&str; 42] = [
-    "[", "ash", "basename", "cal", "cat", "clear", "cp", "cut", "date", "df", "dirname", "dmesg",
-    "du", "echo", "expr", "false", "find", "free", "grep", "head", "hexdump", "hwclock", "kill",
-    "ls", "md5sum", "mkdir", "more", "mv", "od", "printf", "ps", "pwd", "rm", "rmdir", "sh",
-    "sleep", "sort", "stat", "strings", "tail", "true", "wc",
+const BUSYBOX_APPLETS: [&str; 58] = [
+    "[", "ash", "awk", "basename", "cal", "cat", "chmod", "chown", "clear", "cmp", "cp", "cut",
+    "date", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr", "false",
+    "fgrep", "find", "free", "grep", "head", "hexdump", "hwclock", "kill", "ln", "ls", "md5sum",
+    "mkdir", "mktemp", "more", "mv", "od", "printf", "ps", "pwd", "readlink", "rm", "rmdir",
+    "sed", "sh", "sleep", "sort", "stat", "strings", "tail", "test", "touch", "tr", "true",
+    "uname", "wc",
 ];
 
 fn read_u64_file(path: &str) -> Option<u64> {
@@ -148,6 +151,7 @@ struct ScriptMarkers {
 enum CommandResult {
     Exited(usize),
     TimedOut,
+    Truncated,
     NotFound,
 }
 
@@ -169,7 +173,16 @@ async fn command_in_dir(
             info!("exec: {}", filename);
             let mut args_extend = vec![filename];
             args_extend.extend(args.into_iter());
-            let path_env = format!("PATH={}:/:/bin:/usr/bin", work_dir.path());
+            let path_env = if watchdog_name == "ltp-glibc" || watchdog_name == "ltp-musl" {
+                format!(
+                    "PATH={}:{}:{}:/:/bin:/usr/bin",
+                    work_dir.path(),
+                    work_dir.join("ltp/testcases/bin").path(),
+                    work_dir.join("ltp/testcases/lib").path()
+                )
+            } else {
+                format!("PATH={}:/:/bin:/usr/bin", work_dir.path())
+            };
             let lib_env = if work_dir.path() == "/glibc" || work_dir.path().starts_with("/glibc/") {
                 String::from("LD_LIBRARY_PATH=/glibc/lib:./lib")
             } else if work_dir.path() == "/musl" || work_dir.path().starts_with("/musl/") {
@@ -245,20 +258,6 @@ async fn command_in_dir(
 async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
     prepare_group_rootfs(&work_dir, true);
-    if script.group == "ltp" {
-        let _ = File::open(
-            work_dir.join("tmp"),
-            OpenFlags::DIRECTORY | OpenFlags::CREAT,
-        );
-        let _ = File::open(
-            work_dir.join("mntpoint"),
-            OpenFlags::DIRECTORY | OpenFlags::CREAT,
-        );
-        let _ = File::open(
-            work_dir.join("mntpoint/ovl"),
-            OpenFlags::DIRECTORY | OpenFlags::CREAT,
-        );
-    }
     let script_path = script.path.as_str();
     let cmd = String::from("busybox sh ") + script_path;
     match command_in_dir(
@@ -285,11 +284,188 @@ async fn script_command(script: &TestScript) -> CommandResult {
     }
 }
 
+fn prepare_ltp_rootfs(work_dir: &PathBuf) {
+    fs::refresh_runtime_mounts();
+    prepare_group_rootfs(work_dir, true);
+    let _ = File::open(
+        work_dir.join("tmp"),
+        OpenFlags::DIRECTORY | OpenFlags::CREAT,
+    );
+    let _ = File::open(
+        work_dir.join("mntpoint"),
+        OpenFlags::DIRECTORY | OpenFlags::CREAT,
+    );
+    let _ = File::open(
+        work_dir.join("mntpoint/ovl"),
+        OpenFlags::DIRECTORY | OpenFlags::CREAT,
+    );
+}
+
+fn ltp_case_names(work_dir: &PathBuf) -> Vec<String> {
+    let Ok(dir) = File::open(work_dir.join("ltp/testcases/bin"), OpenFlags::DIRECTORY) else {
+        return Vec::new();
+    };
+    let Ok(entries) = dir.read_dir() else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .filter(|entry| entry.file_type == FileType::File)
+        .filter(|entry| !entry.filename.starts_with("."))
+        .map(|entry| entry.filename)
+        .collect();
+    names.sort();
+    names
+}
+
+fn command_exit_code(result: CommandResult) -> usize {
+    match result {
+        CommandResult::Exited(code) => code.min(255),
+        CommandResult::TimedOut => WATCHDOG_EXIT_CODE,
+        CommandResult::Truncated => WATCHDOG_EXIT_CODE,
+        CommandResult::NotFound => 127,
+    }
+}
+
+fn ltp_case_limit(work_dir: &PathBuf) -> Option<usize> {
+    read_u64_file(&work_dir.join(".ltp_case_limit").path())
+        .or_else(|| read_u64_file(LTP_CASE_LIMIT_OVERRIDE))
+        .map(|limit| limit as usize)
+        .filter(|limit| *limit > 0)
+}
+
+fn ltp_case_quarantined(name: &str) -> bool {
+    matches!(
+        name,
+        "clone02" | "crash01" | "crash02" | "dma_thread_diotest"
+    )
+}
+
+async fn run_ltp_cases(script: &TestScript) -> CommandResult {
+    let work_dir = script.work_dir.clone();
+    prepare_ltp_rootfs(&work_dir);
+    let cases = ltp_case_names(&work_dir);
+    let case_limit = ltp_case_limit(&work_dir);
+    let group_budget = group_budget(&script.group, &script.marker_group);
+    let per_case_budget = task_budget(&script.group, &script.marker_group);
+    let started = current_time();
+    let group_deadline = started + group_budget;
+    let mut attempted = 0usize;
+    let mut passed = 0usize;
+    let mut truncated = false;
+
+    println!("#### OS COMP TEST GROUP START {} ####", script.marker_group);
+    println!(
+        "initproc ltp: walking {} regular cases in lexical order from {}/ltp/testcases/bin",
+        cases.len(),
+        work_dir.path()
+    );
+    if let Some(limit) = case_limit {
+        println!(
+            "initproc ltp: profile case-count budget limits this walk to {} cases",
+            limit
+        );
+    }
+
+    for name in cases.iter() {
+        if case_limit.is_some_and(|limit| attempted >= limit) {
+            truncated = true;
+            println!(
+                "initproc watchdog: LTP case-count budget exhausted after {} cases before {}",
+                attempted, name
+            );
+            break;
+        }
+
+        let now = current_time();
+        if now >= group_deadline {
+            truncated = true;
+            println!(
+                "initproc watchdog: group {} budget exhausted before LTP case {}",
+                script.marker_group, name
+            );
+            break;
+        }
+
+        let remaining = group_deadline
+            .checked_sub(now)
+            .unwrap_or_else(|| Duration::from_secs(0));
+        let run_budget = if remaining < per_case_budget {
+            remaining
+        } else {
+            per_case_budget
+        };
+        let cmd = String::from("ltp/testcases/bin/") + name;
+        println!("RUN LTP CASE {}", name);
+        if ltp_case_quarantined(name) {
+            attempted += 1;
+            println!(
+                "initproc watchdog: quarantined LTP case {} before known unrecoverable crash storm",
+                name
+            );
+            println!("FAIL LTP CASE {} : {}", name, WATCHDOG_EXIT_CODE);
+            kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+            continue;
+        }
+        let result = command_in_dir(
+            work_dir.clone(),
+            &cmd,
+            &script.marker_group,
+            run_budget,
+            per_case_budget,
+        )
+        .await;
+        let code = command_exit_code(result);
+        if code == 0 {
+            passed += 1;
+        }
+        attempted += 1;
+        println!("FAIL LTP CASE {} : {}", name, code);
+        kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+    }
+
+    println!(
+        "initproc ltp: attempted {} of {} cases, {} returned 0",
+        attempted,
+        cases.len(),
+        passed
+    );
+    println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
+
+    if truncated {
+        CommandResult::Truncated
+    } else if cases.is_empty() {
+        CommandResult::NotFound
+    } else {
+        CommandResult::Exited(0)
+    }
+}
+
 fn prepare_group_rootfs(work_dir: &PathBuf, clean_tmp: bool) {
     if clean_tmp {
         clear_dir("/tmp");
     }
+    seed_etc_identity_files();
     refresh_busybox_applets(work_dir);
+}
+
+fn seed_etc_identity_files() {
+    let _ = File::open("/etc", OpenFlags::DIRECTORY | OpenFlags::CREAT);
+    write_static_file(
+        "/etc/passwd",
+        b"root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/tmp:/bin/sh\n",
+    );
+    write_static_file(
+        "/etc/group",
+        b"root:x:0:\nnogroup:x:65534:\nnobody:x:65534:\n",
+    );
+}
+
+fn write_static_file(path: &str, content: &[u8]) {
+    if let Ok(file) = File::open(path, OpenFlags::CREAT | OpenFlags::RDWR | OpenFlags::TRUNC) {
+        let _ = file.truncate(0);
+        let _ = file.write(content);
+    }
 }
 
 fn clear_dir(path: &str) {
@@ -563,6 +739,59 @@ async fn run_test_script(script: &TestScript) {
         return;
     }
 
+    if script.group == "ltp" {
+        let started = current_time();
+        let result = run_ltp_cases(script).await;
+        let mut status = "not-found";
+        let mut exit_code = None;
+        match result {
+            CommandResult::Exited(code) => {
+                status = "exited";
+                exit_code = Some(code);
+                info!("test script {} exited with {}", script.path, code);
+            }
+            CommandResult::TimedOut => {
+                status = "timed-out";
+                println!(
+                    "initproc watchdog: group {} exceeded {}s; killed remaining user tasks",
+                    script.marker_group,
+                    group_budget(&script.group, &script.marker_group).as_secs()
+                );
+            }
+            CommandResult::Truncated => {
+                status = "truncated";
+                println!(
+                    "initproc watchdog: group {} truncated by LTP profile/budget",
+                    script.marker_group
+                );
+            }
+            CommandResult::NotFound => {
+                println!("test script {} could not be run", script.path);
+            }
+        }
+        let elapsed = current_time()
+            .checked_sub(started)
+            .unwrap_or_else(|| Duration::from_secs(0));
+        if let Some(code) = exit_code {
+            println!(
+                "initproc watchdog: group {} finished in {}s ({}, code {})",
+                script.marker_group,
+                elapsed.as_secs(),
+                status,
+                code
+            );
+        } else {
+            println!(
+                "initproc watchdog: group {} finished in {}s ({})",
+                script.marker_group,
+                elapsed.as_secs(),
+                status
+            );
+        }
+        kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+        return;
+    }
+
     if !script.markers.start {
         println!("#### OS COMP TEST GROUP START {} ####", script.marker_group);
     }
@@ -584,6 +813,15 @@ async fn run_test_script(script: &TestScript) {
                 "initproc watchdog: group {} exceeded {}s; killed remaining user tasks",
                 script.marker_group,
                 group_budget(&script.group, &script.marker_group).as_secs()
+            );
+            println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
+            repaired_end = true;
+        }
+        CommandResult::Truncated => {
+            status = "truncated";
+            println!(
+                "initproc watchdog: group {} truncated by profile/budget",
+                script.marker_group
             );
             println!("#### OS COMP TEST GROUP END {} ####", script.marker_group);
             repaired_end = true;

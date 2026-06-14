@@ -39,14 +39,20 @@ impl File {
             }
 
             if flags.contains(OpenFlags::CREAT) {
-                file.create(
-                    &path.filename(),
-                    if flags.contains(OpenFlags::DIRECTORY) {
-                        FileType::Directory
-                    } else {
-                        FileType::File
-                    },
-                )?;
+                let filename = path.filename();
+                match file.lookup(&filename) {
+                    Ok(_) if flags.contains(OpenFlags::EXCL) => return Err(Errno::EEXIST),
+                    Ok(_) => {}
+                    Err(Errno::ENOENT) => file.create(
+                        &filename,
+                        if flags.contains(OpenFlags::DIRECTORY) {
+                            FileType::Directory
+                        } else {
+                            FileType::File
+                        },
+                    )?,
+                    Err(err) => return Err(err),
+                }
             }
             file = file.lookup(&path.filename())?;
         }

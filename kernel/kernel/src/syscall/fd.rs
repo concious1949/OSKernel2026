@@ -28,6 +28,7 @@ use syscalls::Errno;
 use vfscore::FileType;
 
 const MAX_USER_PATH_LEN: usize = 4096;
+const MAX_POLL_FDS: usize = 256;
 
 fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
     StatxTimestamp {
@@ -798,6 +799,10 @@ impl UserTaskContainer {
             "sys_ppoll @ poll_fds_ptr: {}, nfds: {}, timeout_ptr: {}, sigmask_ptr: {:#X}",
             poll_fds_ptr, nfds, timeout_ptr, sigmask_ptr
         );
+        if poll_fds_ptr.is_null() {
+            return Err(Errno::EFAULT);
+        }
+        let nfds = cmp::min(nfds, MAX_POLL_FDS);
         let poll_fds = poll_fds_ptr.slice_mut_with_len(nfds);
         let etime = if timeout_ptr.is_valid() {
             current_time() + timeout_ptr.read().into()

@@ -91,14 +91,19 @@ pub fn init() {
     } else {
         mount_fs(RamFs::new(), "/");
     }
+    refresh_runtime_mounts();
+    // filesystems.push((RamFs::new(), "/bin"));
+}
+
+pub fn refresh_runtime_mounts() {
     mount_fs(build_devfs(), "/dev");
     mount_fs(RamFs::new(), "/bin");
     mount_fs(RamFs::new(), "/tmp");
     mount_fs(RamFs::new(), "/dev/shm");
+    mount_fs(RamFs::new(), "/etc");
     mount_fs(RamFs::new(), "/home");
     mount_fs(RamFs::new(), "/var");
     mount_fs(ProcFS::new(), "/proc");
-    // filesystems.push((RamFs::new(), "/bin"));
 }
 
 pub struct WaitBlockingRead<'a>(pub Arc<dyn INodeInterface>, pub &'a mut [u8], pub usize);
