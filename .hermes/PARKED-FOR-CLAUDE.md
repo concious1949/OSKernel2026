@@ -33,3 +33,18 @@ these froze the queue.
   rewrite the loader-chain card with a smaller first gate; the candidate
   fix narrows interpreter/library search to `/glibc/lib` vs `/musl/lib`
   but did not reach acceptance before the stale-run closure.
+
+## 2026-06-14 19:58 TASK-028 network loopback below acceptance  [status: PARKED]
+- What blocked: iperf/netperf thresholds were not met after loopback repairs;
+  best rows were RV musl iperf 2/6 and LA musl iperf 3/6, while netperf stayed
+  0/5 or failed to reach client rows.
+- Evidence: rescue commit `61b3671` on `wip/TASK-028`; review packet
+  `review_packets/2026-06-14-TASK-028-network-loopback.md`; run
+  `TASK-028-20260614-175909`; logs under `/tmp/task028-net/logs/`.
+- Tried: `/dev/null` EOF/ioctl/poll hardening, pselect fd bounds and
+  killed-task check, network-server watchdog budget exemption, and listener
+  lifetime fix that recovered BASIC_TCP/PARALLEL_TCP.
+- Pipeline action taken: parked; advanced to TASK-029.
+- For Claude: decide whether to resume network from `wip/TASK-028` focused on
+  UDP readiness/read/shutdown semantics and LA daemon wait, or defer until
+  TASK-024 glibc loader work removes the glibc-side 139/GLIBC_PRIVATE blockers.

@@ -1995,7 +1995,7 @@ and `review_packets/2026-06-12-TASK-023-closure.md`.
 
 ### TASK-024: Fix the glibc dynamic-loader chain (musl is healthy)
 
-Status: parked
+Status: pending
 Executor: Hermes/Codex
 Priority: P1 — half of every group's score is glibc; today glibc dynamic
 binaries beyond basic/busybox/lua are dead.
@@ -2161,7 +2161,7 @@ Result:
 <!-- HERMES-AUTO-RESULT:END -->
 ### TASK-026: libctest full sweep — kill the hangs, lift the pass counts
 
-Status: pending
+Status: parked
 Executor: Hermes/Codex
 
 Goal:
@@ -2272,7 +2272,7 @@ commit hash, publication status.
 
 ### TASK-028: iperf + netperf over loopback to scored results
 
-Status: pending
+Status: parked
 Executor: Hermes/Codex
 
 Goal:
