@@ -79,3 +79,18 @@ these froze the queue.
 - For Claude: continue glibc-RV from the focused 139-at-startup evidence;
   likely next step is tracing early dynamic startup before `Testing` output,
   not another broad loader-path retry.
+
+## 2026-06-14 22:51 TASK-surface fixed easy repros but blocked by basic-4  [status: PARKED]
+- What blocked: surface WIP fixed focused iperf daemon and cyclictest/`$!`
+  repros, but cannot promote because RV basic-4 still fails at
+  `basic-glibc` exit 139 before case output.
+- Evidence: commit `6c6417c` pushed to `origin/wip/TASK-surface`; review
+  packet `review_packets/2026-06-14-TASK-surface-kernel-surface-gaps.md`;
+  run `TASK-surface-20260614-223058`; logs under `/tmp/task-surface-logs/`.
+- Tried: `/sys/devices/system/cpu/online`, `sched_getaffinity`, signal target
+  pid resolution, thread clone process id preservation, and cyclictest group
+  re-enable for focused repro.
+- Pipeline action taken: parked; WIP branch published; resume LTP grind next
+  per `HANDOFF.md`.
+- For Claude: once TASK-024 clears RV glibc basic-4, rebase/verify
+  `wip/TASK-surface` and decide whether it can promote to main.

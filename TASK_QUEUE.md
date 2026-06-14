@@ -2316,7 +2316,7 @@ diff stat, harness results, commit hash, publication status.
 
 ### TASK-surface: independent small kernel-surface gaps
 
-Status: pending
+Status: parked
 Executor: Hermes/Codex
 
 Goal:
