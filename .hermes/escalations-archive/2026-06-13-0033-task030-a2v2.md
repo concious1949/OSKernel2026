@@ -1,6 +1,0 @@
-## 2026-06-13 00:33 CST TASK-030-A2-v2 blocked on LA cancel/futex behavior
-1. What happened: TASK-030-A2-v2 closed blocked after Step 2 exhausted its two allowed fix iterations; RV cancel-family focused cases completed, but LA `pthread_cancel_sem_wait` and `pthread_exit_cancel` still stalled.
-2. Evidence: `.hermes/runs/TASK-030-20260612-234501/codex.log`; status refreshed at `2026-06-13 00:33:30 CST`; RV trace ended at `cancel-trace: task 7 handle_signal frame sp=0x1ffffffc0`; LA traces show `pthread_cancel_sem_wait` returned through `sigreturn restored ret=0x0 sepc=0x12003f2a8` then stalled, and `pthread_exit_cancel` reached `task 6 futex wait enter` without observed cancel delivery.
-3. Taxonomy check: E4 applies because the run closed blocked after following its binding and no fallback remains under the two-iteration A2-v2 budget; continuing would violate the card.
-4. What was already tried: Step 0 group reorder committed as `527d0f1`; Step 1 gated death-point trace; Step 2 thread-directed cancel delivery experiments, which completed all four RV cases but failed two LA cancel/futex cases.
-5. Current safe state: relay frozen by removing `.hermes/autopilot.enabled`; `origin/main` already points to `527d0f1`; no OJ submission was made; local Codex did not write kernel code; staged sdcard masters remain read-only.

@@ -1,3 +1,0 @@
-verify-exit=running
-codex-alive
-ea39d4b Workflow: park-and-advance autonomy doctrine — pipeline never idles on Claude
