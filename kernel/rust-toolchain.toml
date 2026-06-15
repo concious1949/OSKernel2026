@@ -6,5 +6,6 @@ components = [
 ]
 targets = [
   "riscv64gc-unknown-none-elf",
+  "riscv64imac-unknown-none-elf",
   "loongarch64-unknown-none",
 ]

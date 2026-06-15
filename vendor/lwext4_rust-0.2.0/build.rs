@@ -33,21 +33,33 @@ fn main() {
     }
 
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    let lwext4_lib = &format!("lwext4-{}", arch);
+    let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    let has_fp = target_features.split(',').any(|f| f == "f" || f == "d");
+    let (toolchain_arch, lib_arch, extra_cflags) = if arch == "riscv64" && !has_fp {
+        ("riscv64", "riscv64imac", Some("-march=rv64imac -mabi=lp64"))
+    } else {
+        (arch.as_str(), arch.as_str(), None)
+    };
+    let lwext4_lib = &format!("lwext4-{}", lib_arch);
     let lwext4_lib_path = &format!("c/lwext4/lib{}.a", lwext4_lib);
     if !Path::new(lwext4_lib_path).exists() {
-        let status = Command::new("make")
-            .args(&[
-                "musl-generic",
-                "-C",
-                c_path.to_str().expect("invalid path of lwext4"),
-            ])
-            .arg(&format!("ARCH={}", arch))
+        let mut make = Command::new("make");
+        make.args(&[
+            "musl-generic",
+            "-C",
+            c_path.to_str().expect("invalid path of lwext4"),
+        ])
+        .arg(&format!("ARCH={}", toolchain_arch))
+        .arg(&format!("OUT_ARCH={}", lib_arch));
+        if let Some(cflags) = extra_cflags {
+            make.env("LWEXT4_CFLAGS", cflags);
+        }
+        let status = make
             .status()
             .expect("failed to execute process: make lwext4");
         assert!(status.success());
 
-        let cc = &format!("{}-linux-musl-gcc", arch);
+        let cc = &format!("{}-linux-musl-gcc", toolchain_arch);
         let output = Command::new(cc)
             .args(["-print-sysroot"])
             .output()
@@ -80,6 +92,7 @@ fn main() {
     );
     println!("cargo:rerun-if-changed=c/wrapper.h");
     println!("cargo:rerun-if-changed={}", c_path.to_str().unwrap());
+    println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_FEATURE");
 }
 
 #[cfg(target_arch = "x86_64")]

@@ -4,7 +4,7 @@ use alloc::sync::Arc;
 use devices::PAGE_SIZE;
 use executor::{yield_now, AsyncTask, TaskId};
 use libc_types::signal::SignalNum;
-use log::{debug, warn};
+use log::debug;
 use polyhal::timer::get_ticks;
 use polyhal::{MappingFlags, VirtAddr};
 use polyhal_trap::trap::{run_user_task, EscapeReason};
@@ -23,14 +23,7 @@ pub struct UserTaskContainer {
 /// Copy on write.
 /// call this function when trigger store/instruction page fault.
 /// copy page or remap page.
-pub fn user_cow_int(task: Arc<UserTask>, cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
-    warn!(
-        "user memory fault @ {:#x} vaddr: {} paddr: {:?} task_id: {}",
-        cx_ref[TrapFrameArgs::SEPC],
-        vaddr,
-        task.page_table.translate(vaddr),
-        task.get_task_id()
-    );
+pub fn user_cow_int(task: Arc<UserTask>, _cx_ref: &mut TrapFrame, vaddr: VirtAddr) {
     let mut pcb = task.pcb.lock();
     let area = pcb.memset.iter_mut().find(|x| x.contains(vaddr.raw()));
     if let Some(area) = area {

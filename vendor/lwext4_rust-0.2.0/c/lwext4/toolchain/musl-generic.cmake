@@ -3,10 +3,16 @@ if(NOT DEFINED ENV{ARCH})
 else()
     set(ARCH $ENV{ARCH})
 endif()
+if(DEFINED ENV{LWEXT4_CFLAGS})
+    set(LWEXT4_EXTRA_CFLAGS "$ENV{LWEXT4_CFLAGS}")
+else()
+    set(LWEXT4_EXTRA_CFLAGS "")
+endif()
 
 # Name of the target
 set(CMAKE_SYSTEM_NAME "Linux")
 set(CMAKE_SYSTEM_PROCESSOR ${ARCH})
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 # Toolchain settings
 set(TOOLCHAIN_PREFIX ${ARCH}-linux-musl)
@@ -21,9 +27,9 @@ set(SIZE                ${TOOLCHAIN_PREFIX}-size)
 
 set(LD_FLAGS "-nolibc -nostdlib -static --gc-sections -nostartfiles")
 
-set(CMAKE_C_FLAGS   "-std=gnu99 -fdata-sections -ffunction-sections" CACHE INTERNAL "c compiler flags")
-set(CMAKE_CXX_FLAGS "-fdata-sections -ffunction-sections" CACHE INTERNAL "cxx compiler flags")
-set(CMAKE_ASM_FLAGS "" CACHE INTERNAL "asm compiler flags")
+set(CMAKE_C_FLAGS   "${LWEXT4_EXTRA_CFLAGS} -std=gnu99 -fdata-sections -ffunction-sections" CACHE INTERNAL "c compiler flags")
+set(CMAKE_CXX_FLAGS "${LWEXT4_EXTRA_CFLAGS} -fdata-sections -ffunction-sections" CACHE INTERNAL "cxx compiler flags")
+set(CMAKE_ASM_FLAGS "${LWEXT4_EXTRA_CFLAGS}" CACHE INTERNAL "asm compiler flags")
 
 # set(CMAKE_PASS_LIB_FLAGS " -I/home/os/rust/arceos/ulib/axlibc/include ")
 # set(CMAKE_C_FLAGS "-nostdinc -fno-builtin -ffreestanding ${CMAKE_PASS_LIB_FLAGS} ${CMAKE_C_FLAGS}")

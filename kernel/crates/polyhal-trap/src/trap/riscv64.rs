@@ -21,6 +21,12 @@ pub(crate) fn init() {
         stvec.set_address(kernelvec as usize);
         stvec.set_trap_mode(stvec::TrapMode::Direct);
         stvec::write(stvec);
+
+        // Enable the FPU so hard-float user programs (e.g. glibc, double-float ABI)
+        // can execute F/D instructions. Without this, FS=Off makes every FP op trap
+        // as an illegal instruction, which task_ilegal then skips -> control-flow
+        // corruption -> crash. TrapFrame::new() inherits this via sstatus::read().
+        riscv::register::sstatus::set_fs(riscv::register::sstatus::FS::Clean);
     }
 
     // Initialize the timer component
@@ -138,8 +144,7 @@ extern "C" fn user_restore(context: *mut TrapFrame) {
                 csrw     sscratch, a0
                 mv       sp, a0
 
-                .short   0x2452      # fld  fs0, 272(sp)
-                .short   0x24f2      # fld  fs1, 280(sp)
+                LOAD_FP_REGS
 
                 LOAD_GENERAL_REGS
                 sret
@@ -159,8 +164,7 @@ pub unsafe extern "C" fn uservec() {
         SAVE_GENERAL_REGS
         csrw    sscratch, x0
 
-        .word   0x10813827          # fsd fs0, 272(sp)
-        .word   0x10913c27          # fsd fs1, 280(sp)
+        SAVE_FP_REGS
 
         mv      a0, sp
         ld      sp, 0*8(a0)
