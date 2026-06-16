@@ -294,6 +294,7 @@ impl UserTaskContainer {
             Sysno::getresuid => self.sys_getresuid(args[0].into(), args[1].into(), args[2].into()),
             Sysno::getresgid => self.sys_getresgid(args[0].into(), args[1].into(), args[2].into()),
             Sysno::getgroups => self.sys_getgroups(args[0] as _, args[1].into()),
+            Sysno::getpriority => self.sys_getpriority(args[0], args[1]),
             Sysno::capget => self.sys_capget(args[0].into(), args[1].into()),
             Sysno::capset => self.sys_capset(),
             Sysno::setuid => self.sys_setuid(args[0] as _),

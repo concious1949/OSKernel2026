@@ -56,6 +56,7 @@ Exit-code buckets:
 | `fcntl01*`, `fcntl02*` | `F_DUPFD` ignored minimum fd; `F_SETFL` dropped access mode bits | fd allocation and status flag semantics | ★ | fixed in current fcntl batch, targeted `0 -> 4 returned0` |
 | `fcntl07*` | child exits 139 while checking close-on-exec across regular/pipe/fifo fds | close-on-exec / exec fd table path | ● / ✗ | candidate only after focused RED; broader than `fcntl01` |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
+| `getpriority01`, `getpriority02` | `getpriority()` returned `ENOSYS`; valid current process/group/user expected nice `0`, invalid `which` expected `EINVAL`, negative `who` expected `ESRCH` | missing `getpriority` dispatch and Linux raw syscall return convention | ★ | fixed in current getpriority batch, targeted `0 -> 2 returned0` |
 | `ftest01`, `ftest03`, `ftest05`, `ftest07`, `truncate02*` | path-based `truncate()` returned `ENOSYS` | missing `Sysno::truncate` dispatch and path truncate handler | ★ | fixed in current truncate batch, targeted `2 -> 8 returned0` across 12-case slice |
 | `truncate03*`, `ftruncate03*` | permission/path errno matrix still mismatched after `truncate()` dispatch | truncate/ftruncate errno semantics | ● | remaining candidate; do separately from ENOSYS dispatch batch |
 | `ftest02`, `ftest04`, `ftest06`, `ftest08` | non-empty `rmdir` / filesystem semantics | rmdir behavior | ● | candidate, filesystem semantics risk |

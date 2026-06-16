@@ -13,6 +13,9 @@ use vfscore::FileType;
 const GRND_NONBLOCK: usize = 0x0001;
 const GRND_RANDOM: usize = 0x0002;
 const GETRANDOM_FLAGS: usize = GRND_NONBLOCK | GRND_RANDOM;
+const PRIO_PROCESS: isize = 0;
+const PRIO_PGRP: isize = 1;
+const PRIO_USER: isize = 2;
 static GETRANDOM_SEED: AtomicU64 = AtomicU64::new(0xdead_beef_cafe_babe);
 
 #[repr(C)]
@@ -160,6 +163,42 @@ impl UserTaskContainer {
 
     pub fn sys_getgroups(&self, _size: usize, _list: UserRef<u32>) -> SysResult {
         Ok(0)
+    }
+
+    pub fn sys_getpriority(&self, which: usize, who: usize) -> SysResult {
+        let which = which as isize;
+        let who = who as isize;
+
+        if !matches!(which, PRIO_PROCESS | PRIO_PGRP | PRIO_USER) {
+            return Err(Errno::EINVAL);
+        }
+        if who < 0 {
+            return Err(Errno::ESRCH);
+        }
+
+        match which {
+            PRIO_PROCESS => {
+                let who = who as usize;
+                if who != 0 && who != self.task.process_id && who != self.tid {
+                    return Err(Errno::ESRCH);
+                }
+            }
+            PRIO_PGRP => {
+                if who != 0 {
+                    return Err(Errno::ESRCH);
+                }
+            }
+            PRIO_USER => {
+                let uid = self.task.pcb.lock().credentials.ruid;
+                if who != 0 && who as u32 != uid {
+                    return Err(Errno::ESRCH);
+                }
+            }
+            _ => unreachable!(),
+        }
+
+        // Linux getpriority(2) returns 20 - nice at the raw syscall layer.
+        Ok(20)
     }
 
     fn can_set_id(current: u32, saved: u32, real: u32, new_id: u32) -> bool {
