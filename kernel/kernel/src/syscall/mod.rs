@@ -437,6 +437,7 @@ impl UserTaskContainer {
             | Sysno::mlock2
             | Sysno::mincore => self.sys_memory_policy_noop(),
             Sysno::exit_group => self.sys_exit_group(args[0]),
+            Sysno::truncate => self.sys_truncate(args[0].into(), args[1]),
             Sysno::ftruncate => self.sys_ftruncate(args[0], args[1]),
             Sysno::fallocate => self.sys_fallocate(args[0], args[1], args[2], args[3]),
             Sysno::shmget => self.sys_shmget(args[0] as _, args[1] as _, args[2] as _),

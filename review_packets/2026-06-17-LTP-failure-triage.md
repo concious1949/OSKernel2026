@@ -52,7 +52,9 @@ Exit-code buckets:
 | `fchownat01`, `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
 | `fcntl01*`, `fcntl07*` | exit 5 | fd allocation and flag expectation mismatch | ● | candidate |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
-| `ftest01`..`ftest08`, `truncate02*`, `truncate03*` | truncate and non-empty rmdir behavior | filesystem truncate/rmdir semantics | ● | candidate, needs targeted RED first |
+| `ftest01`, `ftest03`, `ftest05`, `ftest07`, `truncate02*` | path-based `truncate()` returned `ENOSYS` | missing `Sysno::truncate` dispatch and path truncate handler | ★ | fixed in current truncate batch, targeted `2 -> 8 returned0` across 12-case slice |
+| `truncate03*`, `ftruncate03*` | permission/path errno matrix still mismatched after `truncate()` dispatch | truncate/ftruncate errno semantics | ● | remaining candidate; do separately from ENOSYS dispatch batch |
+| `ftest02`, `ftest04`, `ftest06`, `ftest08` | non-empty `rmdir` / filesystem semantics | rmdir behavior | ● | candidate, filesystem semantics risk |
 | exit-127 bucket | many `unknown command: ltp/testcases/bin/...` | executable format / script / missing interpreter / unsupported test assets depending case | ✗ / mixed | not cheap; classify sub-buckets later |
 | cgroup / namespace cases | exit 1/2/32/36/127 across `cgroup*`, `cpuacct*`, `cpuctl*`, `userns*`, `unshare*` | cgroup / namespace unsupported | ✗ | red-line skip for overnight batch |
 | network stress/script family | `gre*.sh`, `icmp*`, `tcp*`, `udp*`, many 127/139 | network stack and script execution path | ✗ | skip unless reach wall requires quarantine/root fix |
@@ -62,5 +64,6 @@ Exit-code buckets:
 
 1. `fstatat01` path/flag behavior.
 2. `fcntl01*` / `fcntl07*` simple fd/flag cases before record locks.
-3. `ftest*` / truncate semantics, only after targeted RED confirms contained scope.
-4. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.
+3. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
+4. `ftest02/04/06/08` rmdir semantics only with tight RED/GREEN.
+5. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.

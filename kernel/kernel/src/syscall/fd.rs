@@ -1254,13 +1254,25 @@ impl UserTaskContainer {
             .await
     }
 
+    pub fn sys_truncate(&self, path: UserRef<i8>, len: usize) -> SysResult {
+        let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
+        debug!("sys_truncate @ path: {}, len: {}", path, len);
+        let path = self.task.fd_resolve(AT_FDCWD, &path)?;
+        let file = File::open_link(path, OpenFlags::WRONLY)?;
+        if file.file_type()? != FileType::File {
+            return Err(Errno::EISDIR);
+        }
+        file.truncate(len)?;
+        Ok(0)
+    }
+
     pub fn sys_ftruncate(&self, fields: usize, len: usize) -> SysResult {
         debug!("sys_ftruncate @ fields: {}, len: {}", fields, len);
         // Ok(0)
         if fields == usize::MAX {
             return Err(Errno::EPERM);
         }
-        let file = self.task.get_fd(fields).ok_or(Errno::EINVAL)?;
+        let file = self.task.get_fd(fields).ok_or(Errno::EBADF)?;
         file.truncate(len)?;
         Ok(0)
     }
