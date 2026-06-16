@@ -48,11 +48,12 @@ a51995c LTP batch: add getpriority syscall
 | chown metadata | current batch | `chown05`, `fchown05`, `lchown01`, `fchownat02`, `chown03`, `fchown03` | `0 -> 6 returned0` | `+6` |
 | lchown02 | current batch | `lchown02` errno/permission matrix | `0 -> 1 returned0` | `+1` |
 | fchdir03 | current batch | `fchdir03` directory search permission after `seteuid(nobody)` | `0 -> 1 returned0` | `+1` |
+| truncate03 | current batch | `truncate03`, `truncate03_64` path errno matrix | `0 -> 2 returned0` | `+2` |
 
 Targeted mini-bucket total:
 
 ```text
-+34 returned0 across focused slices
++36 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -82,16 +83,17 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-chown-metadata-batch.md`
 - `review_packets/2026-06-17-LTP-lchown02-batch.md`
 - `review_packets/2026-06-17-LTP-fchdir03-batch.md`
+- `review_packets/2026-06-17-LTP-truncate03-batch.md`
 
-Latest fresh verification after `fchdir03`:
+Latest fresh verification after `truncate03`:
 
 ```text
-.codex-logs/cargo-fmt-fchdir03-20260617.log
-.codex-logs/force-make-fchdir03-20260617.log
-.codex-logs/la-musl-fchdir03-green-20260617.log
-.codex-logs/la-musl-fchdir01-03-regress-fchdir03-20260617.log
-.codex-logs/basic-rv-basic-only-fchdir03-20260617.log
-.codex-logs/basic-la-basic-only-fchdir03-20260617.log
+.codex-logs/cargo-fmt-truncate03-20260617.log
+.codex-logs/force-make-truncate03-20260617.log
+.codex-logs/la-musl-truncate03-only-green-20260617.log
+.codex-logs/la-musl-truncate03-regress-20260617.log
+.codex-logs/basic-rv-basic-only-truncate03-20260617.log
+.codex-logs/basic-la-basic-only-truncate03-20260617.log
 ```
 
 Build ABI evidence:
@@ -110,7 +112,7 @@ Cheap / contained:
 
 Medium:
 
-- `truncate03*` / `ftruncate03*`: permission/path/fd errno matrix. A speculative `ftruncate03` patch was reverted after it did not improve the focused run.
+- `ftruncate03*`: fd permission/socket/space errno matrix. A speculative `ftruncate03` patch was reverted after it did not improve the focused run.
 - `fcntl07*`: close-on-exec / exec fd table path; focused RED needed before changing shared exec behavior.
 
 Expensive / skip unless strategically necessary:

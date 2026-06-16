@@ -91,14 +91,14 @@ impl UserTaskContainer {
             pid, resource, new_limit, old_limit
         );
         match resource {
-            7 => {
+            1 | 7 => {
                 if new_limit.is_valid() {
                     let rlimit = new_limit.read();
-                    self.task.pcb.lock().rlimits[7] = rlimit.max;
+                    self.task.pcb.lock().rlimits[resource] = rlimit.curr;
                 }
                 if old_limit.is_valid() {
                     old_limit.with_mut(|rlimit| {
-                        rlimit.max = self.task.inner_map(|inner| inner.rlimits[7]);
+                        rlimit.max = self.task.inner_map(|inner| inner.rlimits[resource]);
                         rlimit.curr = rlimit.max;
                     })
                 }

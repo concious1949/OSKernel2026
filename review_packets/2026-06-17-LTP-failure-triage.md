@@ -62,7 +62,8 @@ Exit-code buckets:
 | `getsid01`, `getsid02` | `getsid()` returned `ENOSYS`; current parent/child session ids should match, unused pid should return `ESRCH` | missing `getsid` dispatch; no explicit session field, but current parent-chain `setsid` model is enough for this slice | ★ | fixed in current getsid batch, targeted `0 -> 2 returned0` |
 | `getpgid01`, `getpgid02` | `getpgid(1)` disagreed with `/proc/1/stat`; invalid negative and unused pids succeeded | `getpgid` ignored pid argument and returned constant pgid `0` | ★ | fixed in current getpgid batch, targeted `0 -> 2 returned0` |
 | `ftest01`, `ftest03`, `ftest05`, `ftest07`, `truncate02*` | path-based `truncate()` returned `ENOSYS` | missing `Sysno::truncate` dispatch and path truncate handler | ★ | fixed in current truncate batch, targeted `2 -> 8 returned0` across 12-case slice |
-| `truncate03*`, `ftruncate03*` | permission/path errno matrix still mismatched after `truncate()` dispatch | truncate/ftruncate errno semantics | ● | remaining candidate; do separately from ENOSYS dispatch batch |
+| `truncate03*` | path errno matrix still mismatched after `truncate()` dispatch | truncate path permission/prefix/limit errno semantics | ● | fixed in truncate03 batch, targeted `0 -> 2 returned0`; 10-case truncate regression `10 -> 10 returned0` |
+| `ftruncate03*` | fd permission/socket/space errno matrix still mismatched | ftruncate fd errno semantics | ● | remaining candidate; do separately from path truncate batch |
 | `ftest02`, `ftest06` | non-empty `rmdir` succeeded under `/tmp` RamFS | RamFS `rmdir()` did not reject non-empty child directories | ★ | fixed in current ramfs-rmdir batch, targeted `0 -> 2 returned0` |
 | `ftest04`, `ftest08` | prior baseline failure no longer reproduces in focused current-tree run | already green on current tree | ★ | no code change; focused `la-musl` run returned `2 -> 2 returned0` |
 | exit-127 bucket | many `unknown command: ltp/testcases/bin/...` | executable format / script / missing interpreter / unsupported test assets depending case | ✗ / mixed | not cheap; classify sub-buckets later |
@@ -72,5 +73,5 @@ Exit-code buckets:
 
 ## Next cheap / medium queue
 
-1. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
+1. `ftruncate03*` errno matrix, if it can be contained.
 2. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.

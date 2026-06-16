@@ -106,5 +106,5 @@ PASS: LoongArch basic-glibc,basic-musl markers and real basic case output found
 
 ## Remaining Work
 
-- `truncate03/_64`: needs stricter permission handling and path traversal errno mapping.
+- `truncate03/_64`: fixed later in `review_packets/2026-06-17-LTP-truncate03-batch.md`.
 - `ftruncate03/_64`: needs ftruncate permission checks and ENOSPC/device setup behavior.

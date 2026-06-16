@@ -4,6 +4,8 @@ use fs::file::File;
 use libc_types::fcntl::OpenFlags;
 
 const FILE_MAX: usize = 255;
+const RLIMIT_FSIZE: usize = 1;
+const RLIMIT_NOFILE: usize = 7;
 const FD_NONE: Option<Arc<File>> = Option::None;
 
 #[derive(Clone)]
@@ -43,6 +45,7 @@ impl DerefMut for FileTable {
 
 pub fn rlimits_new() -> Vec<usize> {
     let mut rlimits = vec![0usize; 8];
-    rlimits[7] = FILE_MAX;
+    rlimits[RLIMIT_FSIZE] = usize::MAX;
+    rlimits[RLIMIT_NOFILE] = FILE_MAX;
     rlimits
 }

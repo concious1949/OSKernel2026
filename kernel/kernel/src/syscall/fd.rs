@@ -51,6 +51,7 @@ const S_IFIFO: usize = 0o010000;
 const MODE_PERMISSIONS: usize = 0o7777;
 const AT_NO_AUTOMOUNT: u32 = 0x800;
 const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
+const RLIMIT_FSIZE: usize = 1;
 
 pub struct EventFd {
     counter: Mutex<u64>,
@@ -165,6 +166,47 @@ fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
 impl UserTaskContainer {
     fn fd_killed_result(&self) -> Option<SysResult> {
         self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
+    }
+
+    fn truncate_write_allowed(stat: &Stat, euid: u32, egid: u32) -> bool {
+        if euid == 0 {
+            return true;
+        }
+
+        let mode = stat.mode.bits();
+        if euid == stat.uid {
+            mode & StatMode::OWNER_WRITE.bits() != 0
+        } else if egid == stat.gid {
+            mode & StatMode::GROUP_WRITE.bits() != 0
+        } else {
+            mode & StatMode::OTHER_WRITE.bits() != 0
+        }
+    }
+
+    fn ensure_truncate_path_prefix(&self, path: &str) -> Result<(), Errno> {
+        let mut prefix = if path.starts_with('/') {
+            fs::pathbuf::PathBuf::empty()
+        } else {
+            self.task.pcb.lock().curr_dir.path_buf()
+        };
+
+        let mut components = path
+            .split('/')
+            .filter(|component| !component.is_empty() && *component != ".")
+            .peekable();
+        while let Some(component) = components.next() {
+            if components.peek().is_none() {
+                break;
+            }
+
+            prefix = prefix.join(component);
+            let directory = File::open(prefix.clone(), OpenFlags::RDONLY)?;
+            if directory.file_type()? != FileType::Directory {
+                return Err(Errno::ENOTDIR);
+            }
+        }
+
+        Ok(())
     }
 
     pub fn sys_dup(&self, fd: usize) -> SysResult {
@@ -1297,10 +1339,23 @@ impl UserTaskContainer {
     pub fn sys_truncate(&self, path: UserRef<i8>, len: usize) -> SysResult {
         let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
         debug!("sys_truncate @ path: {}, len: {}", path, len);
+        if path.is_empty() {
+            return Err(Errno::ENOENT);
+        }
+        self.ensure_truncate_path_prefix(&path)?;
         let path = self.task.fd_resolve(AT_FDCWD, &path)?;
         let file = File::open_link(path, OpenFlags::WRONLY)?;
         if file.file_type()? != FileType::File {
             return Err(Errno::EISDIR);
+        }
+        if len > self.task.pcb.lock().rlimits[RLIMIT_FSIZE] {
+            return Err(Errno::EFBIG);
+        }
+        let credentials = self.task.pcb.lock().credentials;
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+        if !Self::truncate_write_allowed(&stat, credentials.euid, credentials.egid) {
+            return Err(Errno::EACCES);
         }
         file.truncate(len)?;
         Ok(0)
