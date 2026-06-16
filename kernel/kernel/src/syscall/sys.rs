@@ -1,9 +1,14 @@
 use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use core::sync::atomic::{AtomicU64, Ordering};
-use libc_types::{resource::Rlimit, utsname::UTSname};
+use libc_types::{
+    fcntl::{OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW},
+    resource::Rlimit,
+    utsname::UTSname,
+};
 use log::{debug, warn};
 use syscalls::Errno;
+use vfscore::FileType;
 
 const GRND_NONBLOCK: usize = 0x0001;
 const GRND_RANDOM: usize = 0x0002;
@@ -299,7 +304,41 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_chown_at(&self) -> SysResult {
+    pub fn sys_fchown(&self, fd: usize, _uid: u32, _gid: u32) -> SysResult {
+        self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        Ok(0)
+    }
+
+    pub fn sys_fchownat(
+        &self,
+        dir_fd: isize,
+        path_ptr: UserRef<i8>,
+        _uid: u32,
+        _gid: u32,
+        flags: u32,
+    ) -> SysResult {
+        const CHOWNAT_FLAGS: u32 = AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW;
+
+        if flags & !CHOWNAT_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
+
+        let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
+            if dir_fd != AT_FDCWD {
+                self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+            }
+            return Ok(0);
+        }
+
+        if !path.starts_with('/') && dir_fd != AT_FDCWD {
+            let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+            if base.file_type()? != FileType::Directory {
+                return Err(Errno::ENOTDIR);
+            }
+        }
+
+        self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?;
         Ok(0)
     }
 

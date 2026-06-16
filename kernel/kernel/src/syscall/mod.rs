@@ -302,7 +302,14 @@ impl UserTaskContainer {
             Sysno::setresuid => self.sys_setresuid(args[0] as _, args[1] as _, args[2] as _),
             Sysno::setresgid => self.sys_setresgid(args[0] as _, args[1] as _, args[2] as _),
             Sysno::setgroups => self.sys_setgroups(),
-            Sysno::fchown | Sysno::fchownat => self.sys_chown_at(),
+            Sysno::fchown => self.sys_fchown(args[0] as _, args[1] as _, args[2] as _),
+            Sysno::fchownat => self.sys_fchownat(
+                args[0] as _,
+                args[1].into(),
+                args[2] as _,
+                args[3] as _,
+                args[4] as _,
+            ),
             Sysno::setxattr
             | Sysno::lsetxattr
             | Sysno::fsetxattr

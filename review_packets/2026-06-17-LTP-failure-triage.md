@@ -49,7 +49,8 @@ Exit-code buckets:
 | `fdatasync01`, `fdatasync02` | `fdatasync()` returned `ENOSYS`; invalid fd expected `EBADF`, special fd expected `EINVAL` | missing `fdatasync` syscall dispatch and fd/type errno matrix | ★ | fixed in current fdatasync batch, targeted `0 -> 2 returned0` |
 | `fdatasync03` | `TBROK: Failed to acquire device` | missing/free block device or device setup for LTP | ✗ | not part of fdatasync syscall batch |
 | `fstatat01` | invalid flags expected `EINVAL`; relative path with non-directory `dirfd` expected `ENOTDIR`; musl reaches this through statx-style flags | `fstatat` / `statx` lookup flag and dirfd semantics | ★ | fixed in current fstatat batch, targeted `0 -> 1 returned0` |
-| `fchownat01`, `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
+| `fchownat01` | `fchownat()` ignored `dirfd`, path, and flags because dispatcher routed it to a no-arg no-op | `fchownat` parameter validation / lookup errno matrix | ★ | fixed in current fchownat batch, targeted `0 -> 1 returned0` |
+| `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
 | `fcntl01*`, `fcntl02*` | `F_DUPFD` ignored minimum fd; `F_SETFL` dropped access mode bits | fd allocation and status flag semantics | ★ | fixed in current fcntl batch, targeted `0 -> 4 returned0` |
 | `fcntl07*` | child exits 139 while checking close-on-exec across regular/pipe/fifo fds | close-on-exec / exec fd table path | ● / ✗ | candidate only after focused RED; broader than `fcntl01` |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
