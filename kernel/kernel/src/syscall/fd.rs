@@ -48,6 +48,8 @@ const FALLOC_FL_KEEP_SIZE: usize = 0x01;
 const FALLOCATE_SUPPORTED_FLAGS: usize = FALLOC_FL_KEEP_SIZE;
 const S_IFMT: usize = 0o170000;
 const S_IFIFO: usize = 0o010000;
+const AT_NO_AUTOMOUNT: u32 = 0x800;
+const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
 
 pub struct EventFd {
     counter: Mutex<u64>,
@@ -530,18 +532,39 @@ impl UserTaskContainer {
             "sys_fstatat @ dir_fd: {}, path_ptr:{}, stat_ptr: {} flags: {:#x}",
             dir_fd as isize, path_ptr, stat_ptr, flags
         );
+        if flags & !STAT_LOOKUP_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
         let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_fstatat @ dir_fd: {}, path:{}, stat_ptr: {}",
             dir_fd as isize, path, stat_ptr
         );
 
-        let path = self.task.fd_resolve(dir_fd, &path)?;
-        let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
-            File::open(path, OpenFlags::RDONLY)
+        let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
+            if dir_fd == AT_FDCWD {
+                self.task.pcb.lock().curr_dir.clone()
+            } else {
+                self.task
+                    .get_fd(dir_fd as usize)
+                    .ok_or(Errno::EBADF)?
+                    .as_ref()
+                    .clone()
+            }
         } else {
-            File::open_link(path, OpenFlags::RDONLY)
-        }?;
+            if !path.starts_with('/') && dir_fd != AT_FDCWD {
+                let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+                if base.file_type()? != FileType::Directory {
+                    return Err(Errno::ENOTDIR);
+                }
+            }
+            let path = self.task.fd_resolve(dir_fd, &path)?;
+            if flags & AT_SYMLINK_NOFOLLOW != 0 {
+                File::open(path, OpenFlags::RDONLY)
+            } else {
+                File::open_link(path, OpenFlags::RDONLY)
+            }?
+        };
         let mut stat = Stat::default();
         file.stat(&mut stat)?;
         stat.mode |= StatMode::OWNER_MASK;
@@ -561,6 +584,9 @@ impl UserTaskContainer {
             "sys_statx @ dir_fd: {}, path_ptr:{}, flags: {:#x}, mask: {:#x}, statx_ptr: {}",
             dir_fd, path_ptr, flags, mask, statx_ptr
         );
+        if flags & !STAT_LOOKUP_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
         let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
 
         let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
@@ -574,6 +600,12 @@ impl UserTaskContainer {
                     .clone()
             }
         } else {
+            if !path.starts_with('/') && dir_fd != AT_FDCWD {
+                let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+                if base.file_type()? != FileType::Directory {
+                    return Err(Errno::ENOTDIR);
+                }
+            }
             let path = self.task.fd_resolve(dir_fd, &path)?;
             if flags & AT_SYMLINK_NOFOLLOW != 0 {
                 File::open(path, OpenFlags::RDONLY)

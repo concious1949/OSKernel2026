@@ -48,7 +48,7 @@ Exit-code buckets:
 | `fallocate01`, `fallocate02` | baseline exit 5; `fallocate()` did not extend files / returned wrong errno; cleanup `tst_rmdir` warning | `fallocate` semantics + `unlinkat/rmdir` cleanup dispatch | ★ | fixed in `5baac57`, targeted `0 -> 2 returned0` |
 | `fdatasync01`, `fdatasync02` | `fdatasync()` returned `ENOSYS`; invalid fd expected `EBADF`, special fd expected `EINVAL` | missing `fdatasync` syscall dispatch and fd/type errno matrix | ★ | fixed in current fdatasync batch, targeted `0 -> 2 returned0` |
 | `fdatasync03` | `TBROK: Failed to acquire device` | missing/free block device or device setup for LTP | ✗ | not part of fdatasync syscall batch |
-| `fstatat01` | exit 5 in baseline/current bucket | mixed path/flag behavior | ● | candidate |
+| `fstatat01` | invalid flags expected `EINVAL`; relative path with non-directory `dirfd` expected `ENOTDIR`; musl reaches this through statx-style flags | `fstatat` / `statx` lookup flag and dirfd semantics | ★ | fixed in current fstatat batch, targeted `0 -> 1 returned0` |
 | `fchownat01`, `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
 | `fcntl01*`, `fcntl07*` | exit 5 | fd allocation and flag expectation mismatch | ● | candidate |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
@@ -62,8 +62,7 @@ Exit-code buckets:
 
 ## Next cheap / medium queue
 
-1. `fstatat01` path/flag behavior.
-2. `fcntl01*` / `fcntl07*` simple fd/flag cases before record locks.
-3. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
-4. `ftest02/04/06/08` rmdir semantics only with tight RED/GREEN.
-5. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.
+1. `fcntl01*` / `fcntl07*` simple fd/flag cases before record locks.
+2. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
+3. `ftest02/04/06/08` rmdir semantics only with tight RED/GREEN.
+4. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.
