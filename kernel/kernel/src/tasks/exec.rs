@@ -224,7 +224,8 @@ pub fn exec_with_process(
     } else {
         let shell = resolve_busybox(&curr_dir).unwrap_or_else(|| "/busybox".to_string());
         let mut new_args = vec![shell.to_string(), "sh".to_string()];
-        args.iter().for_each(|x| new_args.push(x.clone()));
+        new_args.push(path_string);
+        args.iter().skip(1).for_each(|x| new_args.push(x.clone()));
         return exec_with_process(task, curr_dir, shell, new_args, envp);
     };
     let elf_header = elf.header;

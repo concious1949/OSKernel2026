@@ -12,7 +12,7 @@ use vfscore::{DirEntry, FileType, INodeInterface, SeekFrom, VfsResult};
 pub struct File {
     pub inner: Arc<dyn INodeInterface>,
     path_buf: PathBuf,
-    pub offset: Mutex<usize>,
+    pub offset: Arc<Mutex<usize>>,
     pub flags: Mutex<OpenFlags>,
 }
 
@@ -21,7 +21,7 @@ impl Clone for File {
         Self {
             inner: self.inner.clone(),
             path_buf: self.path_buf.clone(),
-            offset: Mutex::new(self.offset.lock().clone()),
+            offset: self.offset.clone(),
             flags: Mutex::new(self.flags.lock().clone()),
         }
     }
@@ -60,7 +60,7 @@ impl File {
         Ok(Self {
             inner: file,
             path_buf,
-            offset: Mutex::new(0),
+            offset: Arc::new(Mutex::new(0)),
             flags: Mutex::new(flags),
         })
     }
@@ -68,7 +68,7 @@ impl File {
     pub fn new_dev(inner: Arc<dyn INodeInterface>) -> Arc<Self> {
         Arc::new(Self {
             inner,
-            offset: Mutex::new(0),
+            offset: Arc::new(Mutex::new(0)),
             path_buf: PathBuf::empty(),
             flags: Mutex::new(OpenFlags::RDWR),
         })
@@ -76,15 +76,20 @@ impl File {
 
     /// 打开真正的文件，如果 path 是 link 文件，会打开真正的文件
     pub fn open_link<T: Into<PathBuf>>(path: T, flags: OpenFlags) -> Result<File, Errno> {
-        let mut file = Self::open(path, flags)?;
+        let mut path = path.into();
         for _ in 0..8 {
+            let file = Self::open(path.clone(), flags)?;
             if file.file_type()? != FileType::Link {
                 return Ok(file);
             }
             let link = file.resolve_link()?;
-            file = Self::open(link, flags)?;
+            path = if link.starts_with('/') {
+                PathBuf::from(link)
+            } else {
+                file.path_buf.dir().join(&link)
+            };
         }
-        Err(Errno::EINVAL)
+        Err(Errno::ELOOP)
     }
 
     pub fn remove_self(&self) -> VfsResult<()> {
@@ -174,6 +179,10 @@ impl File {
 
     pub fn rmdir(&self, name: &str) -> Result<(), Errno> {
         self.inner.rmdir(name)
+    }
+
+    pub fn create(&self, name: &str, ty: FileType) -> Result<(), Errno> {
+        self.inner.create(name, ty)
     }
 
     pub fn remove(&self, name: &str) -> Result<(), Errno> {
@@ -295,9 +304,12 @@ impl File {
             return Ok(0);
         }
         let offset = *self.offset.lock();
-        WaitBlockingWrite(self.inner.clone(), buffer, offset)
-            .await
-            .inspect(|x| *self.offset.lock() += x)
+        if self.flags.lock().contains(OpenFlags::NONBLOCK) {
+            self.inner.writeat(offset, buffer)
+        } else {
+            WaitBlockingWrite(self.inner.clone(), buffer, offset).await
+        }
+        .inspect(|x| *self.offset.lock() += x)
     }
 
     pub fn seek(&self, seek_from: SeekFrom) -> Result<usize, Errno> {

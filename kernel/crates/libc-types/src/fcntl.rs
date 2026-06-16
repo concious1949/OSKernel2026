@@ -45,6 +45,10 @@ pub enum FcntlCmd {
     SETLKW = 7,
     /// like F_DUPFD, but additionally set the close-on-exec flag
     DUPFDCLOEXEC = 0x406,
+    /// Change pipe capacity.
+    SETPIPESZ = 0x407,
+    /// Query pipe capacity.
+    GETPIPESZ = 0x408,
 }
 
 #[cfg(any(

@@ -14,16 +14,78 @@ use libc_types::{
     types::{TimeSpec, TimeVal},
 };
 use log::{debug, warn};
-use polyhal::timer::{current_time, get_ticks};
+use polyhal::{
+    timer::{current_time, get_ticks},
+    MappingFlags, VirtAddr,
+};
+use sync::Mutex;
 use syscalls::Errno;
 
+const NANOS_PER_SEC: i128 = 1_000_000_000;
+
+static REALTIME_OFFSET_NS: Mutex<i128> = Mutex::new(0);
+
+fn duration_to_ns(duration: Duration) -> i128 {
+    (duration.as_secs() as i128)
+        .saturating_mul(NANOS_PER_SEC)
+        .saturating_add(duration.subsec_nanos() as i128)
+}
+
+fn duration_from_ns(ns: i128) -> Duration {
+    if ns <= 0 {
+        return Duration::ZERO;
+    }
+
+    Duration::new((ns / NANOS_PER_SEC) as u64, (ns % NANOS_PER_SEC) as u32)
+}
+
+fn realtime_now() -> Duration {
+    let offset = *REALTIME_OFFSET_NS.lock();
+    duration_from_ns(duration_to_ns(current_time()).saturating_add(offset))
+}
+
+fn timespec_to_ns(times: TimeSpec) -> Result<i128, Errno> {
+    if times.nsec >= NANOS_PER_SEC as usize || times.sec > i64::MAX as usize {
+        return Err(Errno::EINVAL);
+    }
+
+    Ok((times.sec as i128)
+        .saturating_mul(NANOS_PER_SEC)
+        .saturating_add(times.nsec as i128))
+}
+
 impl UserTaskContainer {
+    fn check_user_writable_span(&self, ptr_addr: usize, len: usize) -> Result<(), Errno> {
+        if ptr_addr == 0 {
+            return Err(Errno::EFAULT);
+        }
+        for offset in 0..len {
+            let Some((_, flags)) = self
+                .task
+                .page_table
+                .translate(VirtAddr::from(ptr_addr.saturating_add(offset)))
+            else {
+                return Err(Errno::EFAULT);
+            };
+            super::ensure_user_mapping(flags)?;
+            if !flags.contains(MappingFlags::W) {
+                return Err(Errno::EFAULT);
+            }
+        }
+        Ok(())
+    }
+
     pub fn sys_gettimeofday(&self, tv_ptr: UserRef<TimeVal>, timezone_ptr: usize) -> SysResult {
         debug!(
             "sys_gettimeofday @ tv_ptr: {}, timezone: {:#x}",
             tv_ptr, timezone_ptr
         );
-        tv_ptr.write(current_time().into());
+        if tv_ptr.is_valid() {
+            self.write_user_value(tv_ptr, &realtime_now().into())?;
+        }
+        if timezone_ptr != 0 {
+            self.check_user_writable_span(timezone_ptr, core::mem::size_of::<i32>() * 2)?;
+        }
         Ok(0)
     }
 
@@ -73,7 +135,7 @@ impl UserTaskContainer {
         );
 
         let dura = match clock_id {
-            0 | 5 => current_time(),         // CLOCK_REALTIME / CLOCK_REALTIME_COARSE
+            0 | 5 => realtime_now(),         // CLOCK_REALTIME / CLOCK_REALTIME_COARSE
             1 | 4 | 6 | 7 => current_time(), // MONOTONIC / RAW / COARSE / BOOTTIME
             2 => {
                 warn!("CLOCK_PROCESS_CPUTIME_ID not implemented");
@@ -87,6 +149,22 @@ impl UserTaskContainer {
         };
         log::debug!("dura: {:#x?}", dura);
         times_ptr.write(dura.into());
+        Ok(0)
+    }
+
+    pub fn sys_clock_settime(&self, clock_id: usize, times_ptr: UserRef<TimeSpec>) -> SysResult {
+        debug!(
+            "[task {}] sys_clock_settime @ clock_id: {}, times_ptr: {}",
+            self.tid, clock_id, times_ptr
+        );
+
+        if clock_id != 0 {
+            return Err(Errno::EINVAL);
+        }
+
+        let target = timespec_to_ns(self.read_user_value(times_ptr)?)?;
+        let now = duration_to_ns(current_time());
+        *REALTIME_OFFSET_NS.lock() = target.saturating_sub(now);
         Ok(0)
     }
 

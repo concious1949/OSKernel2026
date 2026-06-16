@@ -55,7 +55,9 @@ pub fn mount_fs(fs: Arc<dyn FileSystem>, path: &str) {
     let path = PathBuf::from(path);
     info!("SYSTEM FS mount {} @ {}", fs.name(), path);
     let node = fs.root_dir();
-    MOUNTED_FS.lock().push((path, DEntryNode { fs, node }));
+    let mut mounted = MOUNTED_FS.lock();
+    mounted.retain(|x| x.0 != path);
+    mounted.push((path, DEntryNode { fs, node }));
 }
 
 /// 取消挂载文件系统

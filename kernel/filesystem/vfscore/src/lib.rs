@@ -18,6 +18,7 @@ pub enum FileType {
     File,
     Directory,
     Device,
+    Fifo,
     Socket,
     Link,
 }
@@ -31,7 +32,7 @@ impl From<StatMode> for FileType {
             StatMode::BLOCK => FileType::Device,
             StatMode::DIR => FileType::Directory,
             StatMode::CHAR => FileType::Device,
-            StatMode::FIFO => FileType::Device,
+            StatMode::FIFO => FileType::Fifo,
             _ => unreachable!(),
         }
     }

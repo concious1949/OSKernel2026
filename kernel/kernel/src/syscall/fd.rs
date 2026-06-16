@@ -4,17 +4,22 @@ use crate::user::UserTaskContainer;
 use crate::utils::useref::UserRef;
 use alloc::string::String;
 use alloc::sync::Arc;
-use alloc::vec::Vec;
 use bit_field::BitArray;
 use core::cmp;
+use core::convert::TryInto;
 use core::time::Duration;
 use executor::yield_now;
 use fs::dentry::umount;
 use fs::file::File;
-use fs::{pipe::create_pipe, SeekFrom};
+use fs::{
+    pipe::{create_pipe, PipeReceiver, PipeSender},
+    SeekFrom,
+};
 use libc_types::consts::UTIME_NOW;
-use libc_types::epoll::{EpollCtl, EpollEvent};
-use libc_types::fcntl::{FcntlCmd, OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW};
+use libc_types::epoll::{EpollCtl, EpollEvent, EpollEventType};
+use libc_types::fcntl::{
+    FcntlCmd, OpenFlags, AT_EACCESS, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
+};
 use libc_types::ioctl::TermIoctlCmd;
 use libc_types::poll::{PollEvent, PollFd};
 use libc_types::termios::Termios;
@@ -24,11 +29,96 @@ use libc_types::types::{
 use log::debug;
 use polyhal::timer::current_time;
 use polyhal::VirtAddr;
+use sync::Mutex;
 use syscalls::Errno;
-use vfscore::FileType;
+use vfscore::{FileType, INodeInterface, VfsResult};
 
 const MAX_USER_PATH_LEN: usize = 4096;
 const MAX_POLL_FDS: usize = 256;
+const EFD_SEMAPHORE: usize = 0x1;
+const EVENTFD_MAX: u64 = u64::MAX - 1;
+const FD_CLOEXEC: usize = 1;
+const EPOLL_CLOEXEC: usize = OpenFlags::CLOEXEC.bits();
+const DUP3_FLAGS: usize = OpenFlags::CLOEXEC.bits();
+const PIPE2_FLAGS: usize = OpenFlags::NONBLOCK.bits() | OpenFlags::CLOEXEC.bits();
+const CLOSE_RANGE_UNSHARE: usize = 1 << 1;
+const CLOSE_RANGE_CLOEXEC: usize = 1 << 2;
+const CLOSE_RANGE_FLAGS: usize = CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC;
+const S_IFMT: usize = 0o170000;
+const S_IFIFO: usize = 0o010000;
+
+pub struct EventFd {
+    counter: Mutex<u64>,
+    semaphore: bool,
+}
+
+impl EventFd {
+    fn new(initval: u32, flags: usize) -> Result<Arc<Self>, Errno> {
+        let allowed = EFD_SEMAPHORE | OpenFlags::NONBLOCK.bits() | OpenFlags::CLOEXEC.bits();
+        if flags & !allowed != 0 {
+            return Err(Errno::EINVAL);
+        }
+        Ok(Arc::new(Self {
+            counter: Mutex::new(initval as u64),
+            semaphore: flags & EFD_SEMAPHORE != 0,
+        }))
+    }
+}
+
+impl INodeInterface for EventFd {
+    fn readat(&self, _offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
+        if buffer.len() < core::mem::size_of::<u64>() {
+            return Err(Errno::EINVAL);
+        }
+        let mut counter = self.counter.lock();
+        if *counter == 0 {
+            return Err(Errno::EWOULDBLOCK);
+        }
+        let value = if self.semaphore {
+            *counter -= 1;
+            1
+        } else {
+            let value = *counter;
+            *counter = 0;
+            value
+        };
+        buffer[..8].copy_from_slice(&value.to_ne_bytes());
+        Ok(8)
+    }
+
+    fn writeat(&self, _offset: usize, buffer: &[u8]) -> VfsResult<usize> {
+        if buffer.len() < core::mem::size_of::<u64>() {
+            return Err(Errno::EINVAL);
+        }
+        let value = u64::from_ne_bytes(buffer[..8].try_into().unwrap());
+        if value == u64::MAX {
+            return Err(Errno::EINVAL);
+        }
+        let mut counter = self.counter.lock();
+        if EVENTFD_MAX - *counter < value {
+            return Err(Errno::EWOULDBLOCK);
+        }
+        *counter += value;
+        Ok(8)
+    }
+
+    fn poll(&self, events: PollEvent) -> VfsResult<PollEvent> {
+        let counter = *self.counter.lock();
+        let mut res = PollEvent::NONE;
+        if events.intersects(PollEvent::IN | PollEvent::RDNORM) && counter > 0 {
+            res |= events.clone() & (PollEvent::IN | PollEvent::RDNORM);
+        }
+        if events.intersects(PollEvent::OUT | PollEvent::WRNORM) && counter < EVENTFD_MAX {
+            res |= events & (PollEvent::OUT | PollEvent::WRNORM);
+        }
+        Ok(res)
+    }
+
+    fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        stat.mode = StatMode::CHAR;
+        Ok(())
+    }
+}
 
 fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
     StatxTimestamp {
@@ -75,19 +165,42 @@ impl UserTaskContainer {
     pub fn sys_dup(&self, fd: usize) -> SysResult {
         debug!("sys_dup3 @ fd_src: {}", fd);
         let fd_dst = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
-        self.sys_dup3(fd, fd_dst)
+        self.dup_fd(fd, fd_dst, 0)
     }
 
-    pub fn sys_dup3(&self, fd_src: usize, fd_dst: usize) -> SysResult {
-        debug!("sys_dup3 @ fd_src: {}, fd_dst: {}", fd_src, fd_dst);
-        let file = self.task.get_fd(fd_src).ok_or(Errno::EBADF)?;
+    pub fn sys_dup3(&self, fd_src: usize, fd_dst: usize, flags: usize) -> SysResult {
+        debug!(
+            "sys_dup3 @ fd_src: {}, fd_dst: {}, flags: {:#x}",
+            fd_src, fd_dst, flags
+        );
+        if flags & !DUP3_FLAGS != 0 || fd_src == fd_dst {
+            return Err(Errno::EINVAL);
+        }
+        self.dup_fd(fd_src, fd_dst, flags)
+    }
+
+    fn dup_fd(&self, fd_src: usize, fd_dst: usize, flags: usize) -> SysResult {
+        let source = self.task.get_fd(fd_src).ok_or(Errno::EBADF)?;
+        let file = source.as_ref().clone();
+        {
+            let mut file_flags = file.flags.lock();
+            *file_flags &= !OpenFlags::CLOEXEC;
+            if flags & OpenFlags::CLOEXEC.bits() != 0 {
+                *file_flags |= OpenFlags::CLOEXEC;
+            }
+        }
+        let file = Arc::new(file);
         self.task.set_fd(fd_dst, file);
         Ok(fd_dst)
     }
 
     #[cfg(target_arch = "x86_64")]
     pub fn sys_dup2(&self, fd_src: usize, fd_dst: usize) -> SysResult {
-        self.sys_dup3(fd_src, fd_dst)
+        if fd_src == fd_dst {
+            self.task.get_fd(fd_src).ok_or(Errno::EBADF)?;
+            return Ok(fd_dst);
+        }
+        self.dup_fd(fd_src, fd_dst, 0)
     }
 
     pub async fn sys_read(&self, fd: usize, buf_ptr: UserRef<u8>, count: usize) -> SysResult {
@@ -144,6 +257,31 @@ impl UserTaskContainer {
     pub fn sys_close(&self, fd: usize) -> SysResult {
         debug!("[task {}] sys_close @ fd: {}", self.tid, fd as isize);
         self.task.clear_fd(fd);
+        Ok(0)
+    }
+
+    pub fn sys_close_range(&self, first: usize, last: usize, flags: usize) -> SysResult {
+        debug!(
+            "[task {}] sys_close_range @ first: {}, last: {}, flags: {:#x}",
+            self.tid, first, last, flags
+        );
+        if first > last || flags & !CLOSE_RANGE_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
+        let mut pcb = self.task.pcb.lock();
+        if first >= pcb.fd_table.len() {
+            return Ok(0);
+        }
+        let end = cmp::min(last, pcb.fd_table.len() - 1);
+        for fd in first..=end {
+            if flags & CLOSE_RANGE_CLOEXEC != 0 {
+                if let Some(file) = pcb.fd_table[fd].as_ref() {
+                    *file.flags.lock() |= OpenFlags::CLOEXEC;
+                }
+            } else {
+                pcb.fd_table[fd] = None;
+            }
+        }
         Ok(0)
     }
 
@@ -214,6 +352,30 @@ impl UserTaskContainer {
     #[cfg(target_arch = "x86_64")]
     pub async fn sys_mkdir(&self, path: UserRef<i8>, mode: usize) -> SysResult {
         self.sys_mkdir_at(AT_FDCWD, path, mode).await
+    }
+
+    pub fn sys_mknodat(
+        &self,
+        dir_fd: isize,
+        path: UserRef<i8>,
+        mode: usize,
+        _dev: usize,
+    ) -> SysResult {
+        let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
+        debug!(
+            "sys_mknodat @ dir_fd: {}, path: {}, mode: {:#o}",
+            dir_fd, path, mode
+        );
+        if mode & S_IFMT != S_IFIFO {
+            return Err(Errno::ENOSYS);
+        }
+        let full_path = self.task.fd_resolve(dir_fd, &path)?;
+        if full_path.dir().levels() > 0 {
+            File::open(full_path.dir(), OpenFlags::DIRECTORY)?;
+        }
+        let dir = File::open(full_path.dir(), OpenFlags::DIRECTORY)?;
+        dir.create(&full_path.filename(), FileType::Fifo)?;
+        Ok(0)
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -301,17 +463,22 @@ impl UserTaskContainer {
         mode: usize,
         flags: usize,
     ) -> SysResult {
-        let open_flags = OpenFlags::from_bits_truncate(flags);
         let filename = if filename.is_valid() {
             self.read_user_cstr_bounded_len(filename, MAX_USER_PATH_LEN)?
         } else {
             String::new()
         };
         debug!(
-            "sys_accessat @ fd: {}, filename: {}, flags: {:?}, mode: {}",
-            dir_fd as isize, filename, open_flags, mode
+            "sys_accessat @ fd: {}, filename: {}, mode: {}, flags: {:#x}",
+            dir_fd as isize, filename, mode, flags
         );
-        self.task.fd_open(dir_fd, &filename, open_flags)?;
+        if mode & !0b111 != 0 {
+            return Err(Errno::EINVAL);
+        }
+        if flags & !(AT_EACCESS as usize | AT_SYMLINK_NOFOLLOW as usize) != 0 {
+            return Err(Errno::EINVAL);
+        }
+        self.task.fd_open(dir_fd, &filename, OpenFlags::RDONLY)?;
         Ok(0)
     }
 
@@ -319,11 +486,11 @@ impl UserTaskContainer {
         debug!("sys_fstat @ fd: {} stat_ptr: {}", fd, stat_ptr);
 
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
-        stat_ptr.with_mut(|stat| {
-            file.stat(stat)?;
-            stat.mode |= StatMode::OWNER_MASK;
-            Ok(0)
-        })
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+        stat.mode |= StatMode::OWNER_MASK;
+        self.write_user_value(stat_ptr, &stat)?;
+        Ok(0)
     }
 
     pub fn sys_fstatat(
@@ -343,17 +510,17 @@ impl UserTaskContainer {
             dir_fd as isize, path, stat_ptr
         );
 
-        stat_ptr.with_mut(|stat| {
-            let path = self.task.fd_resolve(dir_fd, &path)?;
-            let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
-                File::open(path, OpenFlags::RDONLY)
-            } else {
-                File::open_link(path, OpenFlags::RDONLY)
-            }?;
-            file.stat(stat)?;
-            stat.mode |= StatMode::OWNER_MASK;
-            Ok(0)
-        })
+        let path = self.task.fd_resolve(dir_fd, &path)?;
+        let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
+            File::open(path, OpenFlags::RDONLY)
+        } else {
+            File::open_link(path, OpenFlags::RDONLY)
+        }?;
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+        stat.mode |= StatMode::OWNER_MASK;
+        self.write_user_value(stat_ptr, &stat)?;
+        Ok(0)
     }
 
     pub fn sys_statx(
@@ -370,32 +537,31 @@ impl UserTaskContainer {
         );
         let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
 
-        statx_ptr.with_mut(|statx| {
-            let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
-                if dir_fd == AT_FDCWD {
-                    self.task.pcb.lock().curr_dir.clone()
-                } else {
-                    self.task
-                        .get_fd(dir_fd as usize)
-                        .ok_or(Errno::EBADF)?
-                        .as_ref()
-                        .clone()
-                }
+        let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
+            if dir_fd == AT_FDCWD {
+                self.task.pcb.lock().curr_dir.clone()
             } else {
-                let path = self.task.fd_resolve(dir_fd, &path)?;
-                if flags & AT_SYMLINK_NOFOLLOW != 0 {
-                    File::open(path, OpenFlags::RDONLY)
-                } else {
-                    File::open_link(path, OpenFlags::RDONLY)
-                }?
-            };
+                self.task
+                    .get_fd(dir_fd as usize)
+                    .ok_or(Errno::EBADF)?
+                    .as_ref()
+                    .clone()
+            }
+        } else {
+            let path = self.task.fd_resolve(dir_fd, &path)?;
+            if flags & AT_SYMLINK_NOFOLLOW != 0 {
+                File::open(path, OpenFlags::RDONLY)
+            } else {
+                File::open_link(path, OpenFlags::RDONLY)
+            }?
+        };
 
-            let mut stat = Stat::default();
-            file.stat(&mut stat)?;
-            stat.mode |= StatMode::OWNER_MASK;
-            *statx = stat_to_statx(&stat, mask);
-            Ok(0)
-        })
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+        stat.mode |= StatMode::OWNER_MASK;
+        let statx = stat_to_statx(&stat, mask);
+        self.write_user_value(statx_ptr, &statx)?;
+        Ok(0)
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -420,21 +586,38 @@ impl UserTaskContainer {
         })
     }
 
-    pub fn sys_pipe2(&self, fds_ptr: UserRef<u32>, _unknown: usize) -> SysResult {
-        debug!("sys_pipe2 @ fds_ptr: {}, _unknown: {}", fds_ptr, _unknown);
+    pub fn sys_pipe2(&self, fds_ptr: UserRef<u32>, flags: usize) -> SysResult {
+        debug!("sys_pipe2 @ fds_ptr: {}, flags: {:#x}", fds_ptr, flags);
+        if flags & !PIPE2_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
         let fds = fds_ptr.slice_mut_with_len(2);
 
         let (rx, tx) = create_pipe();
         let rx_fd = self.task.alloc_fd().ok_or(Errno::ENFILE)?;
-        self.task.set_fd(rx_fd, File::new_dev(rx));
+        let rx_file = File::new_dev(rx);
+        *rx_file.flags.lock() |= OpenFlags::from_bits_truncate(flags);
+        self.task.set_fd(rx_fd, rx_file);
         fds[0] = rx_fd as u32;
 
         let tx_fd = self.task.alloc_fd().ok_or(Errno::ENFILE)?;
-        self.task.set_fd(tx_fd, File::new_dev(tx));
+        let tx_file = File::new_dev(tx);
+        *tx_file.flags.lock() |= OpenFlags::from_bits_truncate(flags);
+        self.task.set_fd(tx_fd, tx_file);
         fds[1] = tx_fd as u32;
 
         debug!("sys_pipe2 ret: {} {}", rx_fd as u32, tx_fd as u32);
         Ok(0)
+    }
+
+    pub fn sys_eventfd2(&self, initval: u32, flags: usize) -> SysResult {
+        let file = File::new_dev(EventFd::new(initval, flags)?);
+        if flags & OpenFlags::NONBLOCK.bits() != 0 {
+            *file.flags.lock() |= OpenFlags::NONBLOCK;
+        }
+        let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
+        self.task.set_fd(fd, file);
+        Ok(fd)
     }
 
     pub fn sys_pread(&self, fd: usize, ptr: UserRef<u8>, len: usize, offset: usize) -> SysResult {
@@ -512,9 +695,6 @@ impl UserTaskContainer {
         yield_now().await;
         if let Some(result) = self.fd_killed_result() {
             return result;
-        }
-        if special.contains("mntpoint") {
-            return Err(Errno::EINVAL);
         }
         match special.starts_with("/dev") {
             true => {
@@ -623,13 +803,47 @@ impl UserTaskContainer {
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         debug!("[task {}] fcntl: {:?}", self.tid, cmd);
         match cmd {
-            FcntlCmd::DUPFD | FcntlCmd::DUPFDCLOEXEC => self.sys_dup(fd),
-            FcntlCmd::GETFD => Ok(1),
+            FcntlCmd::DUPFD => self.sys_dup(fd),
+            FcntlCmd::DUPFDCLOEXEC => {
+                let fd_dst = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
+                self.dup_fd(fd, fd_dst, OpenFlags::CLOEXEC.bits())
+            }
+            FcntlCmd::GETFD => Ok(file.flags.lock().contains(OpenFlags::CLOEXEC) as usize),
+            FcntlCmd::SETFD => {
+                let mut flags = file.flags.lock();
+                if arg & FD_CLOEXEC != 0 {
+                    *flags |= OpenFlags::CLOEXEC;
+                } else {
+                    *flags &= !OpenFlags::CLOEXEC;
+                }
+                Ok(0)
+            }
             FcntlCmd::GETFL => Ok(file.flags.lock().bits()),
             FcntlCmd::SETFL => {
-                *file.flags.lock() = OpenFlags::from_bits_truncate(arg);
-                self.task.set_fd(fd, file);
+                let mut flags = file.flags.lock();
+                let fd_flags = *flags & OpenFlags::CLOEXEC;
+                *flags = OpenFlags::from_bits_truncate(arg) | fd_flags;
                 Ok(0)
+            }
+            FcntlCmd::GETPIPESZ => {
+                let inner = file.get_bare_file();
+                if let Ok(pipe) = inner.clone().downcast_arc::<PipeSender>() {
+                    return Ok(pipe.capacity());
+                }
+                if let Ok(pipe) = inner.downcast_arc::<PipeReceiver>() {
+                    return Ok(pipe.capacity());
+                }
+                Err(Errno::EINVAL)
+            }
+            FcntlCmd::SETPIPESZ => {
+                let inner = file.get_bare_file();
+                if let Ok(pipe) = inner.clone().downcast_arc::<PipeSender>() {
+                    return Ok(pipe.set_capacity(arg));
+                }
+                if let Ok(pipe) = inner.downcast_arc::<PipeReceiver>() {
+                    return Ok(pipe.set_capacity(arg));
+                }
+                Err(Errno::EINVAL)
             }
             _ => Ok(0),
         }
@@ -905,6 +1119,9 @@ impl UserTaskContainer {
                 return result;
             }
             yield_now().await;
+            rfds_r.fill(0);
+            wfds_r.fill(0);
+            efds_r.fill(0);
             let mut num = 0;
             let inner = self.task.pcb.lock();
             if readfds.is_valid() {
@@ -912,24 +1129,19 @@ impl UserTaskContainer {
                 for i in 0..max_fdp1 {
                     // iprove it
                     if !rfds.get_bit(i) {
-                        rfds_r.set_bit(i, false);
                         continue;
                     }
-                    if inner.fd_table[i].is_none() {
-                        rfds_r.set_bit(i, false);
+                    let Some(file) = inner.fd_table.get(i).and_then(|file| file.clone()) else {
                         continue;
-                    }
-                    let file = inner.fd_table[i].clone().unwrap();
+                    };
                     match file.poll(PollEvent::IN) {
                         Ok(res) => {
                             if res.contains(PollEvent::IN) {
                                 num += 1;
                                 rfds_r.set_bit(i, true);
-                            } else {
-                                rfds_r.set_bit(i, false)
                             }
                         }
-                        Err(_) => rfds_r.set_bit(i, false),
+                        Err(_) => {}
                     }
                 }
             }
@@ -939,21 +1151,17 @@ impl UserTaskContainer {
                     if !wfds.get_bit(i) {
                         continue;
                     }
-                    if inner.fd_table[i].is_none() {
-                        wfds_r.set_bit(i, false);
+                    let Some(file) = inner.fd_table.get(i).and_then(|file| file.clone()) else {
                         continue;
-                    }
-                    let file = inner.fd_table[i].clone().unwrap();
+                    };
                     match file.poll(PollEvent::OUT) {
                         Ok(res) => {
                             if res.contains(PollEvent::OUT) {
                                 num += 1;
                                 wfds_r.set_bit(i, true);
-                            } else {
-                                wfds_r.set_bit(i, false);
                             }
                         }
-                        Err(_) => wfds_r.set_bit(i, false),
+                        Err(_) => {}
                     }
                 }
             }
@@ -964,21 +1172,17 @@ impl UserTaskContainer {
                     if !efds.get_bit(i) {
                         continue;
                     }
-                    if inner.fd_table[i].is_none() {
-                        efds_r.set_bit(i, false);
+                    let Some(file) = inner.fd_table.get(i).and_then(|file| file.clone()) else {
                         continue;
-                    }
-                    let file = inner.fd_table[i].clone().unwrap();
+                    };
                     match file.poll(PollEvent::ERR) {
                         Ok(res) => {
                             if res.contains(PollEvent::ERR) {
                                 num += 1;
                                 efds_r.set_bit(i, true);
-                            } else {
-                                efds_r.set_bit(i, false)
                             }
                         }
-                        Err(_) => efds_r.set_bit(i, false),
+                        Err(_) => {}
                     }
                 }
             }
@@ -1037,9 +1241,16 @@ impl UserTaskContainer {
 
     pub fn sys_epoll_create1(&self, flags: usize) -> SysResult {
         debug!("sys_epoll_create @ flags: {:#x}", flags);
+        if flags & !EPOLL_CLOEXEC != 0 {
+            return Err(Errno::EINVAL);
+        }
         let file = Arc::new(EpollFile::new(flags));
+        let file = File::new_dev(file);
+        if flags & EPOLL_CLOEXEC != 0 {
+            *file.flags.lock() |= OpenFlags::CLOEXEC;
+        }
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
-        self.task.set_fd(fd, File::new_dev(file));
+        self.task.set_fd(fd, file);
         Ok(fd)
     }
 
@@ -1084,6 +1295,48 @@ impl UserTaskContainer {
         sigmask: usize,
     ) -> SysResult {
         debug!("[task {}]sys_epoll_wait @ epfd: {:#x}, events: {:#x?}, max events: {:#x}, timeout: {:#x}, sigmask: {:#x}", self.tid, epfd, events, max_events, timeout, sigmask);
+        let timeout = if timeout == usize::MAX {
+            Duration::MAX
+        } else {
+            Duration::from_millis(timeout as _)
+        };
+        self.sys_epoll_wait_duration(epfd, events, max_events, timeout, sigmask)
+            .await
+    }
+
+    pub async fn sys_epoll_pwait2(
+        &self,
+        epfd: usize,
+        events: UserRef<EpollEvent>,
+        max_events: usize,
+        timeout: UserRef<TimeSpec>,
+        sigmask: usize,
+    ) -> SysResult {
+        debug!(
+            "[task {}]sys_epoll_pwait2 @ epfd: {:#x}, events: {:#x?}, max events: {:#x}, timeout: {}, sigmask: {:#x}",
+            self.tid, epfd, events, max_events, timeout, sigmask
+        );
+        let timeout = if timeout.is_valid() {
+            let ts = self.read_user_value(timeout)?;
+            if ts.sec > isize::MAX as usize || ts.nsec >= 1_000_000_000 {
+                return Err(Errno::EINVAL);
+            }
+            Duration::from(ts)
+        } else {
+            Duration::MAX
+        };
+        self.sys_epoll_wait_duration(epfd, events, max_events, timeout, sigmask)
+            .await
+    }
+
+    async fn sys_epoll_wait_duration(
+        &self,
+        epfd: usize,
+        events: UserRef<EpollEvent>,
+        max_events: usize,
+        timeout: Duration,
+        _sigmask: usize,
+    ) -> SysResult {
         if max_events == 0 || max_events > i32::MAX as usize {
             return Err(Errno::EINVAL);
         }
@@ -1098,10 +1351,10 @@ impl UserTaskContainer {
             .clone()
             .downcast_arc::<EpollFile>()
             .map_err(|_| Errno::EINVAL)?;
-        let end = if timeout == usize::MAX {
+        let end = if timeout == Duration::MAX {
             Duration::MAX
         } else {
-            current_time() + Duration::from_millis(timeout as _)
+            current_time().checked_add(timeout).unwrap_or(Duration::MAX)
         };
         let buffer = events.slice_mut_with_len(max_events);
         debug!("epoll_wait:{:#x?}", epfile.data.lock());
@@ -1111,16 +1364,33 @@ impl UserTaskContainer {
             }
             yield_now().await;
             let mut num = 0;
-            for (fd, ev) in epfile.data.lock().iter() {
+            for (fd, interest) in epfile.data.lock().iter_mut() {
+                if interest.disabled {
+                    continue;
+                }
                 if let Some(file) = self.task.get_fd(*fd) {
-                    if let Ok(pevent) = file.poll(ev.events.to_poll()) {
-                        if pevent != PollEvent::NONE {
+                    let watched = interest.event.events.to_poll();
+                    if let Ok(pevent) = file.poll(watched.clone()) {
+                        let ready = if interest.event.events.contains(EpollEventType::EPOLLET) {
+                            let edge = pevent.clone() & !interest.last_ready.clone();
+                            interest.last_ready = pevent.clone();
+                            edge & watched
+                        } else {
+                            pevent.clone()
+                        };
+                        if ready != PollEvent::NONE {
                             debug!("poll {} {:?}", fd, pevent);
                             if num >= max_events {
                                 break;
                             }
-                            buffer[num] = ev.clone();
+                            buffer[num] = EpollEvent {
+                                events: EpollEventType::from_bits_truncate(ready.bits() as u32),
+                                data: interest.event.data,
+                            };
                             num += 1;
+                            if interest.event.events.contains(EpollEventType::EPOLLONESHOT) {
+                                interest.disabled = true;
+                            }
                         }
                     }
                 }

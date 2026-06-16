@@ -1,8 +1,14 @@
 use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
+use core::sync::atomic::{AtomicU64, Ordering};
 use libc_types::{resource::Rlimit, utsname::UTSname};
 use log::{debug, warn};
 use syscalls::Errno;
+
+const GRND_NONBLOCK: usize = 0x0001;
+const GRND_RANDOM: usize = 0x0002;
+const GETRANDOM_FLAGS: usize = GRND_NONBLOCK | GRND_RANDOM;
+static GETRANDOM_SEED: AtomicU64 = AtomicU64::new(0xdead_beef_cafe_babe);
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -94,43 +100,55 @@ impl UserTaskContainer {
     }
 
     pub fn sys_geteuid(&self) -> SysResult {
-        Ok(0)
+        Ok(self.task.pcb.lock().credentials.euid as usize)
     }
 
     pub fn sys_getegid(&self) -> SysResult {
-        Ok(0)
+        Ok(self.task.pcb.lock().credentials.egid as usize)
     }
 
     pub fn sys_getgid(&self) -> SysResult {
-        Ok(0)
+        Ok(self.task.pcb.lock().credentials.rgid as usize)
     }
 
     pub fn sys_getuid(&self) -> SysResult {
-        Ok(0)
+        Ok(self.task.pcb.lock().credentials.ruid as usize)
     }
 
-    pub fn sys_getresuid(&self, ruid: UserRef<u32>, euid: UserRef<u32>, suid: UserRef<u32>) -> SysResult {
+    pub fn sys_getresuid(
+        &self,
+        ruid: UserRef<u32>,
+        euid: UserRef<u32>,
+        suid: UserRef<u32>,
+    ) -> SysResult {
+        let credentials = self.task.pcb.lock().credentials;
         if ruid.is_valid() {
-            ruid.write(0);
+            ruid.write(credentials.ruid);
         }
         if euid.is_valid() {
-            euid.write(0);
+            euid.write(credentials.euid);
         }
         if suid.is_valid() {
-            suid.write(0);
+            suid.write(credentials.suid);
         }
         Ok(0)
     }
 
-    pub fn sys_getresgid(&self, rgid: UserRef<u32>, egid: UserRef<u32>, sgid: UserRef<u32>) -> SysResult {
+    pub fn sys_getresgid(
+        &self,
+        rgid: UserRef<u32>,
+        egid: UserRef<u32>,
+        sgid: UserRef<u32>,
+    ) -> SysResult {
+        let credentials = self.task.pcb.lock().credentials;
         if rgid.is_valid() {
-            rgid.write(0);
+            rgid.write(credentials.rgid);
         }
         if egid.is_valid() {
-            egid.write(0);
+            egid.write(credentials.egid);
         }
         if sgid.is_valid() {
-            sgid.write(0);
+            sgid.write(credentials.sgid);
         }
         Ok(0)
     }
@@ -139,7 +157,145 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_set_identity(&self) -> SysResult {
+    fn can_set_id(current: u32, saved: u32, real: u32, new_id: u32) -> bool {
+        current == 0 || new_id == current || new_id == saved || new_id == real
+    }
+
+    pub fn sys_setuid(&self, uid: u32) -> SysResult {
+        let mut pcb = self.task.pcb.lock();
+        if pcb.credentials.euid == 0 {
+            pcb.credentials.ruid = uid;
+            pcb.credentials.euid = uid;
+            pcb.credentials.suid = uid;
+            return Ok(0);
+        }
+        if Self::can_set_id(
+            pcb.credentials.euid,
+            pcb.credentials.suid,
+            pcb.credentials.ruid,
+            uid,
+        ) {
+            pcb.credentials.euid = uid;
+            Ok(0)
+        } else {
+            Err(Errno::EPERM)
+        }
+    }
+
+    pub fn sys_setgid(&self, gid: u32) -> SysResult {
+        let mut pcb = self.task.pcb.lock();
+        if pcb.credentials.egid == 0 {
+            pcb.credentials.rgid = gid;
+            pcb.credentials.egid = gid;
+            pcb.credentials.sgid = gid;
+            return Ok(0);
+        }
+        if Self::can_set_id(
+            pcb.credentials.egid,
+            pcb.credentials.sgid,
+            pcb.credentials.rgid,
+            gid,
+        ) {
+            pcb.credentials.egid = gid;
+            Ok(0)
+        } else {
+            Err(Errno::EPERM)
+        }
+    }
+
+    pub fn sys_setreuid(&self, ruid: u32, euid: u32) -> SysResult {
+        const NO_CHANGE: u32 = u32::MAX;
+
+        let mut pcb = self.task.pcb.lock();
+        let old = pcb.credentials;
+        let new_ruid = if ruid == NO_CHANGE { old.ruid } else { ruid };
+        let new_euid = if euid == NO_CHANGE { old.euid } else { euid };
+
+        if old.euid != 0
+            && (!Self::can_set_id(old.euid, old.suid, old.ruid, new_ruid)
+                || !Self::can_set_id(old.euid, old.suid, old.ruid, new_euid))
+        {
+            return Err(Errno::EPERM);
+        }
+
+        pcb.credentials.ruid = new_ruid;
+        pcb.credentials.euid = new_euid;
+        if euid != NO_CHANGE {
+            pcb.credentials.suid = new_euid;
+        }
+        Ok(0)
+    }
+
+    pub fn sys_setregid(&self, rgid: u32, egid: u32) -> SysResult {
+        const NO_CHANGE: u32 = u32::MAX;
+
+        let mut pcb = self.task.pcb.lock();
+        let old = pcb.credentials;
+        let new_rgid = if rgid == NO_CHANGE { old.rgid } else { rgid };
+        let new_egid = if egid == NO_CHANGE { old.egid } else { egid };
+
+        if old.egid != 0
+            && (!Self::can_set_id(old.egid, old.sgid, old.rgid, new_rgid)
+                || !Self::can_set_id(old.egid, old.sgid, old.rgid, new_egid))
+        {
+            return Err(Errno::EPERM);
+        }
+
+        pcb.credentials.rgid = new_rgid;
+        pcb.credentials.egid = new_egid;
+        if egid != NO_CHANGE {
+            pcb.credentials.sgid = new_egid;
+        }
+        Ok(0)
+    }
+
+    pub fn sys_setresuid(&self, ruid: u32, euid: u32, suid: u32) -> SysResult {
+        const NO_CHANGE: u32 = u32::MAX;
+
+        let mut pcb = self.task.pcb.lock();
+        let old = pcb.credentials;
+        let new_ruid = if ruid == NO_CHANGE { old.ruid } else { ruid };
+        let new_euid = if euid == NO_CHANGE { old.euid } else { euid };
+        let new_suid = if suid == NO_CHANGE { old.suid } else { suid };
+
+        if old.euid != 0
+            && (!Self::can_set_id(old.euid, old.suid, old.ruid, new_ruid)
+                || !Self::can_set_id(old.euid, old.suid, old.ruid, new_euid)
+                || !Self::can_set_id(old.euid, old.suid, old.ruid, new_suid))
+        {
+            return Err(Errno::EPERM);
+        }
+
+        pcb.credentials.ruid = new_ruid;
+        pcb.credentials.euid = new_euid;
+        pcb.credentials.suid = new_suid;
+        Ok(0)
+    }
+
+    pub fn sys_setresgid(&self, rgid: u32, egid: u32, sgid: u32) -> SysResult {
+        const NO_CHANGE: u32 = u32::MAX;
+
+        let mut pcb = self.task.pcb.lock();
+        let old = pcb.credentials;
+        let new_rgid = if rgid == NO_CHANGE { old.rgid } else { rgid };
+        let new_egid = if egid == NO_CHANGE { old.egid } else { egid };
+        let new_sgid = if sgid == NO_CHANGE { old.sgid } else { sgid };
+
+        if old.egid != 0
+            && (!Self::can_set_id(old.egid, old.sgid, old.rgid, new_rgid)
+                || !Self::can_set_id(old.egid, old.sgid, old.rgid, new_egid)
+                || !Self::can_set_id(old.egid, old.sgid, old.rgid, new_sgid))
+        {
+            return Err(Errno::EPERM);
+        }
+
+        pcb.credentials.rgid = new_rgid;
+        pcb.credentials.egid = new_egid;
+        pcb.credentials.sgid = new_sgid;
+        Ok(0)
+    }
+
+    pub fn sys_setgroups(&self) -> SysResult {
         Ok(0)
     }
 
@@ -155,7 +311,11 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_capget(&self, header: UserRef<UserCapHeader>, data: UserRef<UserCapData>) -> SysResult {
+    pub fn sys_capget(
+        &self,
+        header: UserRef<UserCapHeader>,
+        data: UserRef<UserCapData>,
+    ) -> SysResult {
         if header.is_valid() {
             header.with_mut(|header| {
                 header.version = 0x2008_0522;
@@ -190,7 +350,13 @@ impl UserTaskContainer {
         }
     }
 
-    pub fn sys_time_adjust_noop(&self) -> SysResult {
+    pub fn sys_time_adjust_noop(&self, modes_ptr: UserRef<u32>) -> SysResult {
+        const ADJ_ADJTIME: u32 = 0x8000;
+
+        let modes = self.read_user_value(modes_ptr)?;
+        if modes == ADJ_ADJTIME {
+            return Err(Errno::EINVAL);
+        }
         Ok(0)
     }
 
@@ -262,13 +428,35 @@ impl UserTaskContainer {
             "sys_getrandom @ buf: {}, buf_len: {:#x}, flags: {:#x}",
             buf, buf_len, flags
         );
-        let buf = buf.slice_mut_with_len(buf_len);
-        static mut SEED: u64 = 0xdead_beef_cafe_babe;
-        for x in buf.iter_mut() {
-            unsafe {
-                // from musl
-                SEED = SEED.wrapping_mul(0x5851_f42d_4c95_7f2d);
-                *x = (SEED >> 33) as u8;
+        if flags & !GETRANDOM_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
+        if buf_len == 0 {
+            return Ok(0);
+        }
+        if buf.is_null() {
+            return Err(Errno::EFAULT);
+        }
+
+        for offset in 0..buf_len {
+            let mut seed = GETRANDOM_SEED.load(Ordering::Relaxed);
+            loop {
+                let next = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+                match GETRANDOM_SEED.compare_exchange_weak(
+                    seed,
+                    next,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => {
+                        self.write_user_bytes(
+                            UserRef::from(buf.addr().saturating_add(offset)),
+                            &[(next >> 33) as u8],
+                        )?;
+                        break;
+                    }
+                    Err(actual) => seed = actual,
+                }
             }
         }
         Ok(buf_len)
