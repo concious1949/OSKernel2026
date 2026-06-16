@@ -40,6 +40,17 @@ impl UserTaskContainer {
         }
     }
 
+    pub fn sys_fchdir(&self, fd: usize) -> SysResult {
+        let new_dir = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        match new_dir.file_type()? {
+            fs::FileType::Directory => {
+                self.task.pcb.lock().curr_dir = new_dir.as_ref().clone();
+                Ok(0)
+            }
+            _ => Err(Errno::ENOTDIR),
+        }
+    }
+
     pub fn sys_chroot(&self, path_ptr: UserRef<i8>) -> SysResult {
         let path = self.read_user_cstr_bounded(path_ptr)?;
         debug!("sys_chroot @ path: {}", path);

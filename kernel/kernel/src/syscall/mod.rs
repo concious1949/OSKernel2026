@@ -190,6 +190,7 @@ impl UserTaskContainer {
         match sysno {
             Sysno::getcwd => self.sys_getcwd(args[0].into(), args[1] as _),
             Sysno::chdir => self.sys_chdir(args[0].into()),
+            Sysno::fchdir => self.sys_fchdir(args[0] as _),
             Sysno::chroot => self.sys_chroot(args[0].into()),
             Sysno::openat => {
                 self.sys_openat(args[0] as _, args[1].into(), args[2] as _, args[3] as _)
