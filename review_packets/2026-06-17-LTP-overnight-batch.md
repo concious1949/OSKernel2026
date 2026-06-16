@@ -45,11 +45,12 @@ a51995c LTP batch: add getpriority syscall
 | getsid | `d955936` | `getsid01`, `getsid02` | `0 -> 2 returned0` | `+2` |
 | ramfs rmdir | `be690a3` | `ftest02`, `ftest06` | `0 -> 2 returned0` | `+2` |
 | getpgid | current batch | `getpgid01`, `getpgid02` | `0 -> 2 returned0` | `+2` |
+| chown metadata | current batch | `chown05`, `fchown05`, `lchown01`, `fchownat02`, `chown03`, `fchown03` | `0 -> 6 returned0` | `+6` |
 
 Targeted mini-bucket total:
 
 ```text
-+26 returned0 across focused slices
++32 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -76,15 +77,16 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-getsid-batch.md`
 - `review_packets/2026-06-17-LTP-ramfs-rmdir-batch.md`
 - `review_packets/2026-06-17-LTP-getpgid-batch.md`
+- `review_packets/2026-06-17-LTP-chown-metadata-batch.md`
 
-Latest fresh verification after `getpgid`:
+Latest fresh verification after `chown metadata`:
 
 ```text
-.codex-logs/cargo-fmt-getpgid-20260617.log
-.codex-logs/force-make-getpgid-20260617.log
-.codex-logs/la-musl-getpgid01-02-green-20260617.log
-.codex-logs/basic4-rv-basic-only-getpgid-20260617.log
-.codex-logs/basic4-la-basic-only-getpgid-20260617.log
+.codex-logs/cargo-fmt-chown-meta-20260617.log
+.codex-logs/force-make-chown-meta-20260617.log
+.codex-logs/la-musl-chown-meta-green3-20260617.log
+.codex-logs/basic-rv-basic-only-chown-meta-20260617.log
+.codex-logs/basic-la-basic-only-chown-meta-20260617.log
 ```
 
 Build ABI evidence:
@@ -105,7 +107,8 @@ Cheap / contained:
 Medium:
 
 - `truncate03*` / `ftruncate03*`: permission/path/fd errno matrix. A speculative `ftruncate03` patch was reverted after it did not improve the focused run.
-- `fchownat02`, `lchown01`, `lchown02`: ownership and symlink metadata model.
+- `lchown02`: remaining chown-family errno/permission detail; `fchownat02`,
+  `lchown01`, and the simple chown/fchown metadata checks are now green.
 - `fcntl07*`: close-on-exec / exec fd table path; focused RED needed before changing shared exec behavior.
 
 Expensive / skip unless strategically necessary:

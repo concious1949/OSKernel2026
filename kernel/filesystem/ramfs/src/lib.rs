@@ -14,6 +14,45 @@ use sync::Mutex;
 use syscalls::Errno;
 use vfscore::{DirEntry, FileSystem, FileType, INodeInterface, VfsResult};
 
+const NO_CHANGE_ID: u32 = u32::MAX;
+
+#[derive(Clone, Copy)]
+struct RamMetadata {
+    mode_bits: u32,
+    uid: u32,
+    gid: u32,
+}
+
+impl RamMetadata {
+    fn new(mode: StatMode) -> Self {
+        Self {
+            mode_bits: mode.bits(),
+            uid: 0,
+            gid: 0,
+        }
+    }
+
+    fn chmod(&mut self, mode: StatMode) {
+        self.mode_bits = mode.bits();
+    }
+
+    fn chown(&mut self, uid: u32, gid: u32) {
+        if uid != NO_CHANGE_ID {
+            self.uid = uid;
+        }
+        if gid != NO_CHANGE_ID {
+            self.gid = gid;
+        }
+        if uid != NO_CHANGE_ID || gid != NO_CHANGE_ID {
+            self.mode_bits &= !(StatMode::SET_UID | StatMode::SET_GID).bits();
+        }
+    }
+
+    fn mode(&self) -> StatMode {
+        StatMode::from_bits_truncate(self.mode_bits)
+    }
+}
+
 pub struct RamFs {
     root: Arc<RamDirInner>,
 }
@@ -23,6 +62,7 @@ impl RamFs {
         let inner = Arc::new(RamDirInner {
             name: String::from(""),
             children: Mutex::new(Vec::new()),
+            meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
         });
         Arc::new(Self { root: inner })
     }
@@ -43,6 +83,7 @@ impl FileSystem for RamFs {
 pub struct RamDirInner {
     name: String,
     children: Mutex<Vec<FileContainer>>,
+    meta: Mutex<RamMetadata>,
 }
 
 // TODO: use frame insteads of Vec.
@@ -53,6 +94,7 @@ pub struct RamFileInner {
     len: Mutex<usize>,
     pages: Mutex<Vec<FrameTracker>>,
     times: Mutex<[TimeSpec; 3]>, // ctime, atime, mtime.
+    meta: Mutex<RamMetadata>,
 }
 
 #[allow(dead_code)]
@@ -64,6 +106,7 @@ pub struct RamLinkInner {
 pub struct RamSymlinkInner {
     name: String,
     target: String,
+    meta: Mutex<RamMetadata>,
 }
 
 pub enum FileContainer {
@@ -135,6 +178,7 @@ impl INodeInterface for RamDir {
         let new_inner = Arc::new(RamDirInner {
             name: String::from(name),
             children: Mutex::new(Vec::new()),
+            meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
         });
 
         self.inner
@@ -160,6 +204,7 @@ impl INodeInterface for RamDir {
             let new_inner = Arc::new(RamDirInner {
                 name: String::from(name),
                 children: Mutex::new(Vec::new()),
+                meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
             });
             self.inner
                 .children
@@ -174,6 +219,7 @@ impl INodeInterface for RamDir {
                 times: Mutex::new([Default::default(); 3]),
                 len: Mutex::new(0),
                 pages: Mutex::new(vec![]),
+                meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
             });
             self.inner
                 .children
@@ -187,6 +233,7 @@ impl INodeInterface for RamDir {
                 times: Mutex::new([Default::default(); 3]),
                 len: Mutex::new(0),
                 pages: Mutex::new(vec![]),
+                meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
             });
             self.inner
                 .children
@@ -271,11 +318,12 @@ impl INodeInterface for RamDir {
     }
 
     fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        let meta = self.inner.meta.lock();
         stat.ino = 1; // TODO: convert path to number(ino)
-        stat.mode = StatMode::DIR; // TODO: add access mode
+        stat.mode = StatMode::DIR | meta.mode();
         stat.nlink = 1;
-        stat.uid = 0;
-        stat.gid = 0;
+        stat.uid = meta.uid;
+        stat.gid = meta.gid;
         stat.size = 0;
         stat.blksize = 512;
         stat.blocks = 0;
@@ -283,6 +331,16 @@ impl INodeInterface for RamDir {
         stat.mtime = Default::default();
         stat.atime = Default::default();
         stat.ctime = Default::default();
+        Ok(())
+    }
+
+    fn chmod(&self, mode: StatMode) -> VfsResult<()> {
+        self.inner.meta.lock().chmod(mode);
+        Ok(())
+    }
+
+    fn chown(&self, uid: u32, gid: u32) -> VfsResult<()> {
+        self.inner.meta.lock().chown(uid, gid);
         Ok(())
     }
 
@@ -322,6 +380,7 @@ impl INodeInterface for RamDir {
             .push(FileContainer::Symlink(Arc::new(RamSymlinkInner {
                 name: String::from(name),
                 target: String::from(target),
+                meta: Mutex::new(RamMetadata::new(StatMode::OWNER_MASK)),
             })));
         Ok(())
     }
@@ -453,6 +512,7 @@ impl INodeInterface for RamFile {
 
     fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
         log::debug!("stat ramfs");
+        let meta = self.inner.meta.lock();
         // stat.ino = 1; // TODO: convert path to number(ino)
         if self.inner.name.ends_with(".s") {
             stat.ino = 2; // TODO: convert path to number(ino)
@@ -462,10 +522,10 @@ impl INodeInterface for RamFile {
         stat.mode = match self.inner.kind {
             FileType::Fifo => StatMode::FIFO,
             _ => StatMode::FILE,
-        };
+        } | meta.mode();
         stat.nlink = 1;
-        stat.uid = 0;
-        stat.gid = 0;
+        stat.uid = meta.uid;
+        stat.gid = meta.gid;
         // stat.size = self.inner.content.lock().len() as u64;
         stat.size = *self.inner.len.lock() as u64;
         stat.blksize = 512;
@@ -474,6 +534,16 @@ impl INodeInterface for RamFile {
 
         stat.atime = self.inner.times.lock()[1];
         stat.mtime = self.inner.times.lock()[2];
+        Ok(())
+    }
+
+    fn chmod(&self, mode: StatMode) -> VfsResult<()> {
+        self.inner.meta.lock().chmod(mode);
+        Ok(())
+    }
+
+    fn chown(&self, uid: u32, gid: u32) -> VfsResult<()> {
+        self.inner.meta.lock().chown(uid, gid);
         Ok(())
     }
 
@@ -504,15 +574,24 @@ impl INodeInterface for RamLink {
     fn truncate(&self, size: usize) -> VfsResult<()> {
         self.link_file.truncate(size)
     }
+
+    fn chmod(&self, mode: StatMode) -> VfsResult<()> {
+        self.link_file.chmod(mode)
+    }
+
+    fn chown(&self, uid: u32, gid: u32) -> VfsResult<()> {
+        self.link_file.chown(uid, gid)
+    }
 }
 
 impl INodeInterface for RamSymlink {
     fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        let meta = self.inner.meta.lock();
         stat.ino = 1;
-        stat.mode = StatMode::LINK;
+        stat.mode = StatMode::LINK | meta.mode();
         stat.nlink = 1;
-        stat.uid = 0;
-        stat.gid = 0;
+        stat.uid = meta.uid;
+        stat.gid = meta.gid;
         stat.size = self.inner.target.len() as u64;
         stat.blksize = 512;
         stat.blocks = 0;
@@ -520,6 +599,16 @@ impl INodeInterface for RamSymlink {
         stat.atime = Default::default();
         stat.mtime = Default::default();
         stat.ctime = Default::default();
+        Ok(())
+    }
+
+    fn chmod(&self, mode: StatMode) -> VfsResult<()> {
+        self.inner.meta.lock().chmod(mode);
+        Ok(())
+    }
+
+    fn chown(&self, uid: u32, gid: u32) -> VfsResult<()> {
+        self.inner.meta.lock().chown(uid, gid);
         Ok(())
     }
 

@@ -108,6 +108,14 @@ pub trait INodeInterface: DowncastSync + Send + Sync {
         Err(Errno::EPERM)
     }
 
+    fn chmod(&self, _mode: StatMode) -> VfsResult<()> {
+        Ok(())
+    }
+
+    fn chown(&self, _uid: u32, _gid: u32) -> VfsResult<()> {
+        Ok(())
+    }
+
     fn flush(&self) -> VfsResult<()> {
         Err(Errno::EPERM)
     }

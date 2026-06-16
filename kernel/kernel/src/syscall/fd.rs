@@ -48,6 +48,7 @@ const FALLOC_FL_KEEP_SIZE: usize = 0x01;
 const FALLOCATE_SUPPORTED_FLAGS: usize = FALLOC_FL_KEEP_SIZE;
 const S_IFMT: usize = 0o170000;
 const S_IFIFO: usize = 0o010000;
+const MODE_PERMISSIONS: usize = 0o7777;
 const AT_NO_AUTOMOUNT: u32 = 0x800;
 const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
 
@@ -463,6 +464,13 @@ impl UserTaskContainer {
                 return Err(err.into());
             }
         };
+        if flags.contains(OpenFlags::CREAT) {
+            file.chmod(StatMode::from_bits_truncate(
+                mode as u32 & MODE_PERMISSIONS as u32,
+            ))?;
+            let credentials = self.task.pcb.lock().credentials;
+            file.chown(credentials.euid, credentials.egid)?;
+        }
         if let Some(path) = traced_path {
             let path = path.path();
             if crate::tasks::exec::is_loader_trace_path(path.as_str()) {
@@ -516,7 +524,6 @@ impl UserTaskContainer {
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         let mut stat = Stat::default();
         file.stat(&mut stat)?;
-        stat.mode |= StatMode::OWNER_MASK;
         self.write_user_value(stat_ptr, &stat)?;
         Ok(0)
     }
@@ -567,7 +574,6 @@ impl UserTaskContainer {
         };
         let mut stat = Stat::default();
         file.stat(&mut stat)?;
-        stat.mode |= StatMode::OWNER_MASK;
         self.write_user_value(stat_ptr, &stat)?;
         Ok(0)
     }
@@ -616,7 +622,6 @@ impl UserTaskContainer {
 
         let mut stat = Stat::default();
         file.stat(&mut stat)?;
-        stat.mode |= StatMode::OWNER_MASK;
         let statx = stat_to_statx(&stat, mask);
         self.write_user_value(statx_ptr, &statx)?;
         Ok(0)

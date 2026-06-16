@@ -50,7 +50,8 @@ Exit-code buckets:
 | `fdatasync03` | `TBROK: Failed to acquire device` | missing/free block device or device setup for LTP | ✗ | not part of fdatasync syscall batch |
 | `fstatat01` | invalid flags expected `EINVAL`; relative path with non-directory `dirfd` expected `ENOTDIR`; musl reaches this through statx-style flags | `fstatat` / `statx` lookup flag and dirfd semantics | ★ | fixed in current fstatat batch, targeted `0 -> 1 returned0` |
 | `fchownat01` | `fchownat()` ignored `dirfd`, path, and flags because dispatcher routed it to a no-arg no-op | `fchownat` parameter validation / lookup errno matrix | ★ | fixed in current fchownat batch, targeted `0 -> 1 returned0` |
-| `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
+| `fchownat02`, `lchown01`, `chown05`, `fchown05`, `chown03`, `fchown03` | ownership/symlink ownership expectations and setuid/setgid clearing | RamFS chown/chmod metadata model | ● | fixed in chown metadata batch, targeted `0 -> 6 returned0` |
+| `lchown02`, `lchown03*` | remaining lchown errno/device cases | lchown permission/device setup | ● / ✗ | remaining; do separately with focused RED |
 | `fchdir01`, `fchdir02` | `fchdir()` returned `ENOSYS`; invalid fd expected `EBADF` | missing `fchdir` dispatch and fd target validation | ★ | fixed in current fchdir batch, targeted `0 -> 2 returned0` |
 | `fchdir03` | `fchdir()` should fail with `EACCES` for a directory without search permission after seteuid | directory permission/search checks | ● | remaining; out of scope for fd-routing batch |
 | `fcntl01*`, `fcntl02*` | `F_DUPFD` ignored minimum fd; `F_SETFL` dropped access mode bits | fd allocation and status flag semantics | ★ | fixed in current fcntl batch, targeted `0 -> 4 returned0` |
@@ -71,5 +72,5 @@ Exit-code buckets:
 ## Next cheap / medium queue
 
 1. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
-2. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.
+2. `lchown02` remaining errno/permission details, if focused RED is contained.
 3. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.

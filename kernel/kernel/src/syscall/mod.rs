@@ -204,7 +204,11 @@ impl UserTaskContainer {
                     .await
             }
             Sysno::mknodat => self.sys_mknodat(args[0] as _, args[1].into(), args[2], args[3]),
-            Sysno::fchmod | Sysno::fchmodat => Ok(0),
+            Sysno::fchmod => self.sys_fchmod(args[0] as _, args[1] as _),
+            Sysno::fchmodat => self.sys_fchmodat(args[0] as _, args[1].into(), args[2] as _, 0),
+            Sysno::fchmodat2 => {
+                self.sys_fchmodat(args[0] as _, args[1].into(), args[2] as _, args[3] as _)
+            }
             Sysno::read => {
                 self.sys_read(args[0] as _, args[1].into(), args[2] as _)
                     .await
@@ -590,7 +594,7 @@ impl UserTaskContainer {
             #[cfg(target_arch = "x86_64")]
             Sysno::mkdir => self.sys_mkdir(args[0].into(), args[1]),
             #[cfg(target_arch = "x86_64")]
-            Sysno::chmod => Ok(0),
+            Sysno::chmod => self.sys_chmod(args[0].into(), args[1] as _),
             #[cfg(target_arch = "x86_64")]
             Sysno::readlink => self.sys_readlink(args[0].into(), args[1].into(), args[2]),
             #[cfg(target_arch = "x86_64")]

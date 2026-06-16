@@ -3,7 +3,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use libc_types::{
     fcntl::OpenFlags,
     poll::PollEvent,
-    types::{Dirent64, Stat, StatFS, TimeSpec},
+    types::{Dirent64, Stat, StatFS, StatMode, TimeSpec},
 };
 use sync::Mutex;
 use syscalls::Errno;
@@ -212,6 +212,14 @@ impl File {
 
     pub fn truncate(&self, size: usize) -> Result<(), Errno> {
         self.inner.truncate(size)
+    }
+
+    pub fn chmod(&self, mode: StatMode) -> Result<(), Errno> {
+        self.inner.chmod(mode)
+    }
+
+    pub fn chown(&self, uid: u32, gid: u32) -> Result<(), Errno> {
+        self.inner.chown(uid, gid)
     }
 
     pub fn flush(&self) -> Result<(), Errno> {

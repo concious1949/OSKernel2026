@@ -2,9 +2,11 @@ use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use core::sync::atomic::{AtomicU64, Ordering};
 use executor::tid2task;
+use fs::file::File;
 use libc_types::{
     fcntl::{OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW},
     resource::Rlimit,
+    types::StatMode,
     utsname::UTSname,
 };
 use log::{debug, warn};
@@ -344,8 +346,23 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_fchown(&self, fd: usize, _uid: u32, _gid: u32) -> SysResult {
-        self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+    pub fn sys_fchown(&self, fd: usize, uid: u32, gid: u32) -> SysResult {
+        self.task.get_fd(fd).ok_or(Errno::EBADF)?.chown(uid, gid)?;
+        Ok(0)
+    }
+
+    pub fn sys_chown(&self, path_ptr: UserRef<i8>, uid: u32, gid: u32) -> SysResult {
+        let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        let file = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
+        file.chown(uid, gid)?;
+        Ok(0)
+    }
+
+    pub fn sys_lchown(&self, path_ptr: UserRef<i8>, uid: u32, gid: u32) -> SysResult {
+        let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        let path = self.task.fd_resolve(AT_FDCWD, &path)?;
+        let file = File::open(path, OpenFlags::RDONLY)?;
+        file.chown(uid, gid)?;
         Ok(0)
     }
 
@@ -353,8 +370,8 @@ impl UserTaskContainer {
         &self,
         dir_fd: isize,
         path_ptr: UserRef<i8>,
-        _uid: u32,
-        _gid: u32,
+        uid: u32,
+        gid: u32,
         flags: u32,
     ) -> SysResult {
         const CHOWNAT_FLAGS: u32 = AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW;
@@ -365,8 +382,13 @@ impl UserTaskContainer {
 
         let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
         if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
-            if dir_fd != AT_FDCWD {
-                self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+            if dir_fd == AT_FDCWD {
+                self.task.pcb.lock().curr_dir.chown(uid, gid)?;
+            } else {
+                self.task
+                    .get_fd(dir_fd as usize)
+                    .ok_or(Errno::EBADF)?
+                    .chown(uid, gid)?;
             }
             return Ok(0);
         }
@@ -378,7 +400,55 @@ impl UserTaskContainer {
             }
         }
 
-        self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?;
+        let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
+            let path = self.task.fd_resolve(dir_fd, &path)?;
+            File::open(path, OpenFlags::RDONLY)?
+        } else {
+            self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?
+        };
+        file.chown(uid, gid)?;
+        Ok(0)
+    }
+
+    pub fn sys_chmod(&self, path_ptr: UserRef<i8>, mode: u32) -> SysResult {
+        let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        let file = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
+        file.chmod(StatMode::from_bits_truncate(mode))?;
+        Ok(0)
+    }
+
+    pub fn sys_fchmod(&self, fd: usize, mode: u32) -> SysResult {
+        self.task
+            .get_fd(fd)
+            .ok_or(Errno::EBADF)?
+            .chmod(StatMode::from_bits_truncate(mode))?;
+        Ok(0)
+    }
+
+    pub fn sys_fchmodat(
+        &self,
+        dir_fd: isize,
+        path_ptr: UserRef<i8>,
+        mode: u32,
+        flags: u32,
+    ) -> SysResult {
+        if flags & !AT_SYMLINK_NOFOLLOW != 0 {
+            return Err(Errno::EINVAL);
+        }
+        let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        if !path.starts_with('/') && dir_fd != AT_FDCWD {
+            let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+            if base.file_type()? != FileType::Directory {
+                return Err(Errno::ENOTDIR);
+            }
+        }
+        let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
+            let path = self.task.fd_resolve(dir_fd, &path)?;
+            File::open(path, OpenFlags::RDONLY)?
+        } else {
+            self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?
+        };
+        file.chmod(StatMode::from_bits_truncate(mode))?;
         Ok(0)
     }
 
