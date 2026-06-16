@@ -1,0 +1,66 @@
+# 2026-06-17 LTP failure triage
+
+Start timestamp:
+
+```text
+Wed Jun 17 00:08:46 CST 2026
+```
+
+Baseline source:
+
+- `.codex-logs/ltp-baseline-la-musl-6600-20260616.log`
+- `.codex-logs/ltp-baseline-la-musl-6600-20260616.summary`
+
+Baseline summary:
+
+```text
+la-musl: attempted 2820 of 2820 cases, 173 returned 0
+```
+
+Exit-code buckets:
+
+```text
+127: 1611
+32:  409
+2:   177
+1:   172
+124: 96
+139: 79
+5:   44
+4:   15
+3:   11
+33:  7
+36:  7
+6:   7
+34:  5
+255: 2
+128: 1
+22:  1
+132: 1
+35:  1
+7:   1
+```
+
+## Failure table
+
+| Case / bucket | Failure reason | Root-cause cluster | Cost | Status |
+| --- | --- | --- | --- | --- |
+| `fallocate01`, `fallocate02` | baseline exit 5; `fallocate()` did not extend files / returned wrong errno; cleanup `tst_rmdir` warning | `fallocate` semantics + `unlinkat/rmdir` cleanup dispatch | ★ | fixed in `5baac57`, targeted `0 -> 2 returned0` |
+| `fdatasync01`, `fdatasync02` | `fdatasync()` returned `ENOSYS`; invalid fd expected `EBADF`, special fd expected `EINVAL` | missing `fdatasync` syscall dispatch and fd/type errno matrix | ★ | fixed in current fdatasync batch, targeted `0 -> 2 returned0` |
+| `fdatasync03` | `TBROK: Failed to acquire device` | missing/free block device or device setup for LTP | ✗ | not part of fdatasync syscall batch |
+| `fstatat01` | exit 5 in baseline/current bucket | mixed path/flag behavior | ● | candidate |
+| `fchownat01`, `fchownat02`, `lchown01`, `lchown02`, `lchown03*` | ownership/symlink ownership expectations | chown/lchown/fchownat ownership model | ● | candidate, broad credential/stat risk |
+| `fcntl01*`, `fcntl07*` | exit 5 | fd allocation and flag expectation mismatch | ● | candidate |
+| `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
+| `ftest01`..`ftest08`, `truncate02*`, `truncate03*` | truncate and non-empty rmdir behavior | filesystem truncate/rmdir semantics | ● | candidate, needs targeted RED first |
+| exit-127 bucket | many `unknown command: ltp/testcases/bin/...` | executable format / script / missing interpreter / unsupported test assets depending case | ✗ / mixed | not cheap; classify sub-buckets later |
+| cgroup / namespace cases | exit 1/2/32/36/127 across `cgroup*`, `cpuacct*`, `cpuctl*`, `userns*`, `unshare*` | cgroup / namespace unsupported | ✗ | red-line skip for overnight batch |
+| network stress/script family | `gre*.sh`, `icmp*`, `tcp*`, `udp*`, many 127/139 | network stack and script execution path | ✗ | skip unless reach wall requires quarantine/root fix |
+| timeout bucket | exit 124 (`abort01`, math generators, fork/network stress, etc.) | per-case timeout or task cleanup budget | mixed | only revisit if high multiplier and reproducible |
+
+## Next cheap / medium queue
+
+1. `fstatat01` path/flag behavior.
+2. `fcntl01*` / `fcntl07*` simple fd/flag cases before record locks.
+3. `ftest*` / truncate semantics, only after targeted RED confirms contained scope.
+4. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.

@@ -382,7 +382,7 @@ impl UserTaskContainer {
                 .await
             }
             Sysno::kill => self.sys_kill(args[0] as _, args[1] as _).await,
-            Sysno::fsync => Ok(0),
+            Sysno::fsync | Sysno::fdatasync => self.sys_fsync(args[0]),
             Sysno::faccessat => self.sys_faccess_at(args[0] as _, args[1].into(), args[2], 0),
             Sysno::faccessat2 => {
                 self.sys_faccess_at(args[0] as _, args[1].into(), args[2], args[3])

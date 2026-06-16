@@ -1265,6 +1265,15 @@ impl UserTaskContainer {
         Ok(0)
     }
 
+    pub fn sys_fsync(&self, fd: usize) -> SysResult {
+        debug!("sys_fsync @ fd: {}", fd);
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        if file.file_type()? != FileType::File {
+            return Err(Errno::EINVAL);
+        }
+        Ok(0)
+    }
+
     pub fn sys_fallocate(&self, fd: usize, mode: usize, offset: usize, len: usize) -> SysResult {
         debug!(
             "sys_fallocate @ fd: {}, mode: {:#x}, offset: {}, len: {}",
