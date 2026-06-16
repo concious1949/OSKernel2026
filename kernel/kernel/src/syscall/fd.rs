@@ -18,7 +18,7 @@ use fs::{
 use libc_types::consts::UTIME_NOW;
 use libc_types::epoll::{EpollCtl, EpollEvent, EpollEventType};
 use libc_types::fcntl::{
-    FcntlCmd, OpenFlags, AT_EACCESS, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
+    FcntlCmd, OpenFlags, AT_EACCESS, AT_EMPTY_PATH, AT_FDCWD, AT_REMOVEDIR, AT_SYMLINK_NOFOLLOW,
 };
 use libc_types::ioctl::TermIoctlCmd;
 use libc_types::poll::{PollEvent, PollFd};
@@ -44,6 +44,8 @@ const PIPE2_FLAGS: usize = OpenFlags::NONBLOCK.bits() | OpenFlags::CLOEXEC.bits(
 const CLOSE_RANGE_UNSHARE: usize = 1 << 1;
 const CLOSE_RANGE_CLOEXEC: usize = 1 << 2;
 const CLOSE_RANGE_FLAGS: usize = CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC;
+const FALLOC_FL_KEEP_SIZE: usize = 0x01;
+const FALLOCATE_SUPPORTED_FLAGS: usize = FALLOC_FL_KEEP_SIZE;
 const S_IFMT: usize = 0o170000;
 const S_IFIFO: usize = 0o010000;
 
@@ -383,16 +385,40 @@ impl UserTaskContainer {
         self.sys_unlinkat(AT_FDCWD, path, 0)
     }
 
+    #[cfg(target_arch = "x86_64")]
+    pub fn sys_rmdir(&self, path: UserRef<i8>) -> SysResult {
+        self.sys_unlinkat(AT_FDCWD, path, AT_REMOVEDIR as usize)
+    }
+
     pub fn sys_unlinkat(&self, dir_fd: isize, path: UserRef<i8>, flags: usize) -> SysResult {
         let path = self.read_user_cstr_bounded_len(path, MAX_USER_PATH_LEN)?;
         debug!(
             "sys_unlinkat @ dir_fd: {}, path: {}, flags: {}",
             dir_fd as isize, path, flags
         );
-        let flags = OpenFlags::from_bits_truncate(flags);
-        let file = self.task.fd_open(dir_fd, &path, flags)?;
 
-        file.remove_self()?;
+        if flags & !(AT_REMOVEDIR as usize) != 0 {
+            return Err(Errno::EINVAL);
+        }
+
+        let open_flags = if flags & AT_REMOVEDIR as usize != 0 {
+            OpenFlags::DIRECTORY
+        } else {
+            OpenFlags::RDONLY
+        };
+        let file = self.task.fd_open(dir_fd, &path, open_flags)?;
+
+        if flags & AT_REMOVEDIR as usize != 0 {
+            if file.file_type()? != FileType::Directory {
+                return Err(Errno::ENOTDIR);
+            }
+            file.rmdir_self()?;
+        } else {
+            if file.file_type()? == FileType::Directory {
+                return Err(Errno::EISDIR);
+            }
+            file.remove_self()?;
+        }
         Ok(0)
     }
 
@@ -1236,6 +1262,37 @@ impl UserTaskContainer {
         }
         let file = self.task.get_fd(fields).ok_or(Errno::EINVAL)?;
         file.truncate(len)?;
+        Ok(0)
+    }
+
+    pub fn sys_fallocate(&self, fd: usize, mode: usize, offset: usize, len: usize) -> SysResult {
+        debug!(
+            "sys_fallocate @ fd: {}, mode: {:#x}, offset: {}, len: {}",
+            fd, mode, offset, len
+        );
+
+        if mode & !FALLOCATE_SUPPORTED_FLAGS != 0 || len == 0 {
+            return Err(Errno::EINVAL);
+        }
+        let signed_offset = offset as isize;
+        let signed_len = len as isize;
+        if signed_offset < 0 || signed_len < 0 {
+            return Err(Errno::EINVAL);
+        }
+        let end = signed_offset.checked_add(signed_len).ok_or(Errno::EFBIG)? as usize;
+        if end > isize::MAX as usize {
+            return Err(Errno::EFBIG);
+        }
+
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        let flags = *file.flags.lock();
+        if !flags.intersects(OpenFlags::WRONLY | OpenFlags::RDWR) {
+            return Err(Errno::EBADF);
+        }
+
+        if mode & FALLOC_FL_KEEP_SIZE == 0 && end > file.file_size()? {
+            file.truncate(end)?;
+        }
         Ok(0)
     }
 

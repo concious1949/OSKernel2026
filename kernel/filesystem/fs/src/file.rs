@@ -97,6 +97,11 @@ impl File {
         dir.remove(&self.path_buf.filename())
     }
 
+    pub fn rmdir_self(&self) -> VfsResult<()> {
+        let dir = Self::open(self.path_buf.dir(), OpenFlags::DIRECTORY)?;
+        dir.rmdir(&self.path_buf.filename())
+    }
+
     pub fn get_bare_file(&self) -> Arc<dyn INodeInterface> {
         self.inner.clone()
     }

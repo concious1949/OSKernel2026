@@ -438,7 +438,7 @@ impl UserTaskContainer {
             | Sysno::mincore => self.sys_memory_policy_noop(),
             Sysno::exit_group => self.sys_exit_group(args[0]),
             Sysno::ftruncate => self.sys_ftruncate(args[0], args[1]),
-            Sysno::fallocate => Ok(0),
+            Sysno::fallocate => self.sys_fallocate(args[0], args[1], args[2], args[3]),
             Sysno::shmget => self.sys_shmget(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmat => self.sys_shmat(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmctl => self.sys_shmctl(args[0] as _, args[1] as _, args[2] as _),
@@ -593,7 +593,9 @@ impl UserTaskContainer {
             #[cfg(target_arch = "x86_64")]
             Sysno::pipe => self.sys_pipe2(args[0].into(), 0),
             #[cfg(target_arch = "x86_64")]
-            Sysno::unlink | Sysno::rmdir => self.sys_unlink(args[0].into()),
+            Sysno::unlink => self.sys_unlink(args[0].into()),
+            #[cfg(target_arch = "x86_64")]
+            Sysno::rmdir => self.sys_rmdir(args[0].into()),
             #[cfg(target_arch = "x86_64")]
             Sysno::poll => self.sys_poll(args[0].into(), args[1], args[2] as _).await,
             #[cfg(target_arch = "x86_64")]
