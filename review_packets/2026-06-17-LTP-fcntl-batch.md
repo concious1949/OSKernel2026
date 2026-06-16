@@ -22,7 +22,7 @@ Root cause:
 
 Out of scope:
 
-- `fcntl07/_64` still exits 139 in children after exec; this is a separate close-on-exec/exec path issue.
+- At the time of this `fcntl01/02` batch, `fcntl07/_64` still exited 139 in children after exec; it is covered by the later `fcntl07` batch.
 - record locks, leases, and higher `fcntl` cases remain untouched.
 
 ## Evidence

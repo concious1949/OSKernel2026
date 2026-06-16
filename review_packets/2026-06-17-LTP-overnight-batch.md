@@ -49,11 +49,12 @@ a51995c LTP batch: add getpriority syscall
 | lchown02 | current batch | `lchown02` errno/permission matrix | `0 -> 1 returned0` | `+1` |
 | fchdir03 | current batch | `fchdir03` directory search permission after `seteuid(nobody)` | `0 -> 1 returned0` | `+1` |
 | truncate03 | current batch | `truncate03`, `truncate03_64` path errno matrix | `0 -> 2 returned0` | `+2` |
+| fcntl07 | current batch | `fcntl07`, `fcntl07_64` close-on-exec through exec | `0 -> 2 returned0` | `+2` |
 
 Targeted mini-bucket total:
 
 ```text
-+36 returned0 across focused slices
++38 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -84,16 +85,17 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-lchown02-batch.md`
 - `review_packets/2026-06-17-LTP-fchdir03-batch.md`
 - `review_packets/2026-06-17-LTP-truncate03-batch.md`
+- `review_packets/2026-06-17-LTP-fcntl07-batch.md`
 
-Latest fresh verification after `truncate03`:
+Latest fresh verification after `fcntl07`:
 
 ```text
-.codex-logs/cargo-fmt-truncate03-20260617.log
-.codex-logs/force-make-truncate03-20260617.log
-.codex-logs/la-musl-truncate03-only-green-20260617.log
-.codex-logs/la-musl-truncate03-regress-20260617.log
-.codex-logs/basic-rv-basic-only-truncate03-20260617.log
-.codex-logs/basic-la-basic-only-truncate03-20260617.log
+.codex-logs/cargo-fmt-fcntl07-20260617.log
+.codex-logs/force-make-fcntl07-20260617.log
+.codex-logs/la-musl-fcntl07-green-20260617.log
+.codex-logs/la-musl-fcntl01-02-07-regress-20260617.log
+.codex-logs/basic-rv-basic-only-fcntl07-20260617.log
+.codex-logs/basic-la-basic-only-fcntl07-20260617.log
 ```
 
 Build ABI evidence:
@@ -113,7 +115,6 @@ Cheap / contained:
 Medium:
 
 - `ftruncate03*`: fd permission/socket/space errno matrix. A speculative `ftruncate03` patch was reverted after it did not improve the focused run.
-- `fcntl07*`: close-on-exec / exec fd table path; focused RED needed before changing shared exec behavior.
 
 Expensive / skip unless strategically necessary:
 

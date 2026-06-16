@@ -97,14 +97,6 @@ fn resolve_interpreter(curr_dir: &PathBuf, requested: &str) -> Option<String> {
     })
 }
 
-fn loader_program_arg(path: &str) -> String {
-    if path.starts_with('/') || path.contains('/') {
-        path.to_string()
-    } else {
-        format!("./{}", path)
-    }
-}
-
 fn env_value<'a>(envp: &'a [String], key: &str) -> Option<&'a str> {
     let prefix_len = key.len() + 1;
     envp.iter()
@@ -165,6 +157,18 @@ fn busybox_applet(path: &str) -> Option<&str> {
     APPLETS.iter().any(|applet| *applet == name).then_some(name)
 }
 
+fn close_cloexec_fds(task: &UserTask) {
+    let mut pcb = task.pcb.lock();
+    for fd in pcb.fd_table.iter_mut() {
+        let close_on_exec = fd
+            .as_ref()
+            .is_some_and(|file| file.flags.lock().contains(OpenFlags::CLOEXEC));
+        if close_on_exec {
+            *fd = None;
+        }
+    }
+}
+
 pub fn exec_with_process(
     task: Arc<UserTask>,
     curr_dir: PathBuf,
@@ -189,9 +193,6 @@ pub fn exec_with_process(
 
     let user_task = task.clone();
     let self_exe_path = user_task.pcb.lock().exe_path.clone();
-    user_task.pcb.lock().memset.clear();
-    user_task.page_table.restore();
-    user_task.page_table.change();
 
     // TODO: 运行程序的时候，判断当前的路径
     let path = if exec_path == "/proc/self/exe" {
@@ -249,21 +250,22 @@ pub fn exec_with_process(
             let Some(interp) = interp_path(_data) else {
                 return Err(Errno::ENOEXEC);
             };
-            let Some(loader) = resolve_interpreter(&curr_dir, &interp) else {
+            let program_path = path.path();
+            let Some(loader) = resolve_interpreter(&path.dir(), &interp) else {
                 println!("dynamic interpreter not found: {}", interp);
                 return Err(Errno::ENOENT);
             };
             if loader_trace_enabled() {
                 println!(
                     "loader-trace: PT_INTERP program={} cwd={} interp={} loader={}",
-                    path_string,
+                    program_path,
                     curr_dir.path(),
                     interp,
                     curr_dir.join(loader.as_str()).path()
                 );
             }
             drop(frame_ppn);
-            let mut new_args = vec![loader.clone(), loader_program_arg(&exec_path)];
+            let mut new_args = vec![loader.clone(), program_path];
             new_args.extend(args.into_iter().skip(1));
             return exec_with_process(task, curr_dir, loader, new_args, envp);
         }
@@ -279,6 +281,11 @@ pub fn exec_with_process(
         .mul(PAGE_SIZE);
 
     let base = elf.relocate(USER_DYN_ADDR).unwrap_or(0);
+    close_cloexec_fds(&user_task);
+    user_task.pcb.lock().memset.clear();
+    user_task.page_table.restore();
+    user_task.page_table.change();
+
     init_task_stack(
         user_task.clone(),
         args,

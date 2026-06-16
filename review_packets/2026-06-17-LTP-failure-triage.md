@@ -56,7 +56,7 @@ Exit-code buckets:
 | `fchdir01`, `fchdir02` | `fchdir()` returned `ENOSYS`; invalid fd expected `EBADF` | missing `fchdir` dispatch and fd target validation | ★ | fixed in current fchdir batch, targeted `0 -> 2 returned0` |
 | `fchdir03` | `fchdir()` should fail with `EACCES` for a directory without search permission after seteuid | directory permission/search checks | ● | fixed in fchdir03 batch, targeted `0 -> 1 returned0`; `fchdir01`-`fchdir03` regression `3 -> 3 returned0` |
 | `fcntl01*`, `fcntl02*` | `F_DUPFD` ignored minimum fd; `F_SETFL` dropped access mode bits | fd allocation and status flag semantics | ★ | fixed in current fcntl batch, targeted `0 -> 4 returned0` |
-| `fcntl07*` | child exits 139 while checking close-on-exec across regular/pipe/fifo fds | close-on-exec / exec fd table path | ● / ✗ | candidate only after focused RED; broader than `fcntl01` |
+| `fcntl07*` | child exited 139 while checking close-on-exec across regular/pipe/fifo fds; `execlp()` fallback could destroy the old image before returning `ENOENT`, loader lookup used the wrong base, and exec did not close `FD_CLOEXEC` descriptors | close-on-exec / exec image switch and loader path | ● | fixed in fcntl07 batch, targeted `0 -> 2 returned0`; `fcntl01/02/07` regression `6 -> 6 returned0` |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
 | `getpriority01`, `getpriority02` | `getpriority()` returned `ENOSYS`; valid current process/group/user expected nice `0`, invalid `which` expected `EINVAL`, negative `who` expected `ESRCH` | missing `getpriority` dispatch and Linux raw syscall return convention | ★ | fixed in current getpriority batch, targeted `0 -> 2 returned0` |
 | `getsid01`, `getsid02` | `getsid()` returned `ENOSYS`; current parent/child session ids should match, unused pid should return `ESRCH` | missing `getsid` dispatch; no explicit session field, but current parent-chain `setsid` model is enough for this slice | ★ | fixed in current getsid batch, targeted `0 -> 2 returned0` |
@@ -74,4 +74,3 @@ Exit-code buckets:
 ## Next cheap / medium queue
 
 1. `ftruncate03*` errno matrix, if it can be contained.
-2. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.
