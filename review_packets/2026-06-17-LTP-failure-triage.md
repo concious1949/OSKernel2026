@@ -54,7 +54,7 @@ Exit-code buckets:
 | `lchown02` | non-root ownership change, missing directory search permission, non-directory path prefix, and empty-path errno mismatches | chown-family permission/path errno matrix | ● | fixed in lchown02 batch, targeted `0 -> 1 returned0` |
 | `lchown03*` | remaining lchown device cases | lchown device setup | ✗ | remaining; device-acquisition flavored |
 | `fchdir01`, `fchdir02` | `fchdir()` returned `ENOSYS`; invalid fd expected `EBADF` | missing `fchdir` dispatch and fd target validation | ★ | fixed in current fchdir batch, targeted `0 -> 2 returned0` |
-| `fchdir03` | `fchdir()` should fail with `EACCES` for a directory without search permission after seteuid | directory permission/search checks | ● | remaining; out of scope for fd-routing batch |
+| `fchdir03` | `fchdir()` should fail with `EACCES` for a directory without search permission after seteuid | directory permission/search checks | ● | fixed in fchdir03 batch, targeted `0 -> 1 returned0`; `fchdir01`-`fchdir03` regression `3 -> 3 returned0` |
 | `fcntl01*`, `fcntl02*` | `F_DUPFD` ignored minimum fd; `F_SETFL` dropped access mode bits | fd allocation and status flag semantics | ★ | fixed in current fcntl batch, targeted `0 -> 4 returned0` |
 | `fcntl07*` | child exits 139 while checking close-on-exec across regular/pipe/fifo fds | close-on-exec / exec fd table path | ● / ✗ | candidate only after focused RED; broader than `fcntl01` |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
@@ -73,6 +73,4 @@ Exit-code buckets:
 ## Next cheap / medium queue
 
 1. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
-2. `fchdir03` directory search permission after uid/gid changes, if focused RED
-   confirms it can reuse the chown-family permission helper shape.
-3. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.
+2. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.

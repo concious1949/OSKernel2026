@@ -14,7 +14,7 @@ use libc_types::{
     resource::Rusage,
     sched::CloneFlags,
     signal::SignalNum,
-    types::{TimeSpec, TimeVal},
+    types::{Stat, StatMode, TimeSpec, TimeVal},
 };
 use log::{debug, warn};
 use polyhal::timer::{current_time, get_freq};
@@ -27,28 +27,47 @@ impl UserTaskContainer {
         self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
     }
 
-    pub fn sys_chdir(&self, path_ptr: UserRef<i8>) -> SysResult {
-        let path = self.read_user_cstr_bounded(path_ptr)?;
-        debug!("sys_chdir @ path: {}", path);
-        let new_dir = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
-        match new_dir.file_type()? {
+    fn cwd_search_allowed(&self, directory: &File) -> Result<bool, Errno> {
+        let credentials = self.task.pcb.lock().credentials;
+        if credentials.euid == 0 {
+            return Ok(true);
+        }
+
+        let mut stat = Stat::default();
+        directory.stat(&mut stat)?;
+        let mode = stat.mode.bits();
+        Ok(if credentials.euid == stat.uid {
+            mode & StatMode::OWNER_EXEC.bits() != 0
+        } else if credentials.egid == stat.gid {
+            mode & StatMode::GROUP_EXEC.bits() != 0
+        } else {
+            mode & StatMode::OTHER_EXEC.bits() != 0
+        })
+    }
+
+    fn set_current_directory(&self, directory: File) -> SysResult {
+        match directory.file_type()? {
             fs::FileType::Directory => {
-                self.task.pcb.lock().curr_dir = new_dir;
+                if !self.cwd_search_allowed(&directory)? {
+                    return Err(Errno::EACCES);
+                }
+                self.task.pcb.lock().curr_dir = directory;
                 Ok(0)
             }
             _ => Err(Errno::ENOTDIR),
         }
     }
 
+    pub fn sys_chdir(&self, path_ptr: UserRef<i8>) -> SysResult {
+        let path = self.read_user_cstr_bounded(path_ptr)?;
+        debug!("sys_chdir @ path: {}", path);
+        let new_dir = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
+        self.set_current_directory(new_dir)
+    }
+
     pub fn sys_fchdir(&self, fd: usize) -> SysResult {
         let new_dir = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
-        match new_dir.file_type()? {
-            fs::FileType::Directory => {
-                self.task.pcb.lock().curr_dir = new_dir.as_ref().clone();
-                Ok(0)
-            }
-            _ => Err(Errno::ENOTDIR),
-        }
+        self.set_current_directory(new_dir.as_ref().clone())
     }
 
     pub fn sys_chroot(&self, path_ptr: UserRef<i8>) -> SysResult {

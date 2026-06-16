@@ -47,11 +47,12 @@ a51995c LTP batch: add getpriority syscall
 | getpgid | current batch | `getpgid01`, `getpgid02` | `0 -> 2 returned0` | `+2` |
 | chown metadata | current batch | `chown05`, `fchown05`, `lchown01`, `fchownat02`, `chown03`, `fchown03` | `0 -> 6 returned0` | `+6` |
 | lchown02 | current batch | `lchown02` errno/permission matrix | `0 -> 1 returned0` | `+1` |
+| fchdir03 | current batch | `fchdir03` directory search permission after `seteuid(nobody)` | `0 -> 1 returned0` | `+1` |
 
 Targeted mini-bucket total:
 
 ```text
-+33 returned0 across focused slices
++34 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -80,16 +81,17 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-getpgid-batch.md`
 - `review_packets/2026-06-17-LTP-chown-metadata-batch.md`
 - `review_packets/2026-06-17-LTP-lchown02-batch.md`
+- `review_packets/2026-06-17-LTP-fchdir03-batch.md`
 
-Latest fresh verification after `lchown02`:
+Latest fresh verification after `fchdir03`:
 
 ```text
-.codex-logs/cargo-fmt-lchown02-20260617.log
-.codex-logs/force-make-lchown02-20260617.log
-.codex-logs/la-musl-lchown02-green-20260617.log
-.codex-logs/la-musl-chown-meta-regress-lchown02-20260617.log
-.codex-logs/basic-rv-basic-only-lchown02-20260617.log
-.codex-logs/basic-la-basic-only-lchown02-20260617.log
+.codex-logs/cargo-fmt-fchdir03-20260617.log
+.codex-logs/force-make-fchdir03-20260617.log
+.codex-logs/la-musl-fchdir03-green-20260617.log
+.codex-logs/la-musl-fchdir01-03-regress-fchdir03-20260617.log
+.codex-logs/basic-rv-basic-only-fchdir03-20260617.log
+.codex-logs/basic-la-basic-only-fchdir03-20260617.log
 ```
 
 Build ABI evidence:
@@ -104,7 +106,6 @@ Flags: 0x1, RVC, soft-float ABI
 
 Cheap / contained:
 
-- `fchdir03`: directory search permission after uid/gid changes.
 - Small errno-matrix syscall cases only when focused RED proves a narrow missing dispatch or flag check.
 
 Medium:
