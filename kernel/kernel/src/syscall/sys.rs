@@ -2,11 +2,11 @@ use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use core::sync::atomic::{AtomicU64, Ordering};
 use executor::tid2task;
-use fs::file::File;
+use fs::{file::File, pathbuf::PathBuf};
 use libc_types::{
     fcntl::{OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW},
     resource::Rlimit,
-    types::StatMode,
+    types::{Stat, StatMode},
     utsname::UTSname,
 };
 use log::{debug, warn};
@@ -358,10 +358,95 @@ impl UserTaskContainer {
         Ok(0)
     }
 
+    fn directory_search_allowed(stat: &Stat, euid: u32, egid: u32) -> bool {
+        if euid == 0 {
+            return true;
+        }
+
+        let mode = stat.mode.bits();
+        if euid == stat.uid {
+            mode & StatMode::OWNER_EXEC.bits() != 0
+        } else if egid == stat.gid {
+            mode & StatMode::GROUP_EXEC.bits() != 0
+        } else {
+            mode & StatMode::OTHER_EXEC.bits() != 0
+        }
+    }
+
+    fn chown_prefix_start(&self, dir_fd: isize, path: &str) -> Result<PathBuf, Errno> {
+        if path.starts_with('/') {
+            return Ok(PathBuf::empty());
+        }
+        if dir_fd == AT_FDCWD {
+            return Ok(self.task.pcb.lock().curr_dir.path_buf());
+        }
+
+        let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
+        if base.file_type()? != FileType::Directory {
+            return Err(Errno::ENOTDIR);
+        }
+        Ok(base.path_buf())
+    }
+
+    fn ensure_lchown_path_prefix(
+        &self,
+        dir_fd: isize,
+        path: &str,
+        euid: u32,
+        egid: u32,
+    ) -> Result<(), Errno> {
+        let mut prefix = self.chown_prefix_start(dir_fd, path)?;
+
+        let mut components = path
+            .split('/')
+            .filter(|component| !component.is_empty() && *component != ".")
+            .peekable();
+        while let Some(component) = components.next() {
+            if components.peek().is_none() {
+                break;
+            }
+
+            prefix = prefix.join(component);
+            let directory = File::open(prefix.clone(), OpenFlags::RDONLY)?;
+            let mut stat = Stat::default();
+            directory.stat(&mut stat)?;
+            if FileType::from(StatMode::from_bits_truncate(stat.mode.bits())) != FileType::Directory
+            {
+                return Err(Errno::ENOTDIR);
+            }
+            if !Self::directory_search_allowed(&stat, euid, egid) {
+                return Err(Errno::EACCES);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn ensure_lchown_allowed(file: &File, euid: u32) -> Result<(), Errno> {
+        if euid == 0 {
+            return Ok(());
+        }
+
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+        if stat.uid == euid {
+            Ok(())
+        } else {
+            Err(Errno::EPERM)
+        }
+    }
+
     pub fn sys_lchown(&self, path_ptr: UserRef<i8>, uid: u32, gid: u32) -> SysResult {
         let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
-        let path = self.task.fd_resolve(AT_FDCWD, &path)?;
-        let file = File::open(path, OpenFlags::RDONLY)?;
+        if path.is_empty() {
+            return Err(Errno::ENOENT);
+        }
+
+        let credentials = self.task.pcb.lock().credentials;
+        self.ensure_lchown_path_prefix(AT_FDCWD, &path, credentials.euid, credentials.egid)?;
+        let resolved_path = self.task.fd_resolve(AT_FDCWD, &path)?;
+        let file = File::open(resolved_path, OpenFlags::RDONLY)?;
+        Self::ensure_lchown_allowed(&file, credentials.euid)?;
         file.chown(uid, gid)?;
         Ok(0)
     }
@@ -393,12 +478,12 @@ impl UserTaskContainer {
             return Ok(0);
         }
 
-        if !path.starts_with('/') && dir_fd != AT_FDCWD {
-            let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
-            if base.file_type()? != FileType::Directory {
-                return Err(Errno::ENOTDIR);
-            }
+        if path.is_empty() {
+            return Err(Errno::ENOENT);
         }
+
+        let credentials = self.task.pcb.lock().credentials;
+        self.ensure_lchown_path_prefix(dir_fd, &path, credentials.euid, credentials.egid)?;
 
         let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
             let path = self.task.fd_resolve(dir_fd, &path)?;
@@ -406,6 +491,7 @@ impl UserTaskContainer {
         } else {
             self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?
         };
+        Self::ensure_lchown_allowed(&file, credentials.euid)?;
         file.chown(uid, gid)?;
         Ok(0)
     }
