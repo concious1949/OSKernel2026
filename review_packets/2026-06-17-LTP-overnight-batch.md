@@ -42,11 +42,12 @@ a51995c LTP batch: add getpriority syscall
 | fchdir | `26c59a4` | `fchdir01`, `fchdir02`; `fchdir03` remains permission-check work | `0 -> 2 returned0` in a 3-case slice | `+2` |
 | getpriority | `a51995c` | `getpriority01`, `getpriority02` | `0 -> 2 returned0` | `+2` |
 | getsid | `d955936` | `getsid01`, `getsid02` | `0 -> 2 returned0` | `+2` |
+| ramfs rmdir | current batch | `ftest02`, `ftest06` | `0 -> 2 returned0` | `+2` |
 
 Targeted mini-bucket total:
 
 ```text
-+22 returned0 across focused slices
++24 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -71,15 +72,16 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-fchdir-batch.md`
 - `review_packets/2026-06-17-LTP-getpriority-batch.md`
 - `review_packets/2026-06-17-LTP-getsid-batch.md`
+- `review_packets/2026-06-17-LTP-ramfs-rmdir-batch.md`
 
-Latest fresh verification after `getsid`:
+Latest fresh verification after `ramfs-rmdir`:
 
 ```text
-.codex-logs/cargo-fmt-getsid-20260617.log
-.codex-logs/force-make-getsid-20260617.log
-.codex-logs/la-musl-getsid01-02-green-20260617.log
-.codex-logs/basic4-rv-basic-only-getsid-20260617.log
-.codex-logs/basic4-la-basic-only-getsid-20260617.log
+.codex-logs/cargo-fmt-ramfs-rmdir-20260617.log
+.codex-logs/force-make-ramfs-rmdir-20260617.log
+.codex-logs/la-musl-ftest02-06-green-20260617.log
+.codex-logs/basic4-rv-basic-only-ramfs-rmdir-20260617.log
+.codex-logs/basic4-la-basic-only-ramfs-rmdir-20260617.log
 ```
 
 Build ABI evidence:
@@ -94,7 +96,6 @@ Flags: 0x1, RVC, soft-float ABI
 
 Cheap / contained:
 
-- `ftest02`, `ftest06`: rmdir/filesystem semantics, only with tight RED/GREEN.
 - `fchdir03`: directory search permission after uid/gid changes.
 - Small errno-matrix syscall cases only when focused RED proves a narrow missing dispatch or flag check.
 

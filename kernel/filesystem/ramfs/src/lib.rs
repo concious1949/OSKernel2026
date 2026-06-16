@@ -199,20 +199,20 @@ impl INodeInterface for RamDir {
     }
 
     fn rmdir(&self, name: &str) -> VfsResult<()> {
-        // TODO: identify whether the dir is empty(through metadata.childrens)
-        // return DirectoryNotEmpty if not empty.
-        let len = self
-            .inner
-            .children
-            .lock()
-            .extract_if(.., |x| match x {
-                FileContainer::Dir(x) => x.name == name,
-                _ => false,
-            })
-            .count();
-        match len > 0 {
-            true => Ok(()),
-            false => Err(Errno::ENOENT),
+        let mut children = self.inner.children.lock();
+        let Some(index) = children
+            .iter()
+            .position(|entry| matches!(entry, FileContainer::Dir(dir) if dir.name == name))
+        else {
+            return Err(Errno::ENOENT);
+        };
+
+        match &children[index] {
+            FileContainer::Dir(dir) if !dir.children.lock().is_empty() => Err(Errno::ENOTEMPTY),
+            _ => {
+                children.remove(index);
+                Ok(())
+            }
         }
     }
 
