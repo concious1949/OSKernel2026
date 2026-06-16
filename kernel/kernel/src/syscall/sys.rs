@@ -1,6 +1,7 @@
 use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use core::sync::atomic::{AtomicU64, Ordering};
+use executor::tid2task;
 use libc_types::{
     fcntl::{OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW},
     resource::Rlimit,
@@ -446,8 +447,17 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    pub fn sys_getpgid(&self) -> SysResult {
-        Ok(0)
+    pub fn sys_getpgid(&self, pid: usize) -> SysResult {
+        let pid = pid as isize;
+        if pid < 0 {
+            return Err(Errno::ESRCH);
+        }
+
+        match pid as usize {
+            0 => Ok(0),
+            1 => Ok(1),
+            pid => tid2task(pid).map(|_| 0).ok_or(Errno::ESRCH),
+        }
     }
 
     pub fn sys_setpgid(&self, _pid: usize, _pgid: usize) -> SysResult {

@@ -324,7 +324,7 @@ impl UserTaskContainer {
             | Sysno::listxattr
             | Sysno::llistxattr
             | Sysno::flistxattr => self.sys_xattr_empty(),
-            Sysno::getpgid => self.sys_getpgid(),
+            Sysno::getpgid => self.sys_getpgid(args[0]),
             Sysno::personality => self.sys_personality(args[0]),
             Sysno::ioctl => {
                 self.sys_ioctl(

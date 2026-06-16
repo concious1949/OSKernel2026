@@ -19,6 +19,7 @@ la-musl: attempted 2820 of 2820 cases, 173 returned 0
 
 ```text
 d955936 LTP batch: add getsid syscall
+be690a3 LTP batch: reject non-empty ramfs rmdir
 a51995c LTP batch: add getpriority syscall
 26c59a4 LTP batch: add fd-based chdir
 942b498 LTP batch: validate fchownat lookup flags
@@ -42,12 +43,13 @@ a51995c LTP batch: add getpriority syscall
 | fchdir | `26c59a4` | `fchdir01`, `fchdir02`; `fchdir03` remains permission-check work | `0 -> 2 returned0` in a 3-case slice | `+2` |
 | getpriority | `a51995c` | `getpriority01`, `getpriority02` | `0 -> 2 returned0` | `+2` |
 | getsid | `d955936` | `getsid01`, `getsid02` | `0 -> 2 returned0` | `+2` |
-| ramfs rmdir | current batch | `ftest02`, `ftest06` | `0 -> 2 returned0` | `+2` |
+| ramfs rmdir | `be690a3` | `ftest02`, `ftest06` | `0 -> 2 returned0` | `+2` |
+| getpgid | current batch | `getpgid01`, `getpgid02` | `0 -> 2 returned0` | `+2` |
 
 Targeted mini-bucket total:
 
 ```text
-+24 returned0 across focused slices
++26 returned0 across focused slices
 ```
 
 Additional no-code finding:
@@ -73,15 +75,16 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-getpriority-batch.md`
 - `review_packets/2026-06-17-LTP-getsid-batch.md`
 - `review_packets/2026-06-17-LTP-ramfs-rmdir-batch.md`
+- `review_packets/2026-06-17-LTP-getpgid-batch.md`
 
-Latest fresh verification after `ramfs-rmdir`:
+Latest fresh verification after `getpgid`:
 
 ```text
-.codex-logs/cargo-fmt-ramfs-rmdir-20260617.log
-.codex-logs/force-make-ramfs-rmdir-20260617.log
-.codex-logs/la-musl-ftest02-06-green-20260617.log
-.codex-logs/basic4-rv-basic-only-ramfs-rmdir-20260617.log
-.codex-logs/basic4-la-basic-only-ramfs-rmdir-20260617.log
+.codex-logs/cargo-fmt-getpgid-20260617.log
+.codex-logs/force-make-getpgid-20260617.log
+.codex-logs/la-musl-getpgid01-02-green-20260617.log
+.codex-logs/basic4-rv-basic-only-getpgid-20260617.log
+.codex-logs/basic4-la-basic-only-getpgid-20260617.log
 ```
 
 Build ABI evidence:
