@@ -57,9 +57,11 @@ Exit-code buckets:
 | `fcntl07*` | child exits 139 while checking close-on-exec across regular/pipe/fifo fds | close-on-exec / exec fd table path | ● / ✗ | candidate only after focused RED; broader than `fcntl01` |
 | `fcntl11*`, `fcntl14*`, `fcntl17*`..`fcntl32*` | exit 5 | record locks / leases | ✗ / high ● | skip until higher ROI |
 | `getpriority01`, `getpriority02` | `getpriority()` returned `ENOSYS`; valid current process/group/user expected nice `0`, invalid `which` expected `EINVAL`, negative `who` expected `ESRCH` | missing `getpriority` dispatch and Linux raw syscall return convention | ★ | fixed in current getpriority batch, targeted `0 -> 2 returned0` |
+| `getsid01`, `getsid02` | `getsid()` returned `ENOSYS`; current parent/child session ids should match, unused pid should return `ESRCH` | missing `getsid` dispatch; no explicit session field, but current parent-chain `setsid` model is enough for this slice | ★ | fixed in current getsid batch, targeted `0 -> 2 returned0` |
 | `ftest01`, `ftest03`, `ftest05`, `ftest07`, `truncate02*` | path-based `truncate()` returned `ENOSYS` | missing `Sysno::truncate` dispatch and path truncate handler | ★ | fixed in current truncate batch, targeted `2 -> 8 returned0` across 12-case slice |
 | `truncate03*`, `ftruncate03*` | permission/path errno matrix still mismatched after `truncate()` dispatch | truncate/ftruncate errno semantics | ● | remaining candidate; do separately from ENOSYS dispatch batch |
-| `ftest02`, `ftest04`, `ftest06`, `ftest08` | non-empty `rmdir` / filesystem semantics | rmdir behavior | ● | candidate, filesystem semantics risk |
+| `ftest02`, `ftest06` | non-empty `rmdir` / filesystem semantics | rmdir behavior | ● | candidate, filesystem semantics risk |
+| `ftest04`, `ftest08` | prior baseline failure no longer reproduces in focused current-tree run | already green on current tree | ★ | no code change; focused `la-musl` run returned `2 -> 2 returned0` |
 | exit-127 bucket | many `unknown command: ltp/testcases/bin/...` | executable format / script / missing interpreter / unsupported test assets depending case | ✗ / mixed | not cheap; classify sub-buckets later |
 | cgroup / namespace cases | exit 1/2/32/36/127 across `cgroup*`, `cpuacct*`, `cpuctl*`, `userns*`, `unshare*` | cgroup / namespace unsupported | ✗ | red-line skip for overnight batch |
 | network stress/script family | `gre*.sh`, `icmp*`, `tcp*`, `udp*`, many 127/139 | network stack and script execution path | ✗ | skip unless reach wall requires quarantine/root fix |
@@ -68,6 +70,6 @@ Exit-code buckets:
 ## Next cheap / medium queue
 
 1. `truncate03*` / `ftruncate03*` errno matrix, if it can be contained.
-2. `ftest02/04/06/08` rmdir semantics only with tight RED/GREEN.
+2. `ftest02/06` rmdir semantics only with tight RED/GREEN.
 3. chown/lchown/fchownat if stat uid/gid behavior is easy to make consistent.
 4. `fcntl07*` close-on-exec child 139, only after focused RED and exec-path review.

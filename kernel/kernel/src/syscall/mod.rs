@@ -473,6 +473,7 @@ impl UserTaskContainer {
             Sysno::getpeername => {
                 self.sys_getpeername(args[0] as _, args[1].into(), args[2].into())
             }
+            Sysno::getsid => self.sys_getsid(args[0]),
             Sysno::setsid => self.sys_setsid(),
             Sysno::shutdown => self.sys_shutdown(args[0] as _, args[1] as _),
             Sysno::sched_getparam => self.sys_sched_getparam(args[0] as _, args[1] as _),

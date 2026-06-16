@@ -329,6 +329,29 @@ impl UserTaskContainer {
             .unwrap_or(1))
     }
 
+    pub fn sys_getsid(&self, pid: usize) -> SysResult {
+        let mut task = if pid == 0 {
+            self.task.clone()
+        } else {
+            tid2task(pid)
+                .and_then(|task| task.downcast_arc::<UserTask>().ok())
+                .ok_or(Errno::ESRCH)?
+        };
+
+        loop {
+            let parent = {
+                let parent = task.parent.read();
+                parent.upgrade()
+            };
+            let Some(parent) = parent else {
+                break;
+            };
+            task = parent;
+        }
+
+        Ok(task.process_id)
+    }
+
     /// sys_gettid() 获取线程 id.
     /// need to write correct clone and thread_clone for pthread.
     pub fn sys_gettid(&self) -> SysResult {
