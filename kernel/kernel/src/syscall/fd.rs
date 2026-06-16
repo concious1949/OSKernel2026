@@ -861,9 +861,12 @@ impl UserTaskContainer {
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         debug!("[task {}] fcntl: {:?}", self.tid, cmd);
         match cmd {
-            FcntlCmd::DUPFD => self.sys_dup(fd),
+            FcntlCmd::DUPFD => {
+                let fd_dst = self.task.alloc_fd_at_or_above(arg).ok_or(Errno::EMFILE)?;
+                self.dup_fd(fd, fd_dst, 0)
+            }
             FcntlCmd::DUPFDCLOEXEC => {
-                let fd_dst = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
+                let fd_dst = self.task.alloc_fd_at_or_above(arg).ok_or(Errno::EMFILE)?;
                 self.dup_fd(fd, fd_dst, OpenFlags::CLOEXEC.bits())
             }
             FcntlCmd::GETFD => Ok(file.flags.lock().contains(OpenFlags::CLOEXEC) as usize),
@@ -879,8 +882,8 @@ impl UserTaskContainer {
             FcntlCmd::GETFL => Ok(file.flags.lock().bits()),
             FcntlCmd::SETFL => {
                 let mut flags = file.flags.lock();
-                let fd_flags = *flags & OpenFlags::CLOEXEC;
-                *flags = OpenFlags::from_bits_truncate(arg) | fd_flags;
+                let preserved = *flags & (OpenFlags::ACCMODE | OpenFlags::CLOEXEC);
+                *flags = preserved | (OpenFlags::from_bits_truncate(arg) & !OpenFlags::ACCMODE);
                 Ok(0)
             }
             FcntlCmd::GETPIPESZ => {

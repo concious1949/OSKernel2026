@@ -655,6 +655,27 @@ impl UserTask {
         }
     }
 
+    pub fn alloc_fd_at_or_above(&self, min_fd: usize) -> Option<usize> {
+        let mut pcb = self.pcb.lock();
+        if min_fd >= pcb.rlimits[7] {
+            return None;
+        }
+
+        for index in min_fd..pcb.fd_table.len() {
+            if pcb.fd_table[index].is_none() {
+                return Some(index);
+            }
+        }
+
+        while pcb.fd_table.len() <= min_fd {
+            if pcb.fd_table.len() >= pcb.rlimits[7] {
+                return None;
+            }
+            pcb.fd_table.push(None);
+        }
+        Some(min_fd)
+    }
+
     pub fn fd_open(&self, fd: isize, filename: &str, flags: OpenFlags) -> VfsResult<File> {
         let path = self.fd_resolve(fd, filename)?;
         File::open(path, flags)
