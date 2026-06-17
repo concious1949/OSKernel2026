@@ -48,7 +48,7 @@ pub fn build_devfs() -> Arc<DevFS> {
                 Arc::new(devfs::Sdx::new(
                     if block_count > 1 { 1 } else { usize::MAX },
                     mount_test_scratch,
-                    umount_ext4,
+                    umount_test_scratch,
                 )),
             );
         }
@@ -71,6 +71,11 @@ fn mount_test_scratch(device_id: usize, path: &str) -> Result<(), Errno> {
 fn mount_ext4(device_id: usize, path: &str) -> Result<(), Errno> {
     mount_fs(Ext4FileSystem::new(device_id), path);
     Ok(())
+}
+
+#[cfg(root_fs = "ext4")]
+fn umount_test_scratch(_device_id: usize, path: &str) -> Result<(), Errno> {
+    dentry::umount(path.into())
 }
 
 #[cfg(root_fs = "ext4")]

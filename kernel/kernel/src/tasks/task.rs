@@ -41,9 +41,34 @@ use vfscore::VfsResult;
 
 pub type FutexTable = BTreeMap<usize, Vec<usize>>;
 
+#[derive(Clone, Copy)]
+pub struct Credentials {
+    pub ruid: u32,
+    pub euid: u32,
+    pub suid: u32,
+    pub rgid: u32,
+    pub egid: u32,
+    pub sgid: u32,
+}
+
+impl Credentials {
+    pub const fn root() -> Self {
+        Self {
+            ruid: 0,
+            euid: 0,
+            suid: 0,
+            rgid: 0,
+            egid: 0,
+            sgid: 0,
+        }
+    }
+}
+
 pub struct ProcessControlBlock {
     pub memset: MemSet,
     pub fd_table: FileTable,
+    pub credentials: Credentials,
+    pub root_dir: PathBuf,
     pub curr_dir: File,
     pub exe_path: String,
     pub heap: usize,
@@ -197,11 +222,14 @@ impl UserTask {
         let memset = MemSet::new(vec![]);
 
         let curr_dir = Self::open_initial_cwd(&work_dir);
+        let root_dir = PathBuf::empty();
         const SIGACTION: SigAction = SigAction::empty();
 
         let inner = ProcessControlBlock {
             memset,
             fd_table: FileTable::new(),
+            credentials: Credentials::root(),
+            root_dir,
             curr_dir,
             exe_path: String::new(),
             heap: 0,
@@ -485,9 +513,11 @@ impl UserTask {
         let mut new_pcb = new_task.pcb.lock();
         let mut pcb = self.pcb.lock();
         new_pcb.fd_table = pcb.fd_table.clone();
+        new_pcb.credentials = pcb.credentials;
         new_pcb.heap = pcb.heap;
         new_tcb_writer.cx = self.tcb.read().cx.clone();
         new_tcb_writer.cx[TrapFrameArgs::RET] = 0;
+        new_pcb.root_dir = pcb.root_dir.clone();
         new_pcb.curr_dir = pcb.curr_dir.clone();
         new_pcb.exe_path = pcb.exe_path.clone();
         pcb.children.push(new_task.clone());
@@ -497,9 +527,13 @@ impl UserTask {
         // cow fork
         pcb.memset.iter().for_each(|x| {
             let map_area = x.clone();
+            let flags = match x.mtype {
+                MemType::Shared | MemType::ShareFile => MappingFlags::URWX,
+                _ => MappingFlags::URX,
+            };
             map_area.mtrackers.iter().for_each(|x| {
-                new_task.map(x.tracker.0, x.vaddr, MappingFlags::URX);
-                self.map(x.tracker.0, x.vaddr, MappingFlags::URX);
+                new_task.map(x.tracker.0, x.vaddr, flags);
+                self.map(x.tracker.0, x.vaddr, flags);
             });
             new_task.pcb.lock().memset.push(map_area);
         });
@@ -621,6 +655,27 @@ impl UserTask {
         }
     }
 
+    pub fn alloc_fd_at_or_above(&self, min_fd: usize) -> Option<usize> {
+        let mut pcb = self.pcb.lock();
+        if min_fd >= pcb.rlimits[7] {
+            return None;
+        }
+
+        for index in min_fd..pcb.fd_table.len() {
+            if pcb.fd_table[index].is_none() {
+                return Some(index);
+            }
+        }
+
+        while pcb.fd_table.len() <= min_fd {
+            if pcb.fd_table.len() >= pcb.rlimits[7] {
+                return None;
+            }
+            pcb.fd_table.push(None);
+        }
+        Some(min_fd)
+    }
+
     pub fn fd_open(&self, fd: isize, filename: &str, flags: OpenFlags) -> VfsResult<File> {
         let path = self.fd_resolve(fd, filename)?;
         File::open(path, flags)
@@ -629,7 +684,12 @@ impl UserTask {
     #[inline]
     pub fn fd_resolve(&self, fd: isize, filename: &str) -> VfsResult<PathBuf> {
         if filename.starts_with("/") {
-            Ok(filename.into())
+            let root_dir = self.pcb.lock().root_dir.clone();
+            if root_dir.levels() == 0 {
+                Ok(filename.into())
+            } else {
+                Ok(root_dir.join(filename.trim_start_matches('/')))
+            }
         } else {
             let parent = match fd {
                 AT_FDCWD => self.pcb.lock().curr_dir.clone(),

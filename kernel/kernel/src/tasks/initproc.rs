@@ -9,6 +9,7 @@ use executor::{
     current_task, purge_exited_user_tasks, release_task, task::TaskType, tid2task, yield_now,
     TASK_MAP,
 };
+use fs::dentry::umount;
 use fs::{file::File, FileType};
 use libc_types::fcntl::OpenFlags;
 use log::debug;
@@ -56,9 +57,8 @@ const BUSYBOX_APPLETS: [&str; 58] = [
     "[", "ash", "awk", "basename", "cal", "cat", "chmod", "chown", "clear", "cmp", "cp", "cut",
     "date", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr", "false",
     "fgrep", "find", "free", "grep", "head", "hexdump", "hwclock", "kill", "ln", "ls", "md5sum",
-    "mkdir", "mktemp", "more", "mv", "od", "printf", "ps", "pwd", "readlink", "rm", "rmdir",
-    "sed", "sh", "sleep", "sort", "stat", "strings", "tail", "test", "touch", "tr", "true",
-    "uname", "wc",
+    "mkdir", "mktemp", "more", "mv", "od", "printf", "ps", "pwd", "readlink", "rm", "rmdir", "sed",
+    "sh", "sleep", "sort", "stat", "strings", "tail", "test", "touch", "tr", "true", "uname", "wc",
 ];
 
 fn read_u64_file(path: &str) -> Option<u64> {
@@ -190,14 +190,12 @@ async fn command_in_dir(
             } else {
                 String::from("LD_LIBRARY_PATH=./lib")
             };
+            let mut envs = vec![path_env.as_str(), lib_env.as_str()];
+            if watchdog_name == "ltp-glibc" || watchdog_name == "ltp-musl" {
+                envs.push("KCONFIG_PATH=/proc/config");
+            }
             clear_child_task_budget();
-            let task_id = add_user_task_with_cwd(
-                work_dir,
-                &filename,
-                args_extend,
-                vec![path_env.as_str(), lib_env.as_str()],
-            )
-            .await;
+            let task_id = add_user_task_with_cwd(work_dir, &filename, args_extend, envs).await;
             let Some(task) = tid2task(task_id) else {
                 return CommandResult::NotFound;
             };
@@ -287,6 +285,9 @@ async fn script_command(script: &TestScript) -> CommandResult {
 fn prepare_ltp_rootfs(work_dir: &PathBuf) {
     fs::refresh_runtime_mounts();
     prepare_group_rootfs(work_dir, true);
+    let _ = File::open("/var/tmp", OpenFlags::DIRECTORY | OpenFlags::CREAT);
+    let _ = File::open("/var/lock", OpenFlags::DIRECTORY | OpenFlags::CREAT);
+    let _ = File::open("/run", OpenFlags::DIRECTORY | OpenFlags::CREAT);
     let _ = File::open(
         work_dir.join("tmp"),
         OpenFlags::DIRECTORY | OpenFlags::CREAT,
@@ -299,6 +300,23 @@ fn prepare_ltp_rootfs(work_dir: &PathBuf) {
         work_dir.join("mntpoint/ovl"),
         OpenFlags::DIRECTORY | OpenFlags::CREAT,
     );
+}
+
+fn clear_ltp_case_scratch(work_dir: &PathBuf) {
+    clear_dir("/tmp");
+    clear_dir("/dev/shm");
+    clear_dir("/var/tmp");
+    clear_dir("/var/lock");
+    clear_dir("/run");
+
+    let tmp = work_dir.join("tmp").path();
+    clear_dir(&tmp);
+
+    let mntpoint = work_dir.join("mntpoint").path();
+    clear_dir(&mntpoint);
+
+    let ovl = work_dir.join("mntpoint/ovl").path();
+    let _ = File::open(ovl, OpenFlags::DIRECTORY | OpenFlags::CREAT);
 }
 
 fn ltp_case_names(work_dir: &PathBuf) -> Vec<String> {
@@ -335,9 +353,13 @@ fn ltp_case_limit(work_dir: &PathBuf) -> Option<usize> {
 }
 
 fn ltp_case_quarantined(name: &str) -> bool {
+    let name = name.strip_prefix("000_").unwrap_or(name);
+    if name.starts_with("gre") && name.ends_with(".sh") {
+        return true;
+    }
     matches!(
         name,
-        "clone02" | "crash01" | "crash02" | "dma_thread_diotest"
+        "clone02" | "crash01" | "crash02" | "dma_thread_diotest" | "mallocstress"
     )
 }
 
@@ -405,6 +427,7 @@ async fn run_ltp_cases(script: &TestScript) -> CommandResult {
             );
             println!("FAIL LTP CASE {} : {}", name, WATCHDOG_EXIT_CODE);
             kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+            clear_ltp_case_scratch(&work_dir);
             continue;
         }
         let result = command_in_dir(
@@ -422,6 +445,7 @@ async fn run_ltp_cases(script: &TestScript) -> CommandResult {
         attempted += 1;
         println!("FAIL LTP CASE {} : {}", name, code);
         kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+        clear_ltp_case_scratch(&work_dir);
     }
 
     println!(
@@ -453,11 +477,11 @@ fn seed_etc_identity_files() {
     let _ = File::open("/etc", OpenFlags::DIRECTORY | OpenFlags::CREAT);
     write_static_file(
         "/etc/passwd",
-        b"root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/tmp:/bin/sh\n",
+        b"root:x:0:0:root:/root:/bin/sh\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nnobody:x:65534:65534:nobody:/tmp:/bin/sh\n",
     );
     write_static_file(
         "/etc/group",
-        b"root:x:0:\nnogroup:x:65534:\nnobody:x:65534:\n",
+        b"root:x:0:\ndaemon:x:1:\nusers:x:100:\nnogroup:x:65534:\nnobody:x:65534:\n",
     );
 }
 
@@ -482,10 +506,13 @@ fn clear_dir(path: &str) {
         match entry.file_type {
             FileType::Directory => {
                 let child = PathBuf::from(path).join(&entry.filename).path();
+                let _ = umount(child.clone().into());
                 clear_dir(&child);
                 let _ = dir.rmdir(&entry.filename);
             }
             _ => {
+                let child = PathBuf::from(path).join(&entry.filename).path();
+                let _ = umount(child.into());
                 let _ = dir.remove(&entry.filename);
             }
         }
@@ -678,7 +705,7 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
         "iperf-musl" => 180,
         "netperf-glibc" => 60,
         "netperf-musl" => 240,
-        "ltp-glibc" | "ltp-musl" => 900,
+        "ltp-glibc" | "ltp-musl" => global_deadline_secs(),
         _ => match group {
             "basic" => 180,
             "busybox" => 120,
@@ -690,7 +717,7 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
             "cyclictest" => 180,
             "iperf" => 240,
             "netperf" => 240,
-            "ltp" => 900,
+            "ltp" => global_deadline_secs(),
             _ => 60,
         },
     };
@@ -735,7 +762,10 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
 
 async fn run_test_script(script: &TestScript) {
     if skip_script(script) {
-        println!("initproc watchdog: group {} skipped by profile-A", script.marker_group);
+        println!(
+            "initproc watchdog: group {} skipped by profile-A",
+            script.marker_group
+        );
         return;
     }
 

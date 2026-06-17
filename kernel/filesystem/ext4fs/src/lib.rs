@@ -13,7 +13,9 @@ use devices::get_blk_device;
 use libc_types::types::{Stat, StatFS, StatMode, TimeSpec};
 use lwext4_rust::{
     Ext4BlockWrapper, Ext4File, InodeTypes, KernelDevOp,
-    bindings::{O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, ext4_fsymlink, ext4_readlink},
+    bindings::{
+        O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, ext4_fsymlink, ext4_mknod, ext4_readlink,
+    },
 };
 use sync::Mutex;
 use syscalls::Errno;
@@ -160,7 +162,7 @@ pub fn map_ext4_type(value: InodeTypes) -> FileType {
         InodeTypes::EXT4_DE_DIR => FileType::Directory,
         InodeTypes::EXT4_DE_CHRDEV => FileType::Device,
         InodeTypes::EXT4_DE_BLKDEV => FileType::Device,
-        InodeTypes::EXT4_DE_FIFO => FileType::Device,
+        InodeTypes::EXT4_DE_FIFO => FileType::Fifo,
         InodeTypes::EXT4_DE_SOCK => FileType::Socket,
         InodeTypes::EXT4_DE_SYMLINK => FileType::Link,
         InodeTypes::EXT4_INODE_MODE_FIFO => todo!(),
@@ -321,6 +323,11 @@ impl INodeInterface for Ext4FileWrapper {
                 fpath,
                 InodeTypes::EXT4_DE_SYMLINK,
             )))
+        } else if file.check_inode_exist(fpath, InodeTypes::EXT4_DE_FIFO) {
+            Ok(Arc::new(Ext4FileWrapper::new(
+                fpath,
+                InodeTypes::EXT4_DE_FIFO,
+            )))
         } else {
             Err(Errno::ENOENT)
         }
@@ -330,6 +337,7 @@ impl INodeInterface for Ext4FileWrapper {
         let ext4_type = match ty {
             FileType::Directory => InodeTypes::EXT4_DE_DIR,
             FileType::File => InodeTypes::EXT4_DE_REG_FILE,
+            FileType::Fifo => InodeTypes::EXT4_DE_FIFO,
             _ => unimplemented!(),
         };
 
@@ -344,6 +352,11 @@ impl INodeInterface for Ext4FileWrapper {
         } else {
             if ext4_type == InodeTypes::EXT4_DE_DIR {
                 file.dir_mk(fpath).map_err(map_ext4_err)?;
+            } else if ext4_type == InodeTypes::EXT4_DE_FIFO {
+                let c_fpath = CString::new(fpath).unwrap();
+                unsafe {
+                    Errno::from_ret(ext4_mknod(c_fpath.into_raw(), ext4_type as _, 0) as _)?;
+                }
             } else {
                 file.file_open(fpath, O_WRONLY | O_CREAT | O_TRUNC)
                     .map_err(map_ext4_err)?;
@@ -391,6 +404,7 @@ impl INodeInterface for Ext4FileWrapper {
             InodeTypes::EXT4_DE_REG_FILE => StatMode::FILE,
             InodeTypes::EXT4_DE_DIR => StatMode::DIR,
             InodeTypes::EXT4_DE_BLKDEV => StatMode::BLOCK,
+            InodeTypes::EXT4_DE_FIFO => StatMode::FIFO,
             InodeTypes::EXT4_DE_SOCK => StatMode::SOCKET,
             InodeTypes::EXT4_DE_SYMLINK => StatMode::LINK,
             _ => unreachable!(),

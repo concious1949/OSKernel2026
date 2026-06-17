@@ -18,6 +18,7 @@ pub enum FileType {
     File,
     Directory,
     Device,
+    Fifo,
     Socket,
     Link,
 }
@@ -31,7 +32,7 @@ impl From<StatMode> for FileType {
             StatMode::BLOCK => FileType::Device,
             StatMode::DIR => FileType::Directory,
             StatMode::CHAR => FileType::Device,
-            StatMode::FIFO => FileType::Device,
+            StatMode::FIFO => FileType::Fifo,
             _ => unreachable!(),
         }
     }
@@ -105,6 +106,14 @@ pub trait INodeInterface: DowncastSync + Send + Sync {
 
     fn truncate(&self, _size: usize) -> VfsResult<()> {
         Err(Errno::EPERM)
+    }
+
+    fn chmod(&self, _mode: StatMode) -> VfsResult<()> {
+        Ok(())
+    }
+
+    fn chown(&self, _uid: u32, _gid: u32) -> VfsResult<()> {
+        Ok(())
     }
 
     fn flush(&self) -> VfsResult<()> {

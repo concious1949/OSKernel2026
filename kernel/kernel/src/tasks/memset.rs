@@ -127,6 +127,8 @@ impl MemArea {
         if !self.overlapping(start, end) {
             return None;
         }
+        let old_start = self.start;
+        let old_offset = self.offset;
         let range = self.start..self.start + self.len;
         let jrange = start..end;
 
@@ -144,16 +146,19 @@ impl MemArea {
             };
             // drop the sub memory area pages.
             self.mtrackers
-                .retain(|x| !new_area_range.contains(&x.vaddr.raw()));
+                .extract_if(.., |x| jrange.contains(&x.vaddr.raw()))
+                .for_each(|x| pt.unmap_page(x.vaddr));
+            let right_trackers = self
+                .mtrackers
+                .extract_if(.., |x| new_area_range.contains(&x.vaddr.raw()))
+                .collect();
+            self.mtrackers.retain(|x| x.vaddr.raw() < start);
             return Some(MemArea {
                 mtype: self.mtype,
-                mtrackers: self
-                    .mtrackers
-                    .extract_if(.., |x| new_area_range.contains(&x.vaddr.raw()))
-                    .collect(),
+                mtrackers: right_trackers,
                 file: self.file.clone(),
                 start: end,
-                offset: end - self.start,
+                offset: old_offset + end - old_start,
                 len: new_area_range.len(),
             });
         }
@@ -180,6 +185,7 @@ impl MemArea {
             self.len = start - self.start;
         } else if jrange.contains(&self.start) {
             self.len = self.start + self.len - end;
+            self.offset += end - self.start;
             self.start = end;
         }
         if let Some(_file) = &self.file {

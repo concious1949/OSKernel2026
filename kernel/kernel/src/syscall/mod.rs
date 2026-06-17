@@ -13,7 +13,7 @@ use core::mem::{size_of, MaybeUninit};
 use libc_types::fcntl::OpenFlags;
 #[cfg(target_arch = "x86_64")]
 use libc_types::fcntl::AT_FDCWD;
-use polyhal::VirtAddr;
+use polyhal::{MappingFlags, VirtAddr};
 pub use socket::NET_SERVER;
 use sync::Mutex;
 use syscalls::{Errno, Sysno};
@@ -26,6 +26,14 @@ type SysResult = Result<usize, Errno>;
 
 static UNSUPPORTED_SYSCALLS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 const MAX_USER_CSTR_LEN: usize = 4096;
+
+fn ensure_user_mapping(flags: MappingFlags) -> Result<(), Errno> {
+    if flags.contains(MappingFlags::U) {
+        Ok(())
+    } else {
+        Err(Errno::EFAULT)
+    }
+}
 
 fn unsupported_syscall(call_id: usize) -> SysResult {
     let mut logged = UNSUPPORTED_SYSCALLS.lock();
@@ -52,15 +60,62 @@ impl UserTaskContainer {
                 return Err(Errno::EINTR);
             }
             let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
                 return Err(Errno::EFAULT);
             };
+            ensure_user_mapping(flags)?;
             let byte = unsafe { paddr.get_ptr::<u8>().read() };
             unsafe {
                 dst.add(offset).write(byte);
             }
         }
         Ok(unsafe { value.assume_init() })
+    }
+
+    pub(super) fn write_user_value<T: 'static>(
+        &self,
+        ptr: UserRef<T>,
+        value: &T,
+    ) -> Result<(), Errno> {
+        let src = value as *const T as *const u8;
+        for offset in 0..size_of::<T>() {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
+            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
+                return Err(Errno::EFAULT);
+            };
+            ensure_user_mapping(flags)?;
+            if !flags.contains(MappingFlags::W) {
+                return Err(Errno::EFAULT);
+            }
+            let byte = unsafe { src.add(offset).read() };
+            unsafe {
+                paddr.get_mut_ptr::<u8>().write(byte);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn write_user_bytes(&self, ptr: UserRef<u8>, bytes: &[u8]) -> Result<(), Errno> {
+        for (offset, byte) in bytes.iter().enumerate() {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
+            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
+                return Err(Errno::EFAULT);
+            };
+            ensure_user_mapping(flags)?;
+            if !flags.contains(MappingFlags::W) {
+                return Err(Errno::EFAULT);
+            }
+            unsafe {
+                paddr.get_mut_ptr::<u8>().write(*byte);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn read_user_cstr_bounded(&self, ptr: UserRef<i8>) -> Result<String, Errno> {
@@ -81,9 +136,10 @@ impl UserTaskContainer {
                 return Err(Errno::EINTR);
             }
             let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
                 return Err(Errno::EFAULT);
             };
+            ensure_user_mapping(flags)?;
             let byte = unsafe { paddr.get_ptr::<u8>().read() };
             if byte == 0 {
                 return String::from_utf8(bytes).map_err(|_| Errno::EINVAL);
@@ -112,9 +168,10 @@ impl UserTaskContainer {
             let mut raw = 0usize;
             for byte_index in 0..core::mem::size_of::<usize>() {
                 let vaddr = VirtAddr::from(entry_addr.saturating_add(byte_index));
-                let Some((paddr, _)) = self.task.page_table.translate(vaddr) else {
+                let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
                     return Err(Errno::EFAULT);
                 };
+                ensure_user_mapping(flags)?;
                 let byte = unsafe { paddr.get_ptr::<u8>().read() };
                 raw |= (byte as usize) << (byte_index * 8);
             }
@@ -133,17 +190,25 @@ impl UserTaskContainer {
         match sysno {
             Sysno::getcwd => self.sys_getcwd(args[0].into(), args[1] as _),
             Sysno::chdir => self.sys_chdir(args[0].into()),
+            Sysno::fchdir => self.sys_fchdir(args[0] as _),
+            Sysno::chroot => self.sys_chroot(args[0].into()),
             Sysno::openat => {
                 self.sys_openat(args[0] as _, args[1].into(), args[2] as _, args[3] as _)
             }
             Sysno::dup => self.sys_dup(args[0]),
-            Sysno::dup3 => self.sys_dup3(args[0], args[1]),
+            Sysno::dup3 => self.sys_dup3(args[0], args[1], args[2]),
             Sysno::close => self.sys_close(args[0] as _),
+            Sysno::close_range => self.sys_close_range(args[0], args[1], args[2]),
             Sysno::mkdirat => {
                 self.sys_mkdir_at(args[0] as _, args[1].into(), args[2] as _)
                     .await
             }
-            Sysno::fchmod | Sysno::fchmodat => Ok(0),
+            Sysno::mknodat => self.sys_mknodat(args[0] as _, args[1].into(), args[2], args[3]),
+            Sysno::fchmod => self.sys_fchmod(args[0] as _, args[1] as _),
+            Sysno::fchmodat => self.sys_fchmodat(args[0] as _, args[1].into(), args[2] as _, 0),
+            Sysno::fchmodat2 => {
+                self.sys_fchmodat(args[0] as _, args[1].into(), args[2] as _, args[3] as _)
+            }
             Sysno::read => {
                 self.sys_read(args[0] as _, args[1].into(), args[2] as _)
                     .await
@@ -160,6 +225,7 @@ impl UserTaskContainer {
             Sysno::brk => self.sys_brk(args[0] as _),
             Sysno::getpid => self.sys_getpid().await,
             Sysno::pipe2 => self.sys_pipe2(args[0].into(), args[1] as _),
+            Sysno::eventfd2 => self.sys_eventfd2(args[0] as _, args[1] as _),
             Sysno::gettimeofday => self.sys_gettimeofday(args[0].into(), args[1] as _),
             Sysno::nanosleep => self.sys_nanosleep(args[0].into(), args[1].into()).await,
             Sysno::uname => self.sys_uname(args[0].into()),
@@ -195,6 +261,7 @@ impl UserTaskContainer {
             Sysno::gettid => self.sys_gettid(),
             Sysno::lseek => self.sys_lseek(args[0] as _, args[1] as _, args[2] as _),
             Sysno::clock_gettime => self.sys_clock_gettime(args[0] as _, args[1].into()),
+            Sysno::clock_settime => self.sys_clock_settime(args[0] as _, args[1].into()),
             Sysno::rt_sigtimedwait => self.sys_sigtimedwait().await,
             Sysno::rt_sigsuspend => self.sys_sigsuspend(args[0].into()).await,
             Sysno::prlimit64 => {
@@ -231,16 +298,24 @@ impl UserTaskContainer {
             Sysno::getresuid => self.sys_getresuid(args[0].into(), args[1].into(), args[2].into()),
             Sysno::getresgid => self.sys_getresgid(args[0].into(), args[1].into(), args[2].into()),
             Sysno::getgroups => self.sys_getgroups(args[0] as _, args[1].into()),
+            Sysno::getpriority => self.sys_getpriority(args[0], args[1]),
             Sysno::capget => self.sys_capget(args[0].into(), args[1].into()),
             Sysno::capset => self.sys_capset(),
-            Sysno::setuid
-            | Sysno::setgid
-            | Sysno::setreuid
-            | Sysno::setregid
-            | Sysno::setresuid
-            | Sysno::setresgid
-            | Sysno::setgroups => self.sys_set_identity(),
-            Sysno::fchown | Sysno::fchownat => self.sys_chown_at(),
+            Sysno::setuid => self.sys_setuid(args[0] as _),
+            Sysno::setgid => self.sys_setgid(args[0] as _),
+            Sysno::setreuid => self.sys_setreuid(args[0] as _, args[1] as _),
+            Sysno::setregid => self.sys_setregid(args[0] as _, args[1] as _),
+            Sysno::setresuid => self.sys_setresuid(args[0] as _, args[1] as _, args[2] as _),
+            Sysno::setresgid => self.sys_setresgid(args[0] as _, args[1] as _, args[2] as _),
+            Sysno::setgroups => self.sys_setgroups(),
+            Sysno::fchown => self.sys_fchown(args[0] as _, args[1] as _, args[2] as _),
+            Sysno::fchownat => self.sys_fchownat(
+                args[0] as _,
+                args[1].into(),
+                args[2] as _,
+                args[3] as _,
+                args[4] as _,
+            ),
             Sysno::setxattr
             | Sysno::lsetxattr
             | Sysno::fsetxattr
@@ -253,7 +328,7 @@ impl UserTaskContainer {
             | Sysno::listxattr
             | Sysno::llistxattr
             | Sysno::flistxattr => self.sys_xattr_empty(),
-            Sysno::getpgid => self.sys_getpgid(),
+            Sysno::getpgid => self.sys_getpgid(args[0]),
             Sysno::personality => self.sys_personality(args[0]),
             Sysno::ioctl => {
                 self.sys_ioctl(
@@ -306,7 +381,8 @@ impl UserTaskContainer {
             Sysno::setpgid => self.sys_setpgid(args[0] as _, args[1] as _),
             Sysno::umask => self.sys_umask(args[0]),
             Sysno::prctl => self.sys_prctl(args[0], args[1]),
-            Sysno::adjtimex | Sysno::clock_adjtime => self.sys_time_adjust_noop(),
+            Sysno::adjtimex => self.sys_time_adjust_noop(args[0].into()),
+            Sysno::clock_adjtime => self.sys_time_adjust_noop(args[1].into()),
             Sysno::pselect6 => {
                 self.sys_pselect(
                     args[0] as _,
@@ -319,9 +395,11 @@ impl UserTaskContainer {
                 .await
             }
             Sysno::kill => self.sys_kill(args[0] as _, args[1] as _).await,
-            Sysno::fsync => Ok(0),
-            Sysno::faccessat => self.sys_faccess_at(args[0] as _, args[1].into(), args[2], args[3]), // always be ok at now.
-            Sysno::faccessat2 => Ok(0),
+            Sysno::fsync | Sysno::fdatasync => self.sys_fsync(args[0]),
+            Sysno::faccessat => self.sys_faccess_at(args[0] as _, args[1].into(), args[2], 0),
+            Sysno::faccessat2 => {
+                self.sys_faccess_at(args[0] as _, args[1].into(), args[2], args[3])
+            }
             Sysno::socket => self.sys_socket(args[0] as _, args[1] as _, args[2] as _),
             Sysno::socketpair => {
                 self.sys_socket_pair(args[0] as _, args[1] as _, args[2] as _, args[3].into())
@@ -372,8 +450,9 @@ impl UserTaskContainer {
             | Sysno::mlock2
             | Sysno::mincore => self.sys_memory_policy_noop(),
             Sysno::exit_group => self.sys_exit_group(args[0]),
+            Sysno::truncate => self.sys_truncate(args[0].into(), args[1]),
             Sysno::ftruncate => self.sys_ftruncate(args[0], args[1]),
-            Sysno::fallocate => Ok(0),
+            Sysno::fallocate => self.sys_fallocate(args[0], args[1], args[2], args[3]),
             Sysno::shmget => self.sys_shmget(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmat => self.sys_shmat(args[0] as _, args[1] as _, args[2] as _),
             Sysno::shmctl => self.sys_shmctl(args[0] as _, args[1] as _, args[2] as _),
@@ -392,8 +471,13 @@ impl UserTaskContainer {
                 args[3].into(),
                 args[4].into(),
             ),
-            Sysno::getsockname => self.sys_getsockname(args[0] as _, args[1].into(), args[2] as _),
-            Sysno::getpeername => self.sys_getpeername(args[0] as _, args[1].into(), args[2] as _),
+            Sysno::getsockname => {
+                self.sys_getsockname(args[0] as _, args[1].into(), args[2].into())
+            }
+            Sysno::getpeername => {
+                self.sys_getpeername(args[0] as _, args[1].into(), args[2].into())
+            }
+            Sysno::getsid => self.sys_getsid(args[0]),
             Sysno::setsid => self.sys_setsid(),
             Sysno::shutdown => self.sys_shutdown(args[0] as _, args[1] as _),
             Sysno::sched_getparam => self.sys_sched_getparam(args[0] as _, args[1] as _),
@@ -415,6 +499,16 @@ impl UserTaskContainer {
                     args[1].into(),
                     args[2] as _,
                     args[3] as _,
+                    args[4] as _,
+                )
+                .await
+            }
+            Sysno::epoll_pwait2 => {
+                self.sys_epoll_pwait2(
+                    args[0] as _,
+                    args[1].into(),
+                    args[2] as _,
+                    args[3].into(),
                     args[4] as _,
                 )
                 .await
@@ -500,7 +594,7 @@ impl UserTaskContainer {
             #[cfg(target_arch = "x86_64")]
             Sysno::mkdir => self.sys_mkdir(args[0].into(), args[1]),
             #[cfg(target_arch = "x86_64")]
-            Sysno::chmod => Ok(0),
+            Sysno::chmod => self.sys_chmod(args[0].into(), args[1] as _),
             #[cfg(target_arch = "x86_64")]
             Sysno::readlink => self.sys_readlink(args[0].into(), args[1].into(), args[2]),
             #[cfg(target_arch = "x86_64")]
@@ -514,7 +608,9 @@ impl UserTaskContainer {
             #[cfg(target_arch = "x86_64")]
             Sysno::pipe => self.sys_pipe2(args[0].into(), 0),
             #[cfg(target_arch = "x86_64")]
-            Sysno::unlink | Sysno::rmdir => self.sys_unlink(args[0].into()),
+            Sysno::unlink => self.sys_unlink(args[0].into()),
+            #[cfg(target_arch = "x86_64")]
+            Sysno::rmdir => self.sys_rmdir(args[0].into()),
             #[cfg(target_arch = "x86_64")]
             Sysno::poll => self.sys_poll(args[0].into(), args[1], args[2] as _).await,
             #[cfg(target_arch = "x86_64")]

@@ -5,24 +5,20 @@ use crate::{
     user::{entry::user_entry, UserTaskContainer},
     utils::useref::UserRef,
 };
-use alloc::{
-    string::{String, ToString},
-    sync::Arc,
-    sync::Weak,
-    vec::Vec,
-};
-use core::cmp;
+use alloc::{string::ToString, sync::Arc, sync::Weak};
 use executor::{select, thread, tid2task, yield_now, AsyncTask};
+use fs::file::File;
 use libc_types::{
     fcntl::{OpenFlags, AT_FDCWD},
     futex::FutexFlags,
     resource::Rusage,
     sched::CloneFlags,
     signal::SignalNum,
-    types::{TimeSpec, TimeVal},
+    types::{Stat, StatMode, TimeSpec, TimeVal},
 };
 use log::{debug, warn};
 use polyhal::timer::{current_time, get_freq};
+use polyhal::VirtAddr;
 use polyhal_trap::trapframe::TrapFrameArgs;
 use syscalls::Errno;
 
@@ -31,13 +27,60 @@ impl UserTaskContainer {
         self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
     }
 
+    fn cwd_search_allowed(&self, directory: &File) -> Result<bool, Errno> {
+        let credentials = self.task.pcb.lock().credentials;
+        if credentials.euid == 0 {
+            return Ok(true);
+        }
+
+        let mut stat = Stat::default();
+        directory.stat(&mut stat)?;
+        let mode = stat.mode.bits();
+        Ok(if credentials.euid == stat.uid {
+            mode & StatMode::OWNER_EXEC.bits() != 0
+        } else if credentials.egid == stat.gid {
+            mode & StatMode::GROUP_EXEC.bits() != 0
+        } else {
+            mode & StatMode::OTHER_EXEC.bits() != 0
+        })
+    }
+
+    fn set_current_directory(&self, directory: File) -> SysResult {
+        match directory.file_type()? {
+            fs::FileType::Directory => {
+                if !self.cwd_search_allowed(&directory)? {
+                    return Err(Errno::EACCES);
+                }
+                self.task.pcb.lock().curr_dir = directory;
+                Ok(0)
+            }
+            _ => Err(Errno::ENOTDIR),
+        }
+    }
+
     pub fn sys_chdir(&self, path_ptr: UserRef<i8>) -> SysResult {
         let path = self.read_user_cstr_bounded(path_ptr)?;
         debug!("sys_chdir @ path: {}", path);
         let new_dir = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
-        match new_dir.file_type()? {
+        self.set_current_directory(new_dir)
+    }
+
+    pub fn sys_fchdir(&self, fd: usize) -> SysResult {
+        let new_dir = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        self.set_current_directory(new_dir.as_ref().clone())
+    }
+
+    pub fn sys_chroot(&self, path_ptr: UserRef<i8>) -> SysResult {
+        let path = self.read_user_cstr_bounded(path_ptr)?;
+        debug!("sys_chroot @ path: {}", path);
+        if self.task.pcb.lock().credentials.euid != 0 {
+            return Err(Errno::EPERM);
+        }
+        let new_root =
+            File::open_link(self.task.fd_resolve(AT_FDCWD, &path)?, OpenFlags::DIRECTORY)?;
+        match new_root.file_type()? {
             fs::FileType::Directory => {
-                self.task.pcb.lock().curr_dir = new_dir;
+                self.task.pcb.lock().root_dir = new_root.path_buf();
                 Ok(0)
             }
             _ => Err(Errno::ENOTDIR),
@@ -46,13 +89,18 @@ impl UserTaskContainer {
 
     pub fn sys_getcwd(&self, buf_ptr: UserRef<u8>, size: usize) -> SysResult {
         debug!("sys_getcwd @ buffer_ptr{} size: {}", buf_ptr, size);
-        let buffer = buf_ptr.slice_mut_with_len(size);
         let curr_path = self.task.pcb.lock().curr_dir.clone();
         let path = curr_path.path();
         let bytes = path.as_bytes();
-        let len = cmp::min(bytes.len(), size);
-        buffer[..len].copy_from_slice(&bytes[..len]);
-        buffer[len..].fill(0);
+        let len_with_nul = bytes.len().checked_add(1).ok_or(Errno::ERANGE)?;
+        if size < len_with_nul {
+            return Err(Errno::ERANGE);
+        }
+        if buf_ptr.is_null() {
+            return Err(Errno::EFAULT);
+        }
+        self.write_user_bytes(buf_ptr, bytes)?;
+        self.write_user_bytes(UserRef::from(buf_ptr.addr() + bytes.len()), &[0])?;
         Ok(buf_ptr.into())
     }
 
@@ -300,6 +348,29 @@ impl UserTaskContainer {
             .unwrap_or(1))
     }
 
+    pub fn sys_getsid(&self, pid: usize) -> SysResult {
+        let mut task = if pid == 0 {
+            self.task.clone()
+        } else {
+            tid2task(pid)
+                .and_then(|task| task.downcast_arc::<UserTask>().ok())
+                .ok_or(Errno::ESRCH)?
+        };
+
+        loop {
+            let parent = {
+                let parent = task.parent.read();
+                parent.upgrade()
+            };
+            let Some(parent) = parent else {
+                break;
+            };
+            task = parent;
+        }
+
+        Ok(task.process_id)
+    }
+
     /// sys_gettid() 获取线程 id.
     /// need to write correct clone and thread_clone for pthread.
     pub fn sys_gettid(&self) -> SysResult {
@@ -440,21 +511,45 @@ impl UserTaskContainer {
         Ok(cx_ref[TrapFrameArgs::RET])
     }
 
+    fn check_user_writable_span_for_getrusage(&self, ptr_addr: usize) -> Result<(), Errno> {
+        let len = core::mem::size_of::<TimeVal>() * 2;
+        if ptr_addr == 0 {
+            return Err(Errno::EFAULT);
+        }
+        for offset in 0..len {
+            let Some((_, flags)) = self
+                .task
+                .page_table
+                .translate(VirtAddr::from(ptr_addr.saturating_add(offset)))
+            else {
+                return Err(Errno::EFAULT);
+            };
+            super::ensure_user_mapping(flags)?;
+        }
+        Ok(())
+    }
+
     pub fn sys_getrusage(&self, who: usize, usage_ptr: UserRef<Rusage>) -> SysResult {
         debug!("sys_getrusgae @ who: {}, usage_ptr: {}", who, usage_ptr);
-        // let Rusage
+        const RUSAGE_SELF: usize = 0;
+        const RUSAGE_CHILDREN: usize = usize::MAX;
+        const RUSAGE_THREAD: usize = 1;
+
+        if !matches!(who, RUSAGE_SELF | RUSAGE_CHILDREN | RUSAGE_THREAD) {
+            return Err(Errno::EINVAL);
+        }
+
         let tms = self.task.inner_map(|inner| inner.tms);
         let freq = get_freq();
+        let to_timeval = |ticks: u64| TimeVal {
+            sec: (ticks / freq) as _,
+            usec: ((ticks % freq) * 1000_000 / freq) as _,
+        };
 
+        self.check_user_writable_span_for_getrusage(usage_ptr.addr())?;
         usage_ptr.with_mut(|rusage| {
-            rusage.stime = TimeVal {
-                sec: (tms.stime % freq) as _,
-                usec: ((tms.stime % freq) * 1000_000 / freq) as _,
-            };
-            rusage.utime = TimeVal {
-                sec: (tms.utime % freq) as _,
-                usec: ((tms.utime % freq) * 1000_000 / freq) as _,
-            };
+            rusage.utime = to_timeval(tms.utime);
+            rusage.stime = to_timeval(tms.stime);
         });
         Ok(0)
     }

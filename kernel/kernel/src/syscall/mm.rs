@@ -39,7 +39,11 @@ impl UserTaskContainer {
             "[task {}] sys_mmap @ start: {:#x}, len: {:#x}, prot: {:?}, flags: {:?}, fd: {}, offset: {}",
             self.tid, start, len, prot, flags, fd as isize, off
         );
-        let file = self.task.get_fd(fd);
+        let file = if flags.contains(MapFlags::ANONYMOUS) {
+            None
+        } else {
+            Some(self.task.get_fd(fd).ok_or(Errno::EBADF)?)
+        };
 
         let addr = self.task.get_last_free_addr();
 

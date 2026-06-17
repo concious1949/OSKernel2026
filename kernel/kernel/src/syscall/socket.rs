@@ -15,11 +15,20 @@ use lose_net_stack::connection::NetServer;
 use lose_net_stack::net_trait::NetInterface;
 use lose_net_stack::results::NetServerError;
 use lose_net_stack::MacAddress;
+use polyhal::{MappingFlags, VirtAddr};
 use sync::Lazy;
 use syscalls::Errno;
 
 type Socket = socket::Socket;
 const SOCKET_IO_CHUNK: usize = 16 * 1024;
+const SOL_SOCKET: usize = 1;
+const IPPROTO_IP: usize = 0;
+const IPPROTO_TCP: usize = 6;
+const IPPROTO_UDP: usize = 17;
+const SO_REUSEADDR: usize = 0x2;
+const SO_ERROR: usize = 0x4;
+const SO_SNDBUF: usize = 0x7;
+const SO_RCVBUF: usize = 0x8;
 
 #[derive(Debug)]
 pub struct NetMod;
@@ -62,6 +71,26 @@ pub struct SocketAddrIn {
 impl UserTaskContainer {
     fn socket_killed_result(&self) -> Option<SysResult> {
         self.task.exit_code().is_some().then_some(Err(Errno::EINTR))
+    }
+
+    fn check_user_writable_u32(&self, ptr: UserRef<u32>) -> Result<(), Errno> {
+        if ptr.is_null() {
+            return Err(Errno::EFAULT);
+        }
+        for offset in 0..core::mem::size_of::<u32>() {
+            let Some((_, flags)) = self
+                .task
+                .page_table
+                .translate(VirtAddr::from(ptr.addr().saturating_add(offset)))
+            else {
+                return Err(Errno::EFAULT);
+            };
+            super::ensure_user_mapping(flags)?;
+            if !flags.contains(MappingFlags::W) {
+                return Err(Errno::EFAULT);
+            }
+        }
+        Ok(())
     }
 
     pub fn sys_socket(&self, domain: usize, net_type: usize, protocol: usize) -> SysResult {
@@ -313,28 +342,35 @@ impl UserTaskContainer {
         &self,
         socket_fd: usize,
         addr_ptr: UserRef<SocketAddrIn>,
-        len: usize,
+        len_ptr: UserRef<u32>,
     ) -> SysResult {
         debug!(
-            "sys_getsockname @ socket_fd: {:#x}, addr_ptr: {}, len: {:#x}",
-            socket_fd, addr_ptr, len
+            "sys_getsockname @ socket_fd: {:#x}, addr_ptr: {}, len_ptr: {}",
+            socket_fd, addr_ptr, len_ptr
         );
+        let len = self.read_user_value(len_ptr)?;
+        if len as usize > isize::MAX as usize {
+            return Err(Errno::EINVAL);
+        }
         let socket = self
             .task
             .get_fd(socket_fd)
-            .ok_or(Errno::EINVAL)?
+            .ok_or(Errno::EBADF)?
             .get_bare_file()
             .downcast_arc::<Socket>()
-            .map_err(|_| Errno::EINVAL)?;
-        if addr_ptr.is_valid() {
-            let socket_address = socket.inner.get_local().expect("can't get socket address");
-            addr_ptr.with_mut(|socket_addr| {
-                socket_addr.family = 2;
-                socket_addr.addr = *socket_address.ip();
-                socket_addr.in_port = socket_address.port().to_be();
-                debug!("socket address: {:?}", socket_address);
-            });
+            .map_err(|_| Errno::ENOTSOCK)?;
+        let socket_address = socket.inner.get_local().map_err(|_| Errno::ENOTCONN)?;
+        if len as usize >= core::mem::size_of::<SocketAddrIn>() {
+            let socket_addr = SocketAddrIn {
+                family: 2,
+                in_port: socket_address.port().to_be(),
+                addr: *socket_address.ip(),
+                sin_zero: [0; 8],
+            };
+            self.write_user_value(addr_ptr, &socket_addr)?;
         }
+        self.write_user_value(len_ptr, &(core::mem::size_of::<SocketAddrIn>() as u32))?;
+        debug!("socket address: {:?}", socket_address);
         Ok(0)
     }
 
@@ -342,29 +378,35 @@ impl UserTaskContainer {
         &self,
         socket_fd: usize,
         addr_ptr: UserRef<SocketAddrIn>,
-        len: usize,
+        len_ptr: UserRef<u32>,
     ) -> SysResult {
         debug!(
-            "[task {}] sys_getpeername @ socket_fd: {:#x}, addr_ptr: {}, len: {:#x}",
-            self.tid, socket_fd, addr_ptr, len
+            "[task {}] sys_getpeername @ socket_fd: {:#x}, addr_ptr: {}, len_ptr: {}",
+            self.tid, socket_fd, addr_ptr, len_ptr
         );
+        let len = self.read_user_value(len_ptr)?;
+        if len as usize > isize::MAX as usize {
+            return Err(Errno::EINVAL);
+        }
         let socket = self
             .task
             .get_fd(socket_fd)
-            .ok_or(Errno::EINVAL)?
+            .ok_or(Errno::EBADF)?
             .get_bare_file()
             .downcast_arc::<Socket>()
-            .map_err(|_| Errno::EINVAL)?;
-        if addr_ptr.is_valid() {
-            let socket_address = socket.inner.get_remote().expect("can't get socket address");
-
-            addr_ptr.with_mut(|socket_addr| {
-                socket_addr.family = 2;
-                socket_addr.addr = *socket_address.ip();
-                socket_addr.in_port = socket_address.port().to_be();
-                debug!("[task {}] socket address: {:?}", self.tid, socket_address);
-            });
+            .map_err(|_| Errno::ENOTSOCK)?;
+        let socket_address = socket.inner.get_remote().map_err(|_| Errno::ENOTCONN)?;
+        if len as usize >= core::mem::size_of::<SocketAddrIn>() {
+            let socket_addr = SocketAddrIn {
+                family: 2,
+                in_port: socket_address.port().to_be(),
+                addr: *socket_address.ip(),
+                sin_zero: [0; 8],
+            };
+            self.write_user_value(addr_ptr, &socket_addr)?;
         }
+        self.write_user_value(len_ptr, &(core::mem::size_of::<SocketAddrIn>() as u32))?;
+        debug!("[task {}] socket address: {:?}", self.tid, socket_address);
         Ok(0)
     }
 
@@ -391,28 +433,40 @@ impl UserTaskContainer {
 
     pub fn sys_getsockopt(
         &self,
-        socket: usize,
+        socket_fd: usize,
         level: usize,
         optname: usize,
         optval: UserRef<u32>,
         optlen: UserRef<u32>,
     ) -> SysResult {
         debug!("[task {}] sys_getsockopt @ socket: {:#x}, level: {:#x}, optname: {:#x}, optval: {:#x?}, optlen: {:#x?}", 
-        self.tid, socket, level, optname, optval, optlen);
-        let _optlen = optlen.read();
+        self.tid, socket_fd, level, optname, optval, optlen);
+        let _socket = self
+            .task
+            .get_fd(socket_fd)
+            .ok_or(Errno::EBADF)?
+            .get_bare_file()
+            .downcast_arc::<Socket>()
+            .map_err(|_| Errno::ENOTSOCK)?;
+        let len = self.read_user_value(optlen)?;
+        if len < core::mem::size_of::<u32>() as u32 || len > 4096 {
+            return Err(Errno::EINVAL);
+        }
+        self.check_user_writable_u32(optval)?;
 
-        match optname {
-            // send buffer
-            0x7 => optval.write(32000),
-            // recv buffer
-            0x8 => optval.write(32000),
-            0x2 => optval.write(32000),
-            // getsockopt
-            0x4 => return Err(Errno::EPERM),
+        match level {
+            SOL_SOCKET => match optname {
+                SO_SNDBUF | SO_RCVBUF | SO_REUSEADDR => self.write_user_value(optval, &32000)?,
+                SO_ERROR => return Err(Errno::EPERM),
+                _ => return Err(Errno::EOPNOTSUPP),
+            },
+            IPPROTO_IP | IPPROTO_TCP => return Err(Errno::ENOPROTOOPT),
+            IPPROTO_UDP => return Err(Errno::EOPNOTSUPP),
             _ => {
-                // *optval = 2000;
+                return Err(Errno::EOPNOTSUPP);
             }
         }
+        self.write_user_value(optlen, &(core::mem::size_of::<u32>() as u32))?;
         // debug!("ptr value: {:?}", optval);
         Ok(0)
     }

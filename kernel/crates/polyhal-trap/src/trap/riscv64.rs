@@ -4,7 +4,6 @@ mod macros;
 use super::{EscapeReason, TrapType};
 use crate::trapframe::TrapFrame;
 use core::arch::naked_asm;
-use polyhal::consts::VIRT_ADDR_START;
 use riscv::{
     interrupt::{Exception, Interrupt},
     register::{
@@ -48,9 +47,6 @@ fn kernel_callback(context: &mut TrapFrame) -> TrapType {
         Trap::Exception(Exception::InstructionMisaligned)
         | Trap::Exception(Exception::InstructionFault) => TrapType::IllegalInstruction(context.sepc),
         Trap::Exception(Exception::LoadMisaligned) | Trap::Exception(Exception::LoadFault) => {
-            if stval > VIRT_ADDR_START {
-                panic!("kernel error: {:#x}", stval);
-            }
             TrapType::LoadPageFault(stval)
         }
         Trap::Exception(Exception::UserEnvCall) => TrapType::SysCall,
