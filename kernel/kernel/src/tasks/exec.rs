@@ -10,7 +10,7 @@ use alloc::{
     vec::Vec,
 };
 use core::{
-    ops::{Add, Mul},
+    ops::Mul,
     sync::atomic::{AtomicU8, Ordering},
 };
 use devices::{frame_alloc_much, PAGE_SIZE};
@@ -202,22 +202,31 @@ pub fn exec_with_process(
     };
     let file = match File::open_link(path.clone(), OpenFlags::RDONLY) {
         Ok(file) => Arc::new(file).clone(),
-        Err(err) if busybox_applet(&exec_path).is_some() => {
-            let Some(busybox) = resolve_busybox(&curr_dir) else {
-                return Err(err);
-            };
-            let applet = busybox_applet(&exec_path).unwrap();
-            let mut new_args = vec![busybox.clone(), applet.to_string()];
-            new_args.extend(args.into_iter().skip(1));
-            return exec_with_process(task, curr_dir, busybox, new_args, envp);
+        Err(err) => {
+            if let Some(applet) = busybox_applet(&exec_path) {
+                let Some(busybox) = resolve_busybox(&curr_dir) else {
+                    return Err(err);
+                };
+                let mut new_args = vec![busybox.clone(), applet.to_string()];
+                new_args.extend(args.into_iter().skip(1));
+                return exec_with_process(task, curr_dir, busybox, new_args, envp);
+            }
+            return Err(err);
         }
-        Err(err) => return Err(err),
     };
     let file_size = file.file_size()?;
-    let frame_ppn = frame_alloc_much(file_size.div_ceil(PAGE_SIZE));
-    let buffer = frame_ppn.as_ref().unwrap()[0].slice_mut_with_len(file_size);
+    if file_size == 0 {
+        return Err(Errno::ENOEXEC);
+    }
+    let frame_ppn = frame_alloc_much(file_size.div_ceil(PAGE_SIZE)).ok_or(Errno::ENOMEM)?;
+    let buffer = frame_ppn
+        .first()
+        .ok_or(Errno::ENOMEM)?
+        .slice_mut_with_len(file_size);
     let rsize = file.readat(0, buffer)?;
-    assert_eq!(rsize, file_size);
+    if rsize != file_size {
+        return Err(Errno::ENOEXEC);
+    }
     // flush_dcache_range();
     // 读取elf信息
     let elf = if let Ok(elf) = xmas_elf::ElfFile::new(&buffer) {
@@ -233,11 +242,9 @@ pub fn exec_with_process(
 
     let entry_point = elf.header.pt2.entry_point() as usize;
     // this assert ensures that the file is elf file.
-    assert_eq!(
-        elf_header.pt1.magic,
-        [0x7f, 0x45, 0x4c, 0x46],
-        "invalid elf!"
-    );
+    if elf_header.pt1.magic != [0x7f, 0x45, 0x4c, 0x46] {
+        return Err(Errno::ENOEXEC);
+    }
     // WARRNING: this convert async task to user task.
     let user_task = task.clone();
 
@@ -271,16 +278,61 @@ pub fn exec_with_process(
         }
     }
 
+    let base = elf.relocate(USER_DYN_ADDR).unwrap_or(0);
+
+    // Validate loadable segments before replacing the old address space.
+    let mut heap_top: Option<usize> = None;
+    let mut load_segments = Vec::new();
+    for ph in elf.program_iter() {
+        let end = ph
+            .virtual_addr()
+            .checked_add(ph.mem_size())
+            .ok_or(Errno::ENOEXEC)? as usize;
+        heap_top = Some(heap_top.map_or(end, |top| top.max(end)));
+
+        if ph.get_type().map_err(|_| Errno::ENOEXEC)? != xmas_elf::program::Type::Load {
+            continue;
+        }
+
+        let file_size = ph.file_size() as usize;
+        let mem_size = ph.mem_size() as usize;
+        if file_size > mem_size {
+            return Err(Errno::ENOEXEC);
+        }
+        if mem_size == 0 {
+            continue;
+        }
+
+        let offset = ph.offset() as usize;
+        let offset_end = offset.checked_add(file_size).ok_or(Errno::ENOEXEC)?;
+        if offset_end > buffer.len() {
+            return Err(Errno::ENOEXEC);
+        }
+
+        let virt_addr = base
+            .checked_add(ph.virtual_addr() as usize)
+            .ok_or(Errno::ENOEXEC)?;
+        let virt_end = virt_addr.checked_add(mem_size).ok_or(Errno::ENOEXEC)?;
+        let vpn = virt_addr / PAGE_SIZE;
+        let page_count = virt_end
+            .div_ceil(PAGE_SIZE)
+            .checked_sub(vpn)
+            .filter(|count| *count > 0)
+            .ok_or(Errno::ENOEXEC)?;
+
+        load_segments.push((
+            file_size, mem_size, offset, offset_end, virt_addr, page_count,
+        ));
+    }
+    if load_segments.is_empty() {
+        return Err(Errno::ENOEXEC);
+    }
+
     // 获取程序所有段之后的内存，4K 对齐后作为堆底
-    let heap_bottom = elf
-        .program_iter()
-        .map(|x| (x.virtual_addr() + x.mem_size()) as usize)
-        .max()
-        .unwrap()
+    let heap_bottom = heap_top
+        .ok_or(Errno::ENOEXEC)?
         .div_ceil(PAGE_SIZE)
         .mul(PAGE_SIZE);
-
-    let base = elf.relocate(USER_DYN_ADDR).unwrap_or(0);
     close_cloexec_fds(&user_task);
     user_task.pcb.lock().memset.clear();
     user_task.page_table.restore();
@@ -300,32 +352,14 @@ pub fn exec_with_process(
     );
 
     // map sections.
-    elf.program_iter()
-        .filter(|x| x.get_type().unwrap() == xmas_elf::program::Type::Load)
-        .for_each(|ph| {
-            let file_size = ph.file_size() as usize;
-            let mem_size = ph.mem_size() as usize;
-            let offset = ph.offset() as usize;
-            let virt_addr = base + ph.virtual_addr() as usize;
-            let vpn = virt_addr / PAGE_SIZE;
+    for (file_size, mem_size, offset, offset_end, virt_addr, page_count) in load_segments {
+        user_task
+            .frame_alloc(va!(virt_addr).floor(), MemType::CodeSection, page_count)
+            .ok_or(Errno::ENOMEM)?;
+        let page_space = va!(virt_addr).slice_mut_with_len(mem_size);
 
-            let page_count = (virt_addr + mem_size).div_ceil(PAGE_SIZE) - vpn;
-            let ppn_start =
-                user_task.frame_alloc(va!(virt_addr).floor(), MemType::CodeSection, page_count);
-            let page_space = va!(virt_addr).slice_mut_with_len(mem_size);
-            let ppn_space = ppn_start
-                .expect("not have enough memory")
-                .add(virt_addr % PAGE_SIZE)
-                .slice_mut_with_len(file_size);
-
-            page_space[..file_size].copy_from_slice(&buffer[offset..offset + file_size]);
-            page_space[file_size..].fill(0);
-            assert_eq!(ppn_space, &page_space[..file_size]);
-            assert_eq!(&buffer[offset..offset + file_size], ppn_space);
-            assert_eq!(
-                &buffer[offset..offset + file_size],
-                &page_space[..file_size]
-            );
-        });
+        page_space[..file_size].copy_from_slice(&buffer[offset..offset_end]);
+        page_space[file_size..].fill(0);
+    }
     Ok(user_task)
 }
