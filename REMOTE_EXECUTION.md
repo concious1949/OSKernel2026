@@ -1,6 +1,16 @@
 # Remote Execution
 
-Primary execution target:
+> ⚠️ **Superseded 2026-06-17 — WSL retired.** The old WSL box
+> (`lenovo@100.92.143.96`) is **retired and unreachable**. The current remote
+> build/regression target is the school server: `ssh yxzhang@10.102.35.44`
+> (Ubuntu x86_64, 80c / 251G, official image `zhouzhouyi/os-contest:20260510`).
+> Live workflow + one-time bootstrap: see `PLAN.md` §0 / §0.5. Sync is Mutagen
+> `oskernel-school-sync` (Mac ↔ `/home/yxzhang/oskernel2025-x`). Everything below
+> is the historical WSL/Hermes setup record — kept for provenance, do not follow.
+
+## Historical: WSL setup (2026-06-08, retired)
+
+Primary execution target (historical):
 
 ```text
 ssh -p 2222 lenovo@100.92.143.96

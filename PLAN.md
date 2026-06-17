@@ -3,13 +3,28 @@
 > 这是精简工作流后的**唯一活跃主文档**。新会话/新模型接手先读它 + `docs/PLAYBOOK.md`（硬核环境教训）+ `docs/oj-scores.csv`（分数史）。
 > 最近更新：2026-06-15（TASK-024 softfloat 落地后；Hermes 多 agent 编排已退役）。
 
-## 0. 工作流（已精简）
+## 0. 工作流（已精简；2026-06-17 远端从 WSL 迁到课题组服务器，WSL 已退役）
 
 - **Claude**：定策略、选下一个目标、写验收标准、把关红线。
 - **本机 Codex（goal 模式）**：在 Mac 上实现代码。所有编程在本机进行。
-- **远端 WSL**（`ssh -p 22 lenovo@100.92.143.96`，x86_64）：**只跑回归/模拟**，用官方镜像 `zhouzhouyi/os-contest:20260510`。
-- **代码送到远端**：Mutagen `oskernel-sync`（Mac `/Users/.../内核实现赛` ↔ 远端 `/home/lenovo/oskernel2025-x`）。
-- **OJ 提交永远是人点。** 远端无 GitLab 凭据，`git push` 从 Mac。
+- **远端构建/回归服务器**（`ssh yxzhang@10.102.35.44`，Ubuntu x86_64，**80 核 / 251GB**）：**只跑回归/模拟**，用官方镜像 `zhouzhouyi/os-contest:20260510`。一次性 bootstrap 见 §0.5。
+- **代码送到远端**：Mutagen `oskernel-school-sync`（Mac `/Users/.../内核实现赛` ↔ 服务器 `/home/yxzhang/oskernel2025-x`）。**改完代码 Mutagen 自动同步,无需手动 scp。**
+- **OJ 提交永远是人点。** 服务器无 GitLab 凭据，`git push` 从 Mac。
+- ⛔ 旧 WSL（`lenovo@100.92.143.96`）**已弃用、不可达**——文档/脚本里凡指向它的一律改服务器,勿再用。
+
+## 0.5 服务器一次性 bootstrap（2026-06-17 首次启用）
+
+服务器已装 Docker(80c/251GB)、Mutagen 同步已通,**唯一缺**官方镜像——服务器**连不上 Docker Hub**(`registry-1.docker.io` 超时,国内网络墙)。把官方镜像弄上去,任选一条可行的:
+
+- **A) 从能拉镜像的机器 `save|load` 传**（M0 验证过的路）：在该机器上
+  `docker pull --platform linux/amd64 zhouzhouyi/os-contest:20260510` →
+  `docker save zhouzhouyi/os-contest:20260510 | ssh yxzhang@10.102.35.44 'docker load'`（走内网,~几分钟）。
+- **B) 配国内 registry mirror**：服务器 `/etc/docker/daemon.json` 加 `{"registry-mirrors":["<可用镜像源>"]}`（校内/aliyun…）→ `sudo systemctl restart docker` → `docker pull zhouzhouyi/os-contest:20260510`。
+- **C) 已有 tar**：`docker load -i <tar>`。
+
+验证：`ssh yxzhang@10.102.35.44 'docker images | grep os-contest'` 出现该镜像即 ready。
+
+**sdcard 测试镜像不用另外搞**：已随 Mutagen 同步在仓库内（`/home/yxzhang/oskernel2025-x/sdcard-{rv,la}.img`，recipe 里走 `/workspace/sdcard-*.img`）。
 
 ## 1. 现状坐标（2026-06-15）
 
@@ -46,22 +61,23 @@
 6. **Codex 执行纪律**：不悄悄扩范围、不做架构/baseline 决策、同一测试失败两次或涉及 >3 模块或触及 license/测点解读不清 → 升级给 Claude/人。
 7. **雷区**：不要碰 cancel-signal-futex 路径（历史上 RV basic 712→289 崩盘，`wip/quarantine-rvcancel-91eb559`）。
 
-## 4. 构建 & 回归 recipe（远端 WSL，官方镜像）
+## 4. 构建 & 回归 recipe（远端服务器 `yxzhang@10.102.35.44`，官方镜像）
 
-**`make clean` 是坏的**（顶层没传 `PLATFORM`）。干净构建用 `rm -rf kernel/target`：
+> 路径：仓库 `/home/yxzhang/oskernel2025-x`(Mutagen 自动同步)；sdcard 测试镜像 `/home/yxzhang/oscomp-sdcard/`(§0.5 一次性 staging)。
+> **`make clean` 是坏的**（顶层没传 `PLATFORM`）。干净构建用 `rm -rf kernel/target`：
 
 ```bash
 # 干净构建（双架构）
 docker run --rm --network none -e RUSTUP_TOOLCHAIN=nightly-2025-01-18 \
-  -v /home/lenovo/oskernel2025-x:/workspace -w /workspace zhouzhouyi/os-contest:20260510 \
+  -v /home/yxzhang/oskernel2025-x:/workspace -w /workspace zhouzhouyi/os-contest:20260510 \
   bash -lc 'rm -rf kernel/target kernel-rv kernel-la kernel/mount.img; make -B all; \
             file kernel-rv kernel-la; readelf -h kernel-rv | grep -i flags'
 # 期望：kernel-rv = "RVC, soft-float ABI"；kernel-la = LoongArch
 
-# basic-4 门（RV 慢，给够 ≥240s；真·OJ 镜像在 ~/Downloads/oscomp-sdcard/）
-docker run --rm --network none -v /home/lenovo/oskernel2025-x:/workspace -w /workspace \
-  -v /home/lenovo/Downloads/oscomp-sdcard:/oj zhouzhouyi/os-contest:20260510 \
-  bash -lc 'TIMEOUT_SECONDS=240 TEST_IMAGE=/oj/sdcard-rv.img TEST_IMAGE_LAYOUT=nested \
+# basic-4 门（RV 慢，给够 ≥240s；sdcard 测试镜像已随仓库同步在 /workspace/sdcard-{rv,la}.img）
+docker run --rm --network none -v /home/yxzhang/oskernel2025-x:/workspace -w /workspace \
+  zhouzhouyi/os-contest:20260510 \
+  bash -lc 'TIMEOUT_SECONDS=240 TEST_IMAGE=/workspace/sdcard-rv.img TEST_IMAGE_LAYOUT=nested \
             EXPECTED_GROUPS=basic-glibc,basic-musl bash harness/run-rv.sh'   # run-la.sh 同理
 
 # 全量回归（双架构并行，长尾 LTP）：见历史脚本思路——TIMEOUT_SECONDS=6600 STALL=600，
