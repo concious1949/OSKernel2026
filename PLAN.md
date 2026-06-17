@@ -20,17 +20,21 @@
   - `main` = **诚实线（~1010）+ TASK-024 rv-glibc 真增益**。**仍低于 1296.25**（诚实估分，未越）。**未提交 OJ**，`OJ-READY.md` = HOLD。
 - **TASK-024 已落地真增益**（官方镜像、clean build、实测）：rv-glibc 原本 0 分整列，现 busybox-glibc 55/55、lua-glibc 9、libctest-musl 190 Pass!、libcbench/iozone/lmbench 均真跑到 END。basic-4 四象限全绿。
 
-## 2. 长期计划（按 ROI；目标=诚实总分真越 1296.25 并继续上探）
+## 2. 宏观路线（终态 + 里程碑；2026-06-16 拨乱反正定稿）
 
-> 每一步都过同一道门：clean build → `file kernel-rv`=soft-float → basic-4 不回归（RV ≥240s）→ 目标组实测 delta 为正。**绝不灌 garbage TBROK，绝不伪造/削弱 harness。**
+**终态（执行到最后的任务）**：06-30 初赛截止前，交出一个 ①**不被取消资格**（设计文档 + AI 使用声明 + ≥8 带注释提交 + 许可合规）、②诚实分尽可能高（力争 honest > 1296.25，**最差有 `oj-1296-floor` 兜底**）、③basic-4 绿且不依赖 garbage 的初赛作品。
 
-- **P1 稳定性 + LTP 地基（最高 ROI，当前焦点）**
-  1. 修 **RV `ltp-musl` 内核 panic**：`[Core 0] panic: 'kernel page error: 0xffffffcd7d155000 sepc: 0xffffffc080268fb4'`（ltp-glibc 跑完后、ltp-musl 第 ~15 例）。解锁 rv-musl 整条 LTP。
-  2. 修 **LA `ltp-glibc` stall**（600s 无输出，老毛病）。解锁 la LTP，把 1296 的 garbage 换成真过。
-  3. **LTP TBROK 根因分类**：当前两边都是少量真 TPASS（rv-glibc 116、la-glibc 103）+ 海量 garbage TBROK（13万/28万，多为 overlay/umount EINVAL、缺 /proc、设备节点、缺 syscall）。先修**命中最多**的基础设施 blocker —— 一个 infra 修复常一次解锁几十例。原始日志：远端 `~/oskernel-artifacts/full-{rv,la}.log.gz`。
-- **P2 LTP 广度 × 四象限**：按类（syscalls/fs/mm/ipc/sched）逐项补内核缺口，每例 harness 实测确认。musl LTP 是**可达的大池**（历史判断："musl LTP works；glibc 是更小的一侧"）。把 rv-glibc/rv-musl/la-glibc/la-musl 四条 LTP 列诚实拉起。
-- **P3 perf 与收尾组**：lmbench/iozone/libcbench 调优（延迟/吞吐计分）；LA-glibc busybox 27/55 补齐；可回收 `wip/TASK-028`(network)/`wip/TASK-029`(perf)/`wip/TASK-027`(ltp) 里的工作。
-- **P4 提交合规**：设计文档 + **AI 使用声明（赛规强制）** + ≥8 次提交节奏 + 干净仓库；诚实实测**稳过 1296.25** → 写 GO 版 `OJ-READY.md` → 人点提交。
+**门（每步不变）**：clean build → `file kernel-rv`=soft-float → basic-4 不回归（RV ≥240s）→ 实测 delta 为正。**绝不灌 garbage、绝不伪造 harness。**
+
+- **M0 稳定 & bank（已做）**：`wip/ltp-reach-20260616` 已存；`main=9ff4f91`（TASK-024 诚实增益 + 清理）；`oj-1296-floor` 兜底安全。
+- **M1 锁住"必交 + floor"（最高确定性，先做，与 M2 并行）**：设计方案文档 + **AI 使用声明（赛规强制，缺=判违规）** + ≥8 次带注释提交 + 许可合规。**"不做会亏"、零技术风险，优先级高于再抠分。**
+- **M2 高效诚实拱分（批量战役）**：用 la-musl 已走完 2820 的**完整失败清单**，把所有 fail 按【根因簇 × 修复成本】分类 →
+  **批量修（一批改多处、一次 build、targeted 验证），全量只做周期性测量**（不当逐次尺子）→
+  顺序：便宜单行先 → 高乘数根因（缺的 syscall 族 / procfs 缺口…）→ 贵功能（cgroup/namespace）按 ROI 决定投不投。穿插 perf（lmbench/iozone/libcbench）调优。
+- **M3 里程碑测量 + 提交决策**：里程碑用全量 / **OJ 当 oracle**（它必然跑完）测真分。honest 稳 > 1296.25 → 写 GO 版 `OJ-READY.md` → 人点；若明显卡在 1296 下 → 交 floor 兜底。
+- **M4 收尾**：定稿文档、最终提交（人点 OJ）。
+
+> 批量原则（成本控制）：**批的是"跑"不是"修"**——一次 build 验多个修复能省时间；但每个独立 feature 的实现成本不会因批量而消失，按根因簇批量才有乘数。
 
 ## 3. 铁律（红线）
 

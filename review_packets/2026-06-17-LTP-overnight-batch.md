@@ -86,6 +86,7 @@ Each batch packet records its own RED/GREEN logs and basic-4 gate:
 - `review_packets/2026-06-17-LTP-fchdir03-batch.md`
 - `review_packets/2026-06-17-LTP-truncate03-batch.md`
 - `review_packets/2026-06-17-LTP-fcntl07-batch.md`
+- `review_packets/2026-06-17-LTP-ftruncate03-failed-attempt.md`
 
 Latest fresh verification after `fcntl07`:
 
@@ -114,7 +115,10 @@ Cheap / contained:
 
 Medium:
 
-- `ftruncate03*`: fd permission/socket/space errno matrix. A speculative `ftruncate03` patch was reverted after it did not improve the focused run.
+- `ftruncate03*`: fd permission/socket/space errno matrix. Two speculative
+  attempts did not improve the focused run; the latest fd/type/limit check
+  patch is stashed as `failed-ftruncate03-wip-20260617` and documented in
+  `review_packets/2026-06-17-LTP-ftruncate03-failed-attempt.md`.
 
 Expensive / skip unless strategically necessary:
 
