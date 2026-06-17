@@ -32,6 +32,7 @@ mod watchdog;
 
 use crate::tasks::current_user_task;
 use crate::user::task_ilegal;
+use alloc::vec::Vec;
 use core::hint::spin_loop;
 #[cfg(not(target_arch = "loongarch64"))]
 use core::time::Duration;
@@ -48,6 +49,7 @@ use polyhal::{va, PhysAddr};
 use polyhal_trap::trap::TrapType;
 use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
 use runtime::frame::{frame_alloc_persist, frame_unalloc};
+use sync::Mutex;
 use tasks::UserTask;
 use user::user_cow_int;
 
@@ -70,20 +72,39 @@ fn arm_watchdog_tick() {
 
 pub struct PageAllocImpl;
 
+static PAGE_TABLE_FRAMES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
 impl PageAlloc for PageAllocImpl {
     #[inline]
     fn alloc(&self) -> PhysAddr {
         let paddr = unsafe { frame_alloc_persist().expect("can't alloc frame") };
         paddr.clear_len(PAGE_SIZE);
+        let mut frames = PAGE_TABLE_FRAMES.lock();
+        if !frames.contains(&paddr.raw()) {
+            frames.push(paddr.raw());
+        }
         paddr
     }
 
     #[inline]
     fn dealloc(&self, paddr: PhysAddr) {
+        let mut frames = PAGE_TABLE_FRAMES.lock();
+        if let Some(index) = frames.iter().position(|frame| *frame == paddr.raw()) {
+            frames.swap_remove(index);
+        } else {
+            return;
+        }
+        drop(frames);
+
         unsafe {
             paddr.clear_len(PAGE_SIZE);
             frame_unalloc(paddr);
         }
+    }
+
+    #[inline]
+    fn contains(&self, paddr: PhysAddr) -> bool {
+        PAGE_TABLE_FRAMES.lock().contains(&paddr.raw())
     }
 }
 
@@ -95,7 +116,8 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
         | TrapType::InstructionPageFault(addr)
         | TrapType::LoadPageFault(addr) => {
             // judge whether it is trigger by a user_task handler.
-            if let Some(task) = current_task().downcast_arc::<UserTask>().ok() {
+            let current = current_task();
+            if let Some(task) = current.downcast_arc::<UserTask>().ok() {
                 let cx_ref = task.force_cx_ref();
                 if task.pcb.is_locked() {
                     // task.pcb.force_unlock();

@@ -12,5 +12,8 @@ pub fn map_mprot_to_flags(mprot: MmapProt) -> MappingFlags {
     if mprot.contains(MmapProt::EXEC) {
         res |= MappingFlags::X;
     }
+    if res.intersects(MappingFlags::R | MappingFlags::W | MappingFlags::X) {
+        res |= MappingFlags::U;
+    }
     res
 }

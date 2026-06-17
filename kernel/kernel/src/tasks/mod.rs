@@ -20,7 +20,9 @@ pub use async_ops::{
 };
 use devices::get_net_device;
 use exec::exec_with_process;
-use executor::{current_task, thread, yield_now, AsyncTask, TaskId, DEFAULT_EXECUTOR};
+use executor::{
+    current_task, set_current_task, thread, yield_now, AsyncTask, TaskId, DEFAULT_EXECUTOR,
+};
 use fs::pathbuf::PathBuf;
 pub use memset::{MapTrack, MemArea, MemType};
 use polyhal::common::get_cpu_num;
@@ -64,16 +66,18 @@ pub async fn add_user_task_with_cwd(
 ) -> TaskId {
     let curr_task = current_task();
     let task = UserTask::new(Weak::new(), work_dir.clone());
+    set_current_task(task.clone());
     task.before_run();
-    exec_with_process(
+    let exec_result = exec_with_process(
         task.clone(),
         work_dir,
         String::from(filename),
         args.into_iter().map(String::from).collect(),
         envp.into_iter().map(String::from).collect(),
-    )
-    .expect("can't add task to excutor");
+    );
+    set_current_task(curr_task.clone());
     curr_task.before_run();
+    exec_result.expect("can't add task to excutor");
     thread::spawn(task.clone(), user_entry());
 
     task.get_task_id()

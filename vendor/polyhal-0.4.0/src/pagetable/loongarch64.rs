@@ -21,7 +21,7 @@ impl PTE {
 
     #[inline]
     pub fn is_table(&self) -> bool {
-        self.0 != 0
+        self.is_valid() && !self.flags().contains(PTEFlags::V)
     }
 
     #[inline]

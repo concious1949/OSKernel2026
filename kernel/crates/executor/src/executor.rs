@@ -85,8 +85,8 @@ impl Executor {
                 }
             }
 
-            task.before_run();
             *self.cores[hart_id()].lock() = Some(task.clone());
+            task.before_run();
             // Create Waker
             let waker = Arc::new(Waker {
                 task_id: task.get_task_id(),
@@ -180,6 +180,11 @@ pub fn current_task() -> Arc<dyn AsyncTask> {
         .as_ref()
         .map(|x| x.clone())
         .unwrap()
+}
+
+#[inline]
+pub fn set_current_task(task: Arc<dyn AsyncTask>) {
+    *DEFAULT_EXECUTOR.cores[hart_id()].lock() = Some(task);
 }
 
 pub fn boot_page_table() -> PageTable {

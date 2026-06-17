@@ -6,6 +6,7 @@ use vfscore::{FileSystem, INodeInterface, VfsResult};
 use crate::{file::File, pathbuf::PathBuf};
 
 pub static MOUNTED_FS: Mutex<Vec<(PathBuf, DEntryNode)>> = Mutex::new(Vec::new());
+static READONLY_MOUNTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 #[derive(Clone)]
 pub struct DEntryNode {
@@ -60,6 +61,23 @@ pub fn mount_fs(fs: Arc<dyn FileSystem>, path: &str) {
     mounted.push((path, DEntryNode { fs, node }));
 }
 
+pub fn set_mount_readonly(path: &str, readonly: bool) {
+    let path = PathBuf::from(path);
+    let mut mounts = READONLY_MOUNTS.lock();
+    mounts.retain(|mounted| *mounted != path);
+    if readonly {
+        mounts.push(path);
+    }
+}
+
+pub fn is_readonly_path(path: &PathBuf) -> bool {
+    READONLY_MOUNTS
+        .lock()
+        .iter()
+        .rev()
+        .any(|mounted| path.starts_with(mounted))
+}
+
 /// 取消挂载文件系统
 ///
 /// # Arguments
@@ -67,5 +85,6 @@ pub fn mount_fs(fs: Arc<dyn FileSystem>, path: &str) {
 /// - `path` 需要取消挂载的路径
 pub fn umount(path: PathBuf) -> VfsResult<()> {
     MOUNTED_FS.lock().retain(|x| x.0 != path);
+    READONLY_MOUNTS.lock().retain(|x| *x != path);
     Ok(())
 }

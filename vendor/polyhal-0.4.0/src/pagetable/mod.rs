@@ -19,7 +19,10 @@ cfg_if::cfg_if! {
 
 use core::ops::Deref;
 
-use crate::{components::common::frame_alloc, PhysAddr, VirtAddr};
+use crate::{
+    components::common::{frame_alloc, frame_contains},
+    PhysAddr, VirtAddr,
+};
 
 use super::common::frame_dealloc;
 
@@ -230,26 +233,32 @@ impl PageTable {
     /// [Page Table Wikipedia](https://en.wikipedia.org/wiki/Page_table).
     /// You don't need to care about this if you just want to use.
     pub fn release(&self) {
-        let drop_l2 = |pte_list: &[PTE]| {
-            pte_list.iter().for_each(|x| {
-                if x.is_table() {
-                    frame_dealloc(x.address());
+        let drop_l2 = |pte_list: &mut [PTE]| {
+            pte_list.iter_mut().for_each(|x| {
+                if x.is_table() && frame_contains(x.address()) {
+                    let addr = x.address();
+                    *x = PTE(0);
+                    frame_dealloc(addr);
                 }
             });
         };
-        let drop_l3 = |pte_list: &[PTE]| {
-            pte_list.iter().for_each(|x| {
-                if x.is_table() {
-                    drop_l2(Self::get_pte_list(x.address()));
-                    frame_dealloc(x.address());
+        let drop_l3 = |pte_list: &mut [PTE]| {
+            pte_list.iter_mut().for_each(|x| {
+                if x.is_table() && frame_contains(x.address()) {
+                    let addr = x.address();
+                    *x = PTE(0);
+                    drop_l2(Self::get_pte_list(addr));
+                    frame_dealloc(addr);
                 }
             });
         };
-        let drop_l4 = |pte_list: &[PTE]| {
-            pte_list.iter().for_each(|x| {
-                if x.is_table() {
-                    drop_l3(Self::get_pte_list(x.address()));
-                    frame_dealloc(x.address());
+        let drop_l4 = |pte_list: &mut [PTE]| {
+            pte_list.iter_mut().for_each(|x| {
+                if x.is_table() && frame_contains(x.address()) {
+                    let addr = x.address();
+                    *x = PTE(0);
+                    drop_l3(Self::get_pte_list(addr));
+                    frame_dealloc(addr);
                 }
             });
         };

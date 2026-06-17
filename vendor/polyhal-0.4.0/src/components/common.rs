@@ -8,6 +8,10 @@ pub trait PageAlloc: Sync {
     fn alloc(&self) -> PhysAddr;
     /// Release a physical page
     fn dealloc(&self, paddr: PhysAddr);
+    /// Check whether the page is still owned by this page allocator.
+    fn contains(&self, _paddr: PhysAddr) -> bool {
+        true
+    }
 }
 
 static PAGE_ALLOC: LazyInit<&dyn PageAlloc> = LazyInit::new();
@@ -36,4 +40,10 @@ pub(crate) fn frame_alloc() -> PhysAddr {
 #[inline]
 pub(crate) fn frame_dealloc(paddr: PhysAddr) {
     PAGE_ALLOC.dealloc(paddr)
+}
+
+/// Check whether a frame belongs to the page allocator.
+#[inline]
+pub(crate) fn frame_contains(paddr: PhysAddr) -> bool {
+    PAGE_ALLOC.contains(paddr)
 }

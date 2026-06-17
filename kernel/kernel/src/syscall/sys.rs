@@ -2,7 +2,7 @@ use super::SysResult;
 use crate::{user::UserTaskContainer, utils::useref::UserRef};
 use core::sync::atomic::{AtomicU64, Ordering};
 use executor::tid2task;
-use fs::{file::File, pathbuf::PathBuf};
+use fs::{dentry::is_readonly_path, file::File, pathbuf::PathBuf};
 use libc_types::{
     fcntl::{OpenFlags, AT_EMPTY_PATH, AT_FDCWD, AT_SYMLINK_NOFOLLOW},
     resource::Rlimit,
@@ -19,6 +19,7 @@ const GETRANDOM_FLAGS: usize = GRND_NONBLOCK | GRND_RANDOM;
 const PRIO_PROCESS: isize = 0;
 const PRIO_PGRP: isize = 1;
 const PRIO_USER: isize = 2;
+const MODE_PERMISSIONS: u32 = 0o7777;
 static GETRANDOM_SEED: AtomicU64 = AtomicU64::new(0xdead_beef_cafe_babe);
 
 #[repr(C)]
@@ -498,17 +499,37 @@ impl UserTaskContainer {
 
     pub fn sys_chmod(&self, path_ptr: UserRef<i8>, mode: u32) -> SysResult {
         let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
-        let file = self.task.fd_open(AT_FDCWD, &path, OpenFlags::RDONLY)?;
-        file.chmod(StatMode::from_bits_truncate(mode))?;
+        if path.is_empty() {
+            return Err(Errno::ENOENT);
+        }
+        let credentials = self.task.pcb.lock().credentials;
+        self.ensure_lchown_path_prefix(AT_FDCWD, &path, credentials.euid, credentials.egid)?;
+        let resolved_path = self.task.fd_resolve(AT_FDCWD, &path)?;
+        let file = File::open_link(resolved_path, OpenFlags::RDONLY)?;
+        self.chmod_file(&file, mode)?;
         Ok(0)
     }
 
     pub fn sys_fchmod(&self, fd: usize, mode: u32) -> SysResult {
-        self.task
-            .get_fd(fd)
-            .ok_or(Errno::EBADF)?
-            .chmod(StatMode::from_bits_truncate(mode))?;
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        self.chmod_file(&file, mode)?;
         Ok(0)
+    }
+
+    fn chmod_file(&self, file: &File, mode: u32) -> Result<(), Errno> {
+        if is_readonly_path(&file.path_buf()) {
+            return Err(Errno::EROFS);
+        }
+
+        let mut stat = Stat::default();
+        file.stat(&mut stat)?;
+
+        let credentials = self.task.pcb.lock().credentials;
+        if credentials.euid != 0 && stat.uid != credentials.euid {
+            return Err(Errno::EPERM);
+        }
+
+        file.chmod(StatMode::from_bits_truncate(mode & MODE_PERMISSIONS))
     }
 
     pub fn sys_fchmodat(
@@ -522,19 +543,25 @@ impl UserTaskContainer {
             return Err(Errno::EINVAL);
         }
         let path = self.read_user_cstr_bounded_len(path_ptr, super::MAX_USER_CSTR_LEN)?;
+        if path.is_empty() {
+            return Err(Errno::ENOENT);
+        }
         if !path.starts_with('/') && dir_fd != AT_FDCWD {
             let base = self.task.get_fd(dir_fd as usize).ok_or(Errno::EBADF)?;
             if base.file_type()? != FileType::Directory {
                 return Err(Errno::ENOTDIR);
             }
         }
+        let credentials = self.task.pcb.lock().credentials;
+        self.ensure_lchown_path_prefix(dir_fd, &path, credentials.euid, credentials.egid)?;
         let file = if flags & AT_SYMLINK_NOFOLLOW != 0 {
             let path = self.task.fd_resolve(dir_fd, &path)?;
             File::open(path, OpenFlags::RDONLY)?
         } else {
-            self.task.fd_open(dir_fd, &path, OpenFlags::RDONLY)?
+            let path = self.task.fd_resolve(dir_fd, &path)?;
+            File::open_link(path, OpenFlags::RDONLY)?
         };
-        file.chmod(StatMode::from_bits_truncate(mode))?;
+        self.chmod_file(&file, mode)?;
         Ok(0)
     }
 

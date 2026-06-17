@@ -9,7 +9,7 @@ use core::cmp;
 use core::convert::TryInto;
 use core::time::Duration;
 use executor::yield_now;
-use fs::dentry::umount;
+use fs::dentry::{set_mount_readonly, umount};
 use fs::file::File;
 use fs::{
     pipe::{create_pipe, PipeReceiver, PipeSender},
@@ -52,6 +52,7 @@ const MODE_PERMISSIONS: usize = 0o7777;
 const AT_NO_AUTOMOUNT: u32 = 0x800;
 const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
 const RLIMIT_FSIZE: usize = 1;
+const MS_RDONLY: usize = 1;
 
 pub struct EventFd {
     counter: Mutex<u64>,
@@ -346,11 +347,23 @@ impl UserTaskContainer {
             dir_fd as isize, path, mode
         );
         let full_path = self.task.fd_resolve(dir_fd, &path)?;
-        if full_path.dir().levels() > 0 {
-            File::open(full_path.dir(), OpenFlags::DIRECTORY)?;
+        let parent = File::open(full_path.dir(), OpenFlags::DIRECTORY)?;
+        if parent.file_type()? != FileType::Directory {
+            return Err(Errno::ENOTDIR);
         }
-        self.task
-            .fd_open(dir_fd, &path, OpenFlags::DIRECTORY | OpenFlags::CREAT)?;
+        match parent.lookup(&full_path.filename()) {
+            Ok(_) => return Err(Errno::EEXIST),
+            Err(Errno::ENOENT) => {}
+            Err(err) => return Err(err),
+        }
+        parent.create(&full_path.filename(), FileType::Directory)?;
+
+        let new_dir = File::open(full_path, OpenFlags::DIRECTORY)?;
+        new_dir.chmod(StatMode::from_bits_truncate(
+            mode as u32 & MODE_PERMISSIONS as u32,
+        ))?;
+        let credentials = self.task.pcb.lock().credentials;
+        new_dir.chown(credentials.euid, credentials.egid)?;
         Ok(0)
     }
 
@@ -778,8 +791,10 @@ impl UserTaskContainer {
         );
 
         if matches!(fstype.as_str(), "tmpfs" | "overlay") {
+            let mount_path = self.task.fd_resolve(AT_FDCWD, &dir)?;
             self.task
                 .fd_open(AT_FDCWD, &dir, OpenFlags::DIRECTORY | OpenFlags::CREAT)?;
+            set_mount_readonly(mount_path.path().as_str(), flags & MS_RDONLY != 0);
             return Ok(0);
         }
         if special.is_empty() {
@@ -1363,11 +1378,20 @@ impl UserTaskContainer {
 
     pub fn sys_ftruncate(&self, fields: usize, len: usize) -> SysResult {
         debug!("sys_ftruncate @ fields: {}, len: {}", fields, len);
-        // Ok(0)
-        if fields == usize::MAX {
-            return Err(Errno::EPERM);
+        if (len as isize) < 0 {
+            return Err(Errno::EINVAL);
         }
         let file = self.task.get_fd(fields).ok_or(Errno::EBADF)?;
+        if file.file_type()? != FileType::File {
+            return Err(Errno::EINVAL);
+        }
+        let flags = *file.flags.lock();
+        if !flags.intersects(OpenFlags::WRONLY | OpenFlags::RDWR) {
+            return Err(Errno::EINVAL);
+        }
+        if len > self.task.pcb.lock().rlimits[RLIMIT_FSIZE] {
+            return Err(Errno::EFBIG);
+        }
         file.truncate(len)?;
         Ok(0)
     }
