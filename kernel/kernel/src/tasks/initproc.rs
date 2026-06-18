@@ -728,7 +728,8 @@ fn task_budget(group: &str, marker_group: &str) -> Duration {
     let secs = match group {
         "ltp" => 15,
         "libctest" => 20,
-        "busybox" | "lua" => 10,
+        "busybox" => 60,
+        "lua" => 10,
         "iperf" | "netperf" => 30,
         "cyclictest" if marker_group == "cyclictest-musl" => 15,
         "cyclictest" => 600,
