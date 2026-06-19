@@ -117,6 +117,136 @@ kernel-la sha256 d5d35fbd450d4f765a073fe1908c07711d8100024a5e66773424b1da3be0927
 kernel-la: ELF 64-bit LSB executable, LoongArch, version 1 (GNU/Linux), statically linked, not stripped
 ```
 
+## Fresh Clean Build And Gate Evidence
+
+A fresh clean remote build was run after the watchdog edit was rejected, still
+from the clean detached worktree:
+
+```text
+/home/yxzhang/oskernel-worktrees/la-ltp-direct-20260619-build
+HEAD 49486ada15f32e91aaebaa9c7ec25daf7ec4da70
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/clean-build-all-direct-20260619-151934.log
+RUN_START 2026-06-19T15:19:34+08:00
+RUN_END 2026-06-19T15:20:22+08:00
+```
+
+The build completed successfully:
+
+```text
+kernel-rv: ELF 64-bit LSB executable, UCB RISC-V, RVC, soft-float ABI, version 1 (GNU/Linux), statically linked, not stripped
+kernel-la: ELF 64-bit LSB executable, LoongArch, version 1 (GNU/Linux), statically linked, not stripped
+  Flags:                             0x1, RVC, soft-float ABI
+c085e4c6c9a770316422dd317d9c6196f312e687642610c6db0333ec6c6a6a06  kernel-rv
+d5d35fbd450d4f765a073fe1908c07711d8100024a5e66773424b1da3be0927c  kernel-la
+```
+
+The Docker image was still the official contest image, with the known local
+QEMU caveat:
+
+```text
+zhouzhouyi/os-contest:20260510
+sha256:60e9bfa0ecdc6be93d9beb6b1d249f34163b08e32e97f090590a93a92e9357ac
+QEMU emulator version 10.0.2
+WARN: contest README records QEMU 9.2.1; this executable differs.
+```
+
+### Basic two-group gate
+
+The repo-root quick images were not present in the clean detached worktree, so
+the basic gate used disposable 96M nested images built from the clean worktree's
+captured `basic_testcode.sh` and the existing `.m0-baselines` testcase payloads.
+The scripts were stamped as `basic-glibc` and `basic-musl` so the guest actually
+ran both basic groups instead of the legacy single `basic` marker path.
+
+Logs:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/basic-rv-twogroup-gate-20260619-152935.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/basic-la-twogroup-gate-20260619-152935.log
+```
+
+Results:
+
+```text
+RISC-V:
+#### OS COMP TEST GROUP START basic-glibc ####
+#### OS COMP TEST GROUP END basic-glibc ####
+initproc watchdog: group basic-glibc finished in 3s (exited, code 0)
+#### OS COMP TEST GROUP START basic-musl ####
+#### OS COMP TEST GROUP END basic-musl ####
+initproc watchdog: group basic-musl finished in 3s (exited, code 0)
+PASS: RISC-V basic-glibc,basic-musl markers and real basic case output found
+
+LoongArch:
+#### OS COMP TEST GROUP START basic-glibc ####
+#### OS COMP TEST GROUP END basic-glibc ####
+initproc watchdog: group basic-glibc finished in 4s (exited, code 0)
+#### OS COMP TEST GROUP START basic-musl ####
+#### OS COMP TEST GROUP END basic-musl ####
+initproc watchdog: group basic-musl finished in 4s (exited, code 0)
+PASS: LoongArch basic-glibc,basic-musl markers and real basic case output found
+```
+
+An earlier generated-image attempt is intentionally not cited as a gate:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/basic-rv-gate-20260619-152621.log
+```
+
+It built a nested image via the existing `build_basic_test_image` helper, but
+the helper stamped both nested scripts with the legacy `basic` marker. The guest
+therefore ran one legacy `basic` group and the harness correctly failed when
+asked for `basic-glibc,basic-musl`.
+
+### BusyBox musl targeted gate
+
+Targeted BusyBox musl gates used fresh disposable copies of the staged 4G
+images. Only non-target `*_testcode.sh` scripts were pruned from each copy,
+leaving the official `/musl/busybox_testcode.sh`, `/musl/busybox_cmd.txt`, and
+payload tree intact. This is targeted evidence, not a full/OJ-like run.
+
+Logs:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/rv-busybox-musl-current-driver-20260619-153316.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/rv-busybox-musl-current-20260619-153316.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-busybox-musl-current-driver-20260619-153316.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-busybox-musl-current-20260619-153316.log
+```
+
+Source image hashes:
+
+```text
+e7fdcf94d39ed39c547d076ea37369b5356414bdcf1e0a1c72c5ba294288ce71  /home/yxzhang/oscomp-sdcard/sdcard-rv.img
+d86a488d990715635b1d68802c39f49f05328fef3536c91c4d02e41cb00a12d8  /home/yxzhang/oscomp-sdcard/sdcard-la.img
+```
+
+Disposable image hashes after pruning:
+
+```text
+1bc26b13f0a5a2392536dbda3c72ad9adde572c261ef0d2c19abe3a12ed66b25  /home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/rv-busybox-musl-current-20260619-153316.img
+aae27b77e7da67cd00da54233f70c487d04bf3bcac9b2a7ccfc3fd6d32c400d5  /home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-busybox-musl-current-20260619-153316.img
+```
+
+Results:
+
+```text
+RISC-V:
+SUMMARY total=55 success=55 fail=0
+initproc watchdog: group busybox-musl finished in 27s (exited, code 0)
+PASS: RISC-V busybox-musl markers and real basic case output found
+
+LoongArch:
+SUMMARY total=55 success=54 fail=1
+testcase busybox sh -c 'sleep 5' & ./busybox kill $! fail
+initproc watchdog: group busybox-musl finished in 50s (exited, code 0)
+PASS: LoongArch busybox-musl markers and real basic case output found
+```
+
+This matches the expected targeted non-regression shape from the previous
+BusyBox budget packet: RV `55/55`; LA `54/55` with the historical kill-line
+failure.
+
 ## Notes On Targeted Windows
 
 The earlier `ifmtu-window` artifact used hardlinks named
