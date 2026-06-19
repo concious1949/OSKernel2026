@@ -314,6 +314,116 @@ branch. The next real direct-bin-walk blocker is the
 investigated as a root-cause problem in the direct runner or kernel behavior,
 not by changing LTP enumeration semantics.
 
+## Memcg Stall Diagnostics
+
+The stalled full run stopped before the target case emitted its usual LTP
+library banner:
+
+```text
+RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+HARNESS STALL: no console output for 600s
+qemu-system-loongarch64: terminating on signal 15 from pid 27 (timeout)
+```
+
+The target script and helper chain in the stalled image are the standard LTP
+shell path:
+
+```text
+/glibc/ltp/testcases/bin/memcg_memsw_limit_in_bytes_test.sh
+/glibc/ltp/testcases/bin/memcg_lib.sh
+```
+
+`memcg_lib.sh` sets `TST_NEEDS_ROOT=1`, `TST_NEEDS_TMPDIR=1`,
+`TST_NEEDS_CHECKPOINTS=1`, and `TST_NEEDS_CMDS="killall find kill"`. Earlier
+memcg shell cases in the same full run exited through the root check because
+`id` is not present:
+
+```text
+memcg_limit_in_bytes 1 TINFO: Running: memcg_limit_in_bytes.sh
+sh: can't execute 'id': No such file or directory
+memcg_limit_in_bytes 1 TCONF: Must be super/root for this test!
+FAIL LTP CASE memcg_limit_in_bytes.sh : 32
+```
+
+Four bounded diagnostic windows were then run from clean detached
+`49486ada15f32e91aaebaa9c7ec25daf7ec4da70` with the same clean `kernel-la`
+hash `d5d35fbd450d4f765a073fe1908c07711d8100024a5e66773424b1da3be0927c`.
+All preserved original target basename
+`memcg_memsw_limit_in_bytes_test.sh`; none used `ltp/runtest` or
+`.ltp_case_limit`. The pruned images are diagnostic-only because non-target
+case files and non-target group scripts were removed to make the windows
+tractable.
+
+Target/helper-only from a fresh staged image:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-direct-diagnostic-driver-20260619-174048.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-direct-diagnostic-20260619-174048.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-direct-diagnostic-20260619-173850.img
+7ea79c67ac187770b923992fc7956f43816604d2869a96e56b1555f86ecc77d8
+```
+
+`meltdown` through the memcg target:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-meltdown-driver-20260619-174729.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-meltdown-20260619-174729.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-meltdown-diagnostic-20260619-174535.img
+0e1e0689c9dc849b173c73de3fd1e9999c2cce691ae9f40a6f8bd581cefb746e
+```
+
+`mcast-*` through the memcg target:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-mcast-driver-20260619-175209.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-mcast-20260619-175209.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-mcast-diagnostic-20260619-175004.img
+e21661ad8cbe39d24d65def99436f4057e82325cd7aee3a923a7b61c6a500837
+```
+
+Target/helper-only from the post-stall full-run image:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-poststall-target-driver-20260619-175741.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-poststall-target-20260619-175741.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-poststall-target-diagnostic-20260619-175541.img
+547f32ad93aafb48b4dcd9d301bd917afc39142cd49a121f72744f70d0377059
+```
+
+In all four runs, the target case took the normal immediate root-check path:
+
+```text
+RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+memcg_memsw_limit_in_bytes_test 1 TINFO: Running: memcg_memsw_limit_in_bytes_test.sh
+memcg_memsw_limit_in_bytes_test 1 TCONF: Must be super/root for this test!
+FAIL LTP CASE memcg_memsw_limit_in_bytes_test.sh : 32
+```
+
+A wider diagnostic window covering the full log's case-1160-to-1216 tail also
+cleared the target case before later stalling at `tst_net.sh`:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-1160-driver-20260619-180244.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-1160-20260619-180244.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg-window-1160-diagnostic-20260619-180047.img
+8d705134c83523d70439e707fd6e3f037b79e329649db536743cb899c444e864
+
+RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+memcg_memsw_limit_in_bytes_test 1 TINFO: Running: memcg_memsw_limit_in_bytes_test.sh
+memcg_memsw_limit_in_bytes_test 1 TCONF: Must be super/root for this test!
+FAIL LTP CASE memcg_memsw_limit_in_bytes_test.sh : 32
+RUN LTP CASE tst_net.sh
+HARNESS STALL: no console output for 240s
+```
+
+Current interpretation: the full-run wall is not a deterministic failure of
+`memcg_memsw_limit_in_bytes_test.sh`, not caused by persistent filesystem state
+left in the post-stall image, and not reproduced by the immediate
+mcast/memory/memcg tail. It requires earlier full-run runtime state, or it is a
+rare long-run scheduling/watchdog failure. Do not commit a kernel or harness
+fix for this until a reproduction captures the actual state at the stall
+boundary.
+
 ## Notes On Targeted Windows
 
 The earlier `ifmtu-window` artifact used hardlinks named
