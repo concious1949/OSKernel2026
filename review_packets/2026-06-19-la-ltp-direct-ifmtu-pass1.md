@@ -424,6 +424,270 @@ rare long-run scheduling/watchdog failure. Do not commit a kernel or harness
 fix for this until a reproduction captures the actual state at the stall
 boundary.
 
+## Full Lock-Busy Diagnostic Run
+
+A diagnostic-only full/OJ-like LA direct run was launched with temporary
+instrumentation in `UserTask::check_wall_deadline()` to log once if a task's
+wall deadline expired while `pcb.try_lock()` was busy. This was not a fix and
+was removed after the run.
+
+Artifacts:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-lockdiag-driver-20260619-182401.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-lockdiag-20260619-182401.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-lockdiag-20260619-182401.img
+```
+
+Run identity:
+
+```text
+WORKTREE /home/yxzhang/oskernel-worktrees/la-ltp-direct-20260619-build
+HEAD 49486ada15f32e91aaebaa9c7ec25daf7ec4da70
+kernel-la sha256 869a5f718488e755e0b311aa0b483ed0e9fc232fe05a21af9a8dbbcabb1c8862
+sdcard sha256 d86a488d990715635b1d68802c39f49f05328fef3536c91c4d02e41cb00a12d8
+```
+
+The run crossed the previous clean-run memcg wall. The target case took the
+normal immediate root-check path:
+
+```text
+RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+memcg_memsw_limit_in_bytes_test 1 TINFO: Running: memcg_memsw_limit_in_bytes_test.sh
+sh: can't execute 'id': No such file or directory
+memcg_memsw_limit_in_bytes_test 1 TCONF: Must be super/root for this test!
+FAIL LTP CASE memcg_memsw_limit_in_bytes_test.sh : 32
+```
+
+The next strong signal appeared at `memcg_test_4.sh`. After two kernel
+watchdog kills there, the rest of the `ltp-glibc` direct walk began returning
+relative-path command lookup failures:
+
+```text
+RUN LTP CASE memcg_test_4.sh
+sh: can't execute './memcg_test_4': No such file or directory
+kill: can't kill pid 38238: No such process
+sh: can't execute 'swapoff': No such file or directory
+kernel watchdog: task 38244 syscall 35 exceeded wall-clock limit; killed with SIGKILL semantics
+kernel watchdog: task 38237 syscall 260 exceeded wall-clock limit; killed with SIGKILL semantics
+FAIL LTP CASE memcg_test_4.sh : 124
+RUN LTP CASE memcg_usage_in_bytes_test.sh
+unknown command: ltp/testcases/bin/memcg_usage_in_bytes_test.sh
+FAIL LTP CASE memcg_usage_in_bytes_test.sh : 127
+```
+
+The glibc group still finished, and the harness entered `ltp-musl`. Musl did
+not inherit the relative lookup failure pattern before the host timeout:
+
+```text
+#### OS COMP TEST GROUP END ltp-glibc ####
+#### OS COMP TEST GROUP START ltp-musl ####
+RUN LTP CASE cpuctl_fj_cpu-hog
+qemu-system-loongarch64: terminating on signal 15 from pid 27 (timeout)
+HOST_END 2026-06-19T20:05:36+08:00 rc=124
+```
+
+Terminal counters:
+
+```text
+runs 3037 ret0 264 timeout124 109 kw 93 cmdto 31 diag 0 unknown_rel 1611 memcg_count 1 memcg4_count 1
+last RUN LTP CASE cpuctl_fj_cpu-hog
+```
+
+Interpretation: the `pcb.try_lock()` skip hypothesis is strongly weakened by
+93 kernel watchdog kills and zero `kernel watchdog diag:` lines. The more
+useful next hypothesis is that `memcg_test_4.sh` or the watchdog cleanup path
+can leave the glibc group's current directory or path-resolution state damaged,
+causing the subsequent relative `ltp/testcases/bin/...` lookups to fail as
+`127`. This is still diagnostic evidence only; no root-cause fix is identified.
+
+The temporary diagnostic patch was removed from both the local branch and the
+remote clean build worktree after the run; both worktrees had clean
+`git status --short` output.
+
+## Empty-Path `unlinkat` Fix
+
+The post-`memcg_test_4.sh` relative `unknown command` cascade was traced to
+empty-path `rmdir` semantics, not mount state or LTP enumeration.
+
+`memcg_test_4.sh` is a helper script. Under the official direct
+`ltp/testcases/bin` lexical walk it receives no manifest argv:
+
+```text
+cgroup_version="$1"
+mount_point="$2"
+test_path="$3"
+...
+rmdir "$test_path"
+```
+
+With `test_path` empty, the kernel accepted `unlinkat(AT_FDCWD, "",
+AT_REMOVEDIR)`. `fd_resolve(AT_FDCWD, "")` resolved that empty relative path
+to the task cwd, so `rmdir ""` removed `/glibc`. Subsequent direct-bin case
+opens under `/glibc/ltp/testcases/bin/...` then failed with `ENOENT` and were
+reported as `unknown command`.
+
+RED focused diagnostic:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-clean-pathdiag-driver-20260619-204300.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-clean-pathdiag-20260619-204300.log
+kernel-la sha256 54b6a54d2dd88b22018b1b1cbe87e16b6aa2648c7c13eab1a05ca120ad308e86
+source image sha256 fda9d2a49289b772217258f2fc95df8f03cfa25f16f92885c8a21bcbce5259c9
+```
+
+Key RED signal:
+
+```text
+RUN LTP CASE memcg_test_4.sh
+sh: can't execute './memcg_test_4': No such file or directory
+kill: can't kill pid 9: No such process
+sh: can't execute 'swapoff': No such file or directory
+[ERROR] <lwext4_rust::file:72> ext4_fopen: /glibc/ltp/testcases/bin/memcg_test_4.sh, rc = 2
+sh: read error: No such file or directory
+FAIL LTP CASE memcg_test_4.sh : 0
+RUN LTP CASE memcg_usage_in_bytes_test.sh
+initproc diag: open failed for /glibc/ltp/testcases/bin/memcg_usage_in_bytes_test.sh err ENOENT mounts ["/", "/dev", "/bin", "/tmp", "/dev/shm", "/etc", "/home", "/var", "/proc"]
+initproc diag: component /glibc open failed dir_err ENOENT file_err ENOENT
+unknown command: ltp/testcases/bin/memcg_usage_in_bytes_test.sh
+FAIL LTP CASE memcg_usage_in_bytes_test.sh : 127
+```
+
+The real fix is intentionally narrow: `sys_unlinkat` still rejects invalid
+flags first, then returns `ENOENT` for an empty pathname. `unlinkat` has no
+`AT_EMPTY_PATH`; only `AT_REMOVEDIR` is valid here. This matches existing
+empty-path handling in `sys_lchown` and `sys_fchmodat`.
+
+Build evidence after the fix:
+
+```text
+kernel-la sha256 7b78e53948585ac770c229d77b935c2b80b8665e2f60baefd97a245fb5299ffa
+kernel-rv sha256 73f9b029ae4883be0324b23abf3df3290ed1bcc7c42bb7195511997ba0003fa6
+```
+
+The GREEN focused run used a regenerated clean 512M ext4 focused image, then a
+disposable copy for QEMU:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-clean-regenerated-20260619-204246.img
+7b9a2d6eb51766e2ff70153b14951ae3b7b8fd58e91d800ce6f2f16d2a5c7bdd
+
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-empty-unlink-fix-driver-20260619-204342.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-empty-unlink-fix-20260619-204342.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-ltp-memcg4-empty-unlink-fix-run-20260619-204342.img
+```
+
+Key GREEN signal:
+
+```text
+RUN LTP CASE memcg_test_4.sh
+sh: can't execute './memcg_test_4': No such file or directory
+kill: can't kill pid 9: No such process
+sh: can't execute 'swapoff': No such file or directory
+rmdir: '': No such file or directory
+FAIL LTP CASE memcg_test_4.sh : 1
+RUN LTP CASE memcg_usage_in_bytes_test.sh
+sh: cgroup_lib.sh: No such file or directory
+sh: can't execute 'tst_kvcmp': No such file or directory
+sh: can't execute 'tst_run': No such file or directory
+FAIL LTP CASE memcg_usage_in_bytes_test.sh : 127
+RUN LTP CASE memcg_use_hierarchy_test.sh
+sh: cgroup_lib.sh: No such file or directory
+sh: can't execute 'tst_kvcmp': No such file or directory
+sh: can't execute 'tst_run': No such file or directory
+FAIL LTP CASE memcg_use_hierarchy_test.sh : 127
+RUN LTP CASE memcmp01
+memcmp01.c:100: TPASS: Test passed
+```
+
+Focused counters from the GREEN log:
+
+```text
+unknown_command=0
+glibc_enoent_diag=0
+rmdir_empty_enoent=1
+PASS: LoongArch ltp-glibc markers and real basic case output found
+RUN_END 2026-06-19T20:44:22+08:00 rc=0
+```
+
+The old focused image
+`la-ltp-memcg4-clean-20260619-204200.img` was mutated by the RED diagnostic
+QEMU run and later failed `debugfs` bitmap checks, so it must not be reused as
+a pristine baseline. Use the regenerated image above, or regenerate from
+`memcg4-rootfs-20260619-204200/rootfs`, for future focused checks.
+
+### Post-Fix Regression Gates
+
+Fresh basic two-group gates were rerun after the empty-path `unlinkat` fix:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/basic-rv-twogroup-empty-unlink-fix-20260619-210545.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/basic-la-twogroup-empty-unlink-fix-20260619-210545.log
+
+RISC-V:
+kernel-rv sha256 73f9b029ae4883be0324b23abf3df3290ed1bcc7c42bb7195511997ba0003fa6
+image sha256 ff5c1108f787237a42fa32041286d66a82bb3f081268932f1cbeb1a3644f4237
+basic-glibc finished in 3s (exited, code 0)
+basic-musl finished in 3s (exited, code 0)
+PASS: RISC-V basic-glibc,basic-musl markers and real basic case output found
+RUN_END 2026-06-19T21:06:00+08:00 rc=0
+
+LoongArch:
+kernel-la sha256 7b78e53948585ac770c229d77b935c2b80b8665e2f60baefd97a245fb5299ffa
+image sha256 a3f2c18bef757f82956e86d81bae405a0ccae7baca1320439b001d228e8874b7
+basic-glibc finished in 4s (exited, code 0)
+basic-musl finished in 4s (exited, code 0)
+PASS: LoongArch basic-glibc,basic-musl markers and real basic case output found
+RUN_END 2026-06-19T21:06:15+08:00 rc=0
+```
+
+Fresh targeted BusyBox musl gates were rerun from disposable repaired/pruned
+copies of the staged 4G images, leaving the official `/musl/busybox_testcode.sh`
+and BusyBox payload intact:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/rv-busybox-musl-empty-unlink-fix-driver-20260619-211002.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/rv-busybox-musl-empty-unlink-fix-20260619-211002.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-busybox-musl-empty-unlink-fix-driver-20260619-211002.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/la-busybox-musl-empty-unlink-fix-20260619-211002.log
+
+RISC-V:
+source image sha256 e7fdcf94d39ed39c547d076ea37369b5356414bdcf1e0a1c72c5ba294288ce71
+pruned image sha256 e2a2b9272c1cb31aa226238f58af44d26e88d0466d199b4066838f372463d655
+SUMMARY total=55 success=55 fail=0
+PASS: RISC-V busybox-musl markers and real basic case output found
+HOST_END 2026-06-19T21:12:10+08:00 rc=0
+
+LoongArch:
+source image sha256 d86a488d990715635b1d68802c39f49f05328fef3536c91c4d02e41cb00a12d8
+pruned image sha256 595101cfce99855c502fff9ed87c12c7dc960db25d06129c2979db2775e9e2e9
+SUMMARY total=55 success=54 fail=1
+testcase busybox sh -c 'sleep 5' & ./busybox kill $! fail
+PASS: LoongArch busybox-musl markers and real basic case output found
+HOST_END 2026-06-19T21:14:37+08:00 rc=0
+```
+
+Partial full/OJ-like LA calibration after the fix was launched on a fresh copy
+of the staged 4G LA image, but manually stopped before LTP after it stayed in
+`libcbench-musl` with watchdog heartbeats through 510s. This is not a full
+gate and not evidence about the LTP long tail:
+
+```text
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-empty-unlink-fix-driver-20260619-204732.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-empty-unlink-fix-20260619-204732.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-empty-unlink-fix-20260619-204732.img
+
+RUN_START 2026-06-19T20:47:40+08:00
+kernel-la sha256 7b78e53948585ac770c229d77b935c2b80b8665e2f60baefd97a245fb5299ffa
+source image sha256 d86a488d990715635b1d68802c39f49f05328fef3536c91c4d02e41cb00a12d8
+
+#### OS COMP TEST GROUP END libcbench-glibc ####
+initproc watchdog: group libcbench-glibc finished in 60s (timed-out)
+#### OS COMP TEST GROUP START libcbench-musl ####
+b_malloc_thread_stress (0)
+initproc watchdog: group libcbench-musl still running at 510s
+```
+
 ## Notes On Targeted Windows
 
 The earlier `ifmtu-window` artifact used hardlinks named
@@ -433,8 +697,8 @@ equivalent evidence for the original direct case names.
 
 ## Next Work
 
-Start the next direct-bin-walk fix from the reverted baseline. The useful
-optimization target is now a focused reproduction of
-`memcg_memsw_limit_in_bytes_test.sh` and real fast failure for long-tail
-hanging cases, not changing LTP enumeration semantics or committing the failed
+Run a full/OJ-like LA direct calibration with the empty-path `unlinkat` fix to
+measure the remaining long-tail blockers. Continue to preserve direct
+`ltp/testcases/bin` lexical walk semantics; do not switch to `ltp/runtest`, do
+not cite `.ltp_case_limit` as success evidence, and do not resurrect the failed
 inherited watchdog edit.
