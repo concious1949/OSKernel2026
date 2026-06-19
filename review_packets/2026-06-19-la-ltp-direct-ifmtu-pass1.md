@@ -247,6 +247,73 @@ This matches the expected targeted non-regression shape from the previous
 BusyBox budget packet: RV `55/55`; LA `54/55` with the historical kill-line
 failure.
 
+## Fresh Full LA Direct Calibration
+
+A fresh full/OJ-like LA direct-bin-walk run was launched from the clean
+detached build worktree after the watchdog edit was rejected:
+
+```text
+/home/yxzhang/oskernel-worktrees/la-ltp-direct-20260619-build
+HEAD 49486ada15f32e91aaebaa9c7ec25daf7ec4da70
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-current-driver-20260619-154415.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-current-20260619-154415.log
+/home/yxzhang/oskernel-artifacts/la-ltp-direct-20260619/full-la-direct-current-20260619-154415.img
+```
+
+The run used a fresh copy of the staged 4G LA image:
+
+```text
+/home/yxzhang/oscomp-sdcard/sdcard-la.img
+d86a488d990715635b1d68802c39f49f05328fef3536c91c4d02e41cb00a12d8
+```
+
+The driver used direct clean initproc semantics with
+`EXPECTED_GROUPS=...ltp-glibc,ltp-musl`, `TIMEOUT_SECONDS=7800`, and
+`STALL_TIMEOUT_SECONDS=600`. It ended by stall detection:
+
+```text
+HOST_END 2026-06-19T17:24:51+08:00 rc=7
+HARNESS STALL: no console output for 600s
+qemu-system-loongarch64: terminating on signal 15 from pid 27 (timeout)
+```
+
+Unlike the rejected watchdog edit, this clean full run crossed the original
+if-mtu window under the official direct case names:
+
+```text
+RUN LTP CASE if-addr-adddel.sh
+FAIL LTP CASE if-addr-adddel.sh : 32
+RUN LTP CASE if-addr-addlarge.sh
+FAIL LTP CASE if-addr-addlarge.sh : 32
+RUN LTP CASE if-lib.sh
+FAIL LTP CASE if-lib.sh : 36
+RUN LTP CASE if-mtu-change.sh
+FAIL LTP CASE if-mtu-change.sh : 32
+```
+
+The current direct-run wall is later:
+
+```text
+RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+HARNESS STALL: no console output for 600s
+qemu-system-loongarch64: terminating on signal 15 from pid 27 (timeout)
+```
+
+Counters at the terminal point:
+
+```text
+runs 1216
+returned0 225
+timeout124 92
+last RUN LTP CASE memcg_memsw_limit_in_bytes_test.sh
+```
+
+This satisfies the targeted if-mtu requirement for the current clean direct
+branch. The next real direct-bin-walk blocker is the
+`memcg_memsw_limit_in_bytes_test.sh` stall/no-output behavior. That must be
+investigated as a root-cause problem in the direct runner or kernel behavior,
+not by changing LTP enumeration semantics.
+
 ## Notes On Targeted Windows
 
 The earlier `ifmtu-window` artifact used hardlinks named
@@ -257,6 +324,7 @@ equivalent evidence for the original direct case names.
 ## Next Work
 
 Start the next direct-bin-walk fix from the reverted baseline. The useful
-optimization target remains LA full-run budget reduction and real fast failure
-for long-tail hanging cases, not changing LTP enumeration semantics or
-committing the failed inherited watchdog edit.
+optimization target is now a focused reproduction of
+`memcg_memsw_limit_in_bytes_test.sh` and real fast failure for long-tail
+hanging cases, not changing LTP enumeration semantics or committing the failed
+inherited watchdog edit.
