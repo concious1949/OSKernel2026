@@ -29,15 +29,17 @@
 `/home/yxzhang/oscomp-sdcard/sdcard-la.img`。repo 根下
 `/home/yxzhang/oskernel2025-x/sdcard-{rv,la}.img` 是 96M 小镜像/旧快测镜像，不能作为 OJ 忠实全量或 LA-LTP 证据。
 
-## 1. 现状坐标（2026-06-18）
+## 1. 现状坐标（2026-06-19）
 
-- 分支 `main` @ `a0fff71`（Fix LTP longtail mmap and metadata issues），`main:kernel == f61e8f6…`。
-- Tags：`oj-712-floor`、`oj-1296-floor`、`oj-glibcrv-floor`(=0d08d56)。
+- 分支 `main` @ direct `unlinkat("")` fix merge after `e206a19` busybox-bank；`origin/main` may lag until pushed.
+- Tags：`oj-712-floor`、`oj-1296-floor`、`oj-glibcrv-floor`(=0d08d56)、`oj-busybox-bank-20260619`(=OJ 1508 candidate).
 - **分数态势**：
-  - banked 高分 **1296.25**（tag `oj-1296-floor`，kernel tree `116cdcf8`）**含水分**：LTP-glibc-la 靠 garbage overflow（bind06=1.36e9 等）顶 ~500 CAP，**非真过**；当时 rv-glibc 整列=0、真实 LTP musl/rv=0。
-  - `main` = **诚实线（~1010）+ TASK-024 rv-glibc 真增益**。**仍低于 1296.25**（诚实估分，未越）。**未提交 OJ**，`OJ-READY.md` = HOLD。
+  - banked 高分 **1508.5793**（OJ 2026-06-19，candidate `e206a19` / tag `oj-busybox-bank-20260619`），见 `review_packets/2026-06-19-OJ1508-busybox-bank-result.md`。这是当前受保护诚实高分：basic 408、busybox 214、libctest 219、LTP 2592、lua 36。
+  - 旧 `oj-1296-floor` 仍保留，但已被 1508 诚实分覆盖；其 LA LTP garbage overflow 不再作为目标路线。
 - **TASK-024 已落地真增益**（官方镜像、clean build、实测）：rv-glibc 原本 0 分整列，现 busybox-glibc 55/55、lua-glibc 9、libctest-musl 190 Pass!、libcbench/iozone/lmbench 均真跑到 END。basic-4 四象限全绿。
+- **BusyBox bank 已落地 OJ 真增益**：`sys initproc` BusyBox per-child watchdog `10s -> 60s`，OJ busybox row `96 -> 214`，总分 `1389.143 -> 1508.579`。
 - **LA-LTP rootcause 已落地诊断证据**：见 `review_packets/2026-06-18-LA-LTP-rootcause.md`。忠实复现必须是单架构、全 12 组、单一全局预算、官方 4G staged sdcard。结论：`musl-la` 是全局预算截断，不是崩溃；本地忠实跑已进入 `ltp-musl`，到 `fs_bind_rbind20.sh` 前有 `626` runs / `150 returned 0`，随后 LA kernel global deadline 强制关机。`glibc-la` 本地忠实跑完整结束 `2840/2840`，`226 returned 0`，不是本地 LTP 0 或 sdcard 不一致。
+- **当前待验证候选**：direct-bin-walk `unlinkat(AT_FDCWD, "", AT_REMOVEDIR) -> ENOENT` 修复已合本地 `main`，目标是避免 LTP helper `rmdir ""` 删除 `/glibc`。已有 focused/basic/busybox gates；尚未 OJ 验证。`ae5a826` manifest runner 仍禁止合 main。
 
 ## 1.5 LA-LTP Day2 前置条件（接力必读）
 
