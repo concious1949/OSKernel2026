@@ -1,7 +1,7 @@
 # PLAN — OS 内核实现赛 · 主计划与衔接锚
 
 > 这是精简工作流后的**唯一活跃主文档**。新会话/新模型接手先读它 + `docs/PLAYBOOK.md`（硬核环境教训）+ `docs/oj-scores.csv`（分数史）。
-> 最近更新：2026-06-15（TASK-024 softfloat 落地后；Hermes 多 agent 编排已退役）。
+> 最近更新：2026-06-18（LA LTP rootcause 后；补齐 OJ 忠实测法前置）。
 
 ## 0. 工作流（已精简；2026-06-17 远端从 WSL 迁到课题组服务器，WSL 已退役）
 
@@ -24,16 +24,29 @@
 
 验证：`ssh yxzhang@10.102.35.44 'docker images | grep os-contest'` 出现该镜像即 ready。
 
-**sdcard 测试镜像不用另外搞**：已随 Mutagen 同步在仓库内（`/home/yxzhang/oskernel2025-x/sdcard-{rv,la}.img`，recipe 里走 `/workspace/sdcard-*.img`）。
+**sdcard 忠实测法要用服务器 staged 官方 4G 镜像**：
+`/home/yxzhang/oscomp-sdcard/sdcard-rv.img`、
+`/home/yxzhang/oscomp-sdcard/sdcard-la.img`。repo 根下
+`/home/yxzhang/oskernel2025-x/sdcard-{rv,la}.img` 是 96M 小镜像/旧快测镜像，不能作为 OJ 忠实全量或 LA-LTP 证据。
 
-## 1. 现状坐标（2026-06-15）
+## 1. 现状坐标（2026-06-18）
 
-- 分支 `main` @ `0d08d56`（Merge TASK-024 softfloat），`main:kernel == a29c4ef…`。已 push origin/main。
+- 分支 `main` @ `a0fff71`（Fix LTP longtail mmap and metadata issues），`main:kernel == f61e8f6…`。
 - Tags：`oj-712-floor`、`oj-1296-floor`、`oj-glibcrv-floor`(=0d08d56)。
 - **分数态势**：
   - banked 高分 **1296.25**（tag `oj-1296-floor`，kernel tree `116cdcf8`）**含水分**：LTP-glibc-la 靠 garbage overflow（bind06=1.36e9 等）顶 ~500 CAP，**非真过**；当时 rv-glibc 整列=0、真实 LTP musl/rv=0。
   - `main` = **诚实线（~1010）+ TASK-024 rv-glibc 真增益**。**仍低于 1296.25**（诚实估分，未越）。**未提交 OJ**，`OJ-READY.md` = HOLD。
 - **TASK-024 已落地真增益**（官方镜像、clean build、实测）：rv-glibc 原本 0 分整列，现 busybox-glibc 55/55、lua-glibc 9、libctest-musl 190 Pass!、libcbench/iozone/lmbench 均真跑到 END。basic-4 四象限全绿。
+- **LA-LTP rootcause 已落地诊断证据**：见 `review_packets/2026-06-18-LA-LTP-rootcause.md`。忠实复现必须是单架构、全 12 组、单一全局预算、官方 4G staged sdcard。结论：`musl-la` 是全局预算截断，不是崩溃；本地忠实跑已进入 `ltp-musl`，到 `fs_bind_rbind20.sh` 前有 `626` runs / `150 returned 0`，随后 LA kernel global deadline 强制关机。`glibc-la` 本地忠实跑完整结束 `2840/2840`，`226 returned 0`，不是本地 LTP 0 或 sdcard 不一致。
+
+## 1.5 LA-LTP Day2 前置条件（接力必读）
+
+1. **先读证据包**：`review_packets/2026-06-18-LA-LTP-rootcause.md` 是 Day2 的事实基线。不要再用 LTP-only 6600s 或 repo 根 96M 镜像解释 OJ 的 LA 分数。
+2. **分支/工作树**：从 `main` 开 `wip/la-ltp-<日期>`。开始前确认 Goal1 packet 已保留；若工作树有无关脏改，先停下确认，不要顺手覆盖。
+3. **远端与镜像**：回归只在 `ssh yxzhang@10.102.35.44` 的 `/home/yxzhang/oskernel2025-x` 跑；Docker image 是 `zhouzhouyi/os-contest:20260510`；忠实全量挂载 `/home/yxzhang/oscomp-sdcard:/sdcards:ro`，`TEST_IMAGE=/sdcards/sdcard-{rv,la}.img`。
+4. **忠实验收尺子**：单架构单 QEMU、全组 sdcard、外层约 `7200s`，内核当前 `GLOBAL_DEADLINE_SECS=6600`。可用 targeted run 定位，但成功只能用忠实全组预算证明。
+5. **Day2 主攻方向**：这是预算/长尾问题，不是 LA LTP 硬崩。优先减少 LA 预算消耗：`libcbench-musl` 600s、`lmbench-glibc` 540s、`ltp-glibc` 3451s，以及 LTP 124 长尾（`cpuset*`、`cpuhotplug*`、`cgroup*`、`dns*`、`ftrace*` 等）。允许让本来挂死/本来 0 的 case 在内核侧真实快速失败；不允许跳测、伪造、改弱 harness 或把能过 case 改错。
+6. **成功口径**：真实 `returned 0` 只按 `FAIL LTP CASE ... : 0` / guest `returned 0` 统计；同时记录组起止时间、LTP 进度、最后 case、是否触发 kernel global deadline/host timeout。basic-4 非回归和 `kernel-rv` soft-float 门仍强制。
 
 ## 2. 宏观路线（终态 + 里程碑；2026-06-16 拨乱反正定稿）
 
@@ -63,7 +76,7 @@
 
 ## 4. 构建 & 回归 recipe（远端服务器 `yxzhang@10.102.35.44`，官方镜像）
 
-> 路径：仓库 `/home/yxzhang/oskernel2025-x`(Mutagen 自动同步)；sdcard 测试镜像 `/home/yxzhang/oscomp-sdcard/`(§0.5 一次性 staging)。
+> 路径：仓库 `/home/yxzhang/oskernel2025-x`(Mutagen 自动同步)；OJ 忠实/全量 sdcard 测试镜像 `/home/yxzhang/oscomp-sdcard/`(§0.5 一次性 staging)。
 > **`make clean` 是坏的**（顶层没传 `PLATFORM`）。干净构建用 `rm -rf kernel/target`：
 
 ```bash
@@ -74,14 +87,17 @@ docker run --rm --network none -e RUSTUP_TOOLCHAIN=nightly-2025-01-18 \
             file kernel-rv kernel-la; readelf -h kernel-rv | grep -i flags'
 # 期望：kernel-rv = "RVC, soft-float ABI"；kernel-la = LoongArch
 
-# basic-4 门（RV 慢，给够 ≥240s；sdcard 测试镜像已随仓库同步在 /workspace/sdcard-{rv,la}.img）
-docker run --rm --network none -v /home/yxzhang/oskernel2025-x:/workspace -w /workspace \
+# basic-4 门（RV 慢，给够 ≥240s；可用 repo 根 96M quick/basic 镜像，run-la.sh 同理）
+docker run --rm --network none \
+  -v /home/yxzhang/oskernel2025-x:/workspace \
+  -w /workspace \
   zhouzhouyi/os-contest:20260510 \
   bash -lc 'TIMEOUT_SECONDS=240 TEST_IMAGE=/workspace/sdcard-rv.img TEST_IMAGE_LAYOUT=nested \
             EXPECTED_GROUPS=basic-glibc,basic-musl bash harness/run-rv.sh'   # run-la.sh 同理
 
-# 全量回归（双架构并行，长尾 LTP）：见历史脚本思路——TIMEOUT_SECONDS=6600 STALL=600，
-# EXPECTED_GROUPS 全列；从 transcript 自己逐组统计（不要信 harness 最后那行判定）。
+# 全量/OJ 忠实回归：单架构单 QEMU、官方 4G sdcard fresh copy、全 12 组、外层约 7200s。
+# 当前内核 global deadline 为 6600s；从 transcript 自己逐组统计（不要信 harness 最后那行判定）。
+# 只设 EXPECTED_GROUPS=basic-* 不会阻止 full image 继续跑后续组；basic-only gate 要用 96M quick 或 cropped disposable image。
 ```
 
 **逐组打分器**（去 CRLF，按 group 计 success/Pass!）：
@@ -94,10 +110,22 @@ END { for (k in s) print k, "success="s[k]; for (k in p) print k, "Pass!="p[k] }
 ```
 LTP 计数：`grep -c "RUN LTP CASE" / "TPASS" / "TFAIL" / "TBROK"`（TBROK 海量=单例刷屏 garbage，非真过）。
 
+### 4.1 远端评估规则 / 镜像来源 / 并发策略（2026-06-18 audit 固化）
+
+- 证据包：`review_packets/2026-06-18-remote-eval-audit.md`。服务器 Docker image id =
+  `sha256:60e9bfa0ecdc6be93d9beb6b1d249f34163b08e32e97f090590a93a92e9357ac`；
+  当前镜像内 QEMU 是 `10.0.2`，而比赛 README 记录 `9.2.1`，所有 OJ-like 结论都要带这个 caveat。
+- full/OJ-like 只认 `/home/yxzhang/oscomp-sdcard/sdcard-{rv,la}.img` 的 4G staged 镜像 fresh disposable copy；repo 根 96M `sdcard-{rv,la}.img` 只用于 basic/quick。
+- full/OJ-like 禁止 `.ltp_case_limit`、删 testcode、裁剪 payload、伪造 `returned0`；必须记录 commit、kernel sha/file、sdcard sha、Docker image id、QEMU version、完整命令、log 路径、每组起止/END marker、最后 case、returned0 统计、global deadline/host timeout 原因。
+- staged master image 不跑 `e2fsck`；只对 disposable copy 跑 `e2fsck -fy`。远端 `cp --reflink=always` 不支持，copy 用 `cp --reflink=auto`（当前会退化成普通 copy）。
+- QEMU 只能 TCG、容器无 `/dev/kvm`；忠实跑不改 `-smp 1`。targeted/window run 最多 3-4 个并发且每个独立 sdcard copy；full/OJ-like 最多 RV+LA 两个并发；LA timing/rootcause 单跑。
+- 暂不把 build gate 改成 `make -j$(nproc)`；若探索并行构建，仍需用当前 clean build + `file/readelf` + basic-4 验证后才可信。
+
 ## 5. 已知问题（P1 入口）
 
-- **RV `ltp-musl` 内核 panic**：kernel page error `sepc 0xffffffc080268fb4`。用 `kernel-rv` 符号 `addr2line`/`nm` 定位该地址所在函数。
-- **LA `ltp-glibc` stall**：600s 无输出被杀；历史多次记载。
+- **LA `ltp-musl` 预算截断**：忠实全量复现已进入 LTP 并有真实 `150 returned 0`，但在 `fs_bind_rbind20.sh` 附近触发 LA kernel global deadline。Day2 入口是减少预算消耗/让挂死 case 真实快速失败。
+- **LA `ltp-glibc` 本地并非硬墙**：忠实全量复现完整结束 `2840/2840`，`226 returned 0`。若 OJ 仍异常，优先按全局终止后的聚合/计分差异校准，不按本地崩溃处理。
+- **sdcard 假证据风险**：repo 根下 96M `sdcard-{rv,la}.img` 不是忠实全量镜像。LA-LTP/OJ-like 证据只认 `/home/yxzhang/oscomp-sdcard/` 4G staged 官方镜像。
 
 ## 6. 知识与证据指针
 
