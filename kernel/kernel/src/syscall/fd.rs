@@ -458,9 +458,6 @@ impl UserTaskContainer {
         if flags & !(AT_REMOVEDIR as usize) != 0 {
             return Err(Errno::EINVAL);
         }
-        if path.is_empty() {
-            return Err(Errno::ENOENT);
-        }
 
         let open_flags = if flags & AT_REMOVEDIR as usize != 0 {
             OpenFlags::DIRECTORY
