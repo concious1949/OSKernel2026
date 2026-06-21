@@ -135,14 +135,6 @@ fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
     }
 }
 
-fn linux_major(dev: u64) -> u32 {
-    (((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff)) as u32
-}
-
-fn linux_minor(dev: u64) -> u32 {
-    ((dev & 0xff) | ((dev >> 12) & !0xff)) as u32
-}
-
 fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
     Statx {
         mask: (mask & StatxMask::BASIC_STATS.bits()) | StatxMask::BASIC_STATS.bits(),
@@ -161,10 +153,10 @@ fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
         btime: StatxTimestamp::default(),
         ctime: timespec_to_statx(stat.ctime),
         mtime: timespec_to_statx(stat.mtime),
-        rdev_major: linux_major(stat.rdev),
-        rdev_minor: linux_minor(stat.rdev),
-        dev_major: linux_major(stat.dev),
-        dev_minor: linux_minor(stat.dev),
+        rdev_major: 0,
+        rdev_minor: stat.rdev as u32,
+        dev_major: 0,
+        dev_minor: stat.dev as u32,
         mnt_id: 0,
         dio_mem_align: 0,
         dio_offset_align: 0,

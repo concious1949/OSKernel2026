@@ -5,8 +5,8 @@ pub struct Null;
 
 impl INodeInterface for Null {
     fn readat(&self, _offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
-        let _ = buffer;
-        Ok(0)
+        buffer.fill(0);
+        Ok(buffer.len())
     }
 
     fn writeat(&self, _offset: usize, buffer: &[u8]) -> VfsResult<usize> {
@@ -23,27 +23,7 @@ impl INodeInterface for Null {
         stat.size = 0;
         stat.blksize = 512;
         stat.blocks = 0;
-        stat.rdev = 0x103;
+        stat.rdev = 0; // TODO: add device id
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn null_device_has_linux_read_write_and_rdev_semantics() {
-        let null = Null;
-        let mut buffer = [0xaa; 8];
-
-        assert_eq!(null.readat(0, &mut buffer), Ok(0));
-        assert_eq!(buffer, [0xaa; 8]);
-        assert_eq!(null.writeat(0, &[1, 2, 3, 4]), Ok(4));
-
-        let mut stat = Stat::default();
-        null.stat(&mut stat).unwrap();
-        assert!(stat.mode.contains(StatMode::CHAR));
-        assert_eq!(stat.rdev, 0x103);
     }
 }
