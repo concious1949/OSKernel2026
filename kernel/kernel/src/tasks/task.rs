@@ -462,26 +462,16 @@ impl UserTask {
 
         let mut exit_signal = 0;
         let mut clear_child_tid = 0;
-        let mut syscall = None;
         if let Some(mut tcb) = self.tcb.try_write() {
             tcb.thread_exit_code = Some(124);
             exit_signal = tcb.exit_signal;
             clear_child_tid = tcb.clear_child_tid;
-            syscall = Some(tcb.cx[TrapFrameArgs::SYSCALL]);
         }
 
-        if let Some(syscall) = syscall {
-            println!(
-                "kernel watchdog: task {} syscall {} exceeded wall-clock limit; killed with SIGKILL semantics",
-                self.task_id,
-                syscall
-            );
-        } else {
-            println!(
-                "kernel watchdog: task {} exceeded wall-clock limit; killed with SIGKILL semantics",
-                self.task_id
-            );
-        }
+        // Runs in the timer IRQ: keep allocation-free. A println!/format or any heap
+        // alloc here can re-enter the global heap spinlock held by the interrupted
+        // task -> single-core re-entrant deadlock (the LA-LTP wedge). exit_code is
+        // already set above (alloc-free); diagnostics are intentionally dropped here.
         self.try_clear_child_tid_from_timer(clear_child_tid, &futex_table);
         self.signal_parent_from_timer(exit_signal);
     }

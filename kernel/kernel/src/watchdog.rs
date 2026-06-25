@@ -68,23 +68,23 @@ pub fn deadline_after(duration: Duration) -> u64 {
 }
 
 pub fn register_user_task(task: Weak<UserTask>) {
-    WATCHED_USER_TASKS.lock().push(task);
+    let mut tasks = WATCHED_USER_TASKS.lock();
+    // Prune dead entries HERE (outside the timer IRQ). Dropping the last Weak of a
+    // dead task deallocates; doing that inside the timer IRQ can re-enter the global
+    // heap spinlock held by the interrupted task -> single-core deadlock.
+    tasks.retain(|t| t.strong_count() > 0);
+    tasks.push(task);
 }
 
 pub fn check_user_task_deadlines_from_timer() {
-    let Some(mut tasks) = WATCHED_USER_TASKS.try_lock() else {
+    let Some(tasks) = WATCHED_USER_TASKS.try_lock() else {
         return;
     };
-    let mut index = 0;
-    while index < tasks.len() {
-        match tasks[index].upgrade() {
-            Some(task) => {
-                task.check_wall_deadline_from_timer();
-                index += 1;
-            }
-            None => {
-                tasks.swap_remove(index);
-            }
+    // Allocation-free: only upgrade + check the deadline; never drop a Weak here
+    // (that may dealloc). Dead entries are pruned in register_user_task instead.
+    for entry in tasks.iter() {
+        if let Some(task) = entry.upgrade() {
+            task.check_wall_deadline_from_timer();
         }
     }
 }
