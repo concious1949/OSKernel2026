@@ -548,7 +548,18 @@ impl UserTaskContainer {
                 args[3].into(),
                 OpenFlags::RDWR.bits(),
             ),
-            #[cfg(not(any(target_arch = "x86_64")))]
+            #[cfg(target_arch = "loongarch64")]
+            Sysno::clone => {
+                self.sys_clone(
+                    args[0] as _,
+                    args[1] as _,
+                    args[2].into(),
+                    args[4] as _,
+                    args[3].into(),
+                )
+                .await
+            }
+            #[cfg(not(any(target_arch = "x86_64", target_arch = "loongarch64")))]
             Sysno::clone => {
                 self.sys_clone(
                     args[0] as _,
