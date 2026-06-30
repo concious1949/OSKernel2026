@@ -10,6 +10,9 @@ Final recorded OJ result:
 - Tag: `oj-1849-clone-burnerquar`
 - Score: `1849.97`
 
+Later commits on `main` may add documentation or compliance files; the recorded
+OJ score above corresponds to the kernel tree at `31db380`.
+
 ## Build / 构建
 
 The contest evaluator runs the repository-root build target:
