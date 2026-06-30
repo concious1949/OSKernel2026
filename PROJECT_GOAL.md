@@ -1,48 +1,40 @@
 # Project Goal
 
-Build an OS kernel contest workspace that can be safely handed between Claude,
-Hermes/DeepSeek, and Codex without losing state, wasting model quota, or
-violating contest rules.
+Status: complete for the 2026-06-30 initial submission window.
 
-The final technical goal is to produce an OS kernel submission for the 2026
-OS kernel implementation track before the 2026-06-30 initial deadline that:
+Final repository state:
+
+- Final branch: `main`
+- Highest-scoring judged kernel commit: `31db3800a5bc45446f5b7483195590b73a996a54`
+- Score tag: `oj-1849-clone-burnerquar`
+- Recorded OJ score: `1849.97`
+- Commits after `31db380` are documentation/compliance cleanup only.
+
+The final technical goal was to produce an OS kernel submission for the 2026 OS
+kernel implementation track before the 2026-06-30 initial deadline that:
 
 - Builds through `make all`.
-- Produces the required `kernel-rv` and, later, `kernel-la` ELF outputs.
+- Produces the required `kernel-rv` and `kernel-la` ELF outputs.
 - Runs in the official contest Docker/QEMU environment.
 - Mounts the contest EXT4 test image, discovers test scripts, emits the required
   `#### OS COMP TEST GROUP START/END <name> ####` markers, and exits cleanly.
-- Passes an expanding local regression harness before each accepted task is
-  committed.
 - Maintains an honest development history with AI usage disclosure, baseline
-  attribution, and meaningful commit messages.
+  attribution, source licensing, documentation licensing, and meaningful commit
+  messages.
 
-## Current Strategy
+That goal has been met. The active summary is now `docs/PROJECT_BOOK.md`; the
+active score record is `docs/oj-scores.csv`; final readiness is recorded in
+`OJ-READY.md`.
 
-The project follows `STRATEGY.md`: fork a dual-architecture baseline, use
-ROI-ordered incremental scoring, keep a submit-ready commit available at all
-times, and verify inside the official contest environment.
+## Historical Strategy
 
-Claude is responsible for macro strategy, baseline selection, high-risk
-architecture choices, and phase reviews. If Claude quota is exhausted, local
-GPT-5.5 may temporarily cover this role according to `MODEL_ROUTING.md`.
-
-Hermes/DeepSeek is responsible for task dispatch, mechanical validation through
-the harness, state updates, logs, context compression, and batching updates for
-Claude.
-
-Codex is responsible for executing one task at a time: editing files, running
-the required checks, reporting results, and escalating when the task crosses a
-rule boundary.
-
-## Strategic Decisions
-
-Current strategic direction:
+The project followed an incremental scoring strategy:
 
 - Fork, not from scratch.
-- Primary baseline family: Starry / starry-next, pending M0 real-data lock.
+- Locked baseline: ByteOS commit `06171525001d73f8660c9fb23b11690b32cefe3d`.
 - Primary language: Rust.
-- Architecture order: RISC-V first, then LoongArch aligned per test group.
+- Architecture target: RISC-V and LoongArch.
+- Verification target: official contest image and OJ score results.
 
-See `DECISION_LOG.md` for durable decisions and `STRATEGY.md` for the full
-campaign plan.
+See `DECISION_LOG.md`, `review_packets/`, and `docs/PROJECT_BOOK.md` for the
+durable decisions and final design summary.
