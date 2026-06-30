@@ -2,6 +2,16 @@
 
 This contest repository imports ByteOS as the kernel baseline.
 
+## Repository License Summary
+
+- Team-authored source changes are distributed under the Apache License 2.0;
+  see `LICENSE`.
+- Third-party code keeps its upstream license terms and notices.
+- Technical documents, project reports, presentation materials, and other
+  non-code contest materials are distributed under CC BY-SA 4.0; see
+  `docs/DOCUMENTATION_LICENSE.md`.
+- AI-assisted development is disclosed in `docs/AI_USAGE.md`.
+
 ## ByteOS
 
 - Source repository: https://github.com/Byte-OS/ByteOS
@@ -25,6 +35,6 @@ This contest repository imports ByteOS as the kernel baseline.
 
 ## AI Usage
 
-Codex imported the baseline tree, checked upstream license metadata, added the
-submodule reference, and wrote this attribution notice under user/Hermes task
-direction.
+AI assistants were used during the project for code drafting, debugging,
+verification-log summarization, task planning, and documentation. The detailed
+disclosure is maintained in `docs/AI_USAGE.md`.
