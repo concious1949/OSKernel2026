@@ -52,3 +52,7 @@ The kernel baseline is imported from `Byte-OS/ByteOS` at commit
 
 第三方组件保留上游许可证。技术文档和比赛报告材料按 CC BY-SA 4.0 授权，见
 `docs/DOCUMENTATION_LICENSE.md`。
+
+## Presentation / 演示
+
+因为文件过大导致push失败，ppt以及视频文件见https://pan.baidu.com/s/1jEG2BiEqLUd4FMVP22AYXg?pwd=3322
