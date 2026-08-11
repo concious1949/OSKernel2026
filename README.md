@@ -45,6 +45,8 @@ checksum 备份恢复 Cargo 构建元数据。根 `Dockerfile` 描述相同的�
 - 文档授权声明：`docs/DOCUMENTATION_LICENSE.md`
 - OJ 分数历史：`docs/oj-scores.csv`
 - ByteOS 原始 README：`kernel/README.md`
+- Wiki 知识库：`docs/wiki/index.md`；按 Cargo 包 / kernel 核心子域 / 工具链深入：
+  `docs/wiki/modules/index.md`（结构校验：`make wiki-check`）
 
 ## Baseline / 基础版本
 

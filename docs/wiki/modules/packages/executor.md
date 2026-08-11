@@ -1,0 +1,102 @@
+# executor（异步任务调度器）
+
+内核异步任务调度器：单 FIFO 队列加全局 `DEFAULT_EXECUTOR`，用 `poll` 驱动所有
+任务（含用户进程），处理任务退出、页表切换（`BOOT_PAGE`）与跨核 TLB 世代
+（epoch）失效。源码在 [kernel/crates/executor](../../../../kernel/crates/executor/)。
+
+## 职责与边界
+
+- 提供 `spawn`/`spawn_blank` 入口与 `run()` 调度循环，区分内核 `BlankKernel`
+  任务与用户任务。
+- 只负责调度本身：任务内容（`AsyncTask` trait 的各方法）由内核任务层实现。
+- 不做时钟管理、不做事件通知（`Waker` 是空实现，纯轮询调度）。
+
+## 源码布局与入口
+
+- [lib.rs](../../../../kernel/crates/executor/src/lib.rs)：`mod executor; mod ops;
+  pub mod task; pub mod thread;`，重导出 `executor::*`、`ops::*`、`task::AsyncTask`；
+  自带 `Select`/`select`/`Either`（两个 Future 竞速）。
+- [executor.rs](../../../../kernel/crates/executor/src/executor.rs)：`TaskId`；全局
+  `TASK_MAP`（`LazyInit<Mutex<HashMap<usize, Weak<dyn AsyncTask>>>>`）、
+  `TASK_QUEUE`（`Mutex<VecDeque<AsyncTaskItem>>`，crate 私有）、`DEFAULT_EXECUTOR`、
+  `TLB_EPOCH`/`TLB_EPOCH_SEEN`（16 槽）/`TLB_EPOCH_SEEN_SLOTS`、`BOOT_PAGE`；
+  `Executor`（`cores`/`waker`/`inited`/`boot_hart`）与 `new`/`is_inited`/`init`/
+  `spawn`/`run`；`run_ready_task`、`hlt_if_idle`；`Waker`（`wake_by_ref` 空实现）；
+  `task_id_alloc`/`tid2task`/`release_task`/`purge_exited_user_tasks`/
+  `diagnostic_snapshot`/`current_task`/`set_current_task`/`boot_page_table`；
+  `tlb_epoch_bump`/`tlb_epoch_check`。
+- [task.rs](../../../../kernel/crates/executor/src/task.rs)：`AsyncTask` trait
+  （`get_task_id`/`before_run`/`get_task_type`/`exit`/`exit_code`/
+  `try_acquire_execution`/`release_execution`）、`TaskType`（BlankKernel/Monolithic/
+  Micro/Unikernel/RTOS/UserDefined）、`PinedFuture`、`AsyncTaskItem`、
+  `BlankKernelTask`。
+- [ops.rs](../../../../kernel/crates/executor/src/ops.rs)：`Yield` future 与
+  `yield_now`。
+- [thread.rs](../../../../kernel/crates/executor/src/thread.rs)：`spawn(task, future)`
+  与 `spawn_blank(future)`（自动分配 `BlankKernelTask`）。
+
+## 依赖与调用关系
+
+- 第一方依赖：`polyhal`、`sync`；第三方：`log`、`downcast-rs`、`hashbrown`。
+- 主要调用方：`kernel/src/tasks/mod.rs`（`DEFAULT_EXECUTOR.init(get_cpu_num())`、
+  `thread::spawn_blank(initproc())`、`DEFAULT_EXECUTOR.run()`）、`kernel/src/main.rs`
+  （`is_inited`、`tlb_epoch_check`、`current_task`）、`kernel/src/syscall/task.rs`
+  （`thread::spawn(new_task.clone(), user_entry())` 创建用户任务）、
+  `tasks/{task,stack,exec,memset}.rs`（`tlb_epoch_bump`）、`user/*`、
+  `syscall/{signal,socket,time,sys,fd}.rs`、`stallprobe.rs`。
+
+## 关键数据结构与流程
+
+- `spawn`：任务插入 `TASK_MAP`（Weak 引用）+ `TASK_QUEUE` 队尾。
+- `run()`：无限循环 `run_ready_task` + `hlt_if_idle`（队空时
+  `polyhal::instruction::hlt()`）。纯轮询、无事件唤醒。
+- `run_ready_task`：先 `tlb_epoch_check`；弹队首；`BlankKernel` 任务只在
+  `boot_hart` 上运行；若有 `exit_code` 先 `task.exit(exit_code)`（先完成退出再
+  丢弃 future）并移出 `TASK_MAP`；`try_acquire_execution` 失败放回队尾；运行期间
+  `cores[hart_id()]` 持有任务；用户任务结束时 `BOOT_PAGE.change()` 恢复内核页表。
+- `tlb_epoch_bump`：本核立即 `TLB::flush_all` 并递增全局世代；其他核在调度边界
+  `tlb_epoch_check` 时补刷。用户页表切换依赖此机制，见
+  [memory](../kernel/memory.md)。
+
+## 不变量与并发
+
+- `TASK_QUEUE`/`cores`/`TASK_MAP` 用自旋 `Mutex` 保护；`inited`/`boot_hart` 用
+  `AtomicBool`/`AtomicUsize`（SeqCst），次核在 `run()` 开头自旋等待 `inited`。
+- `init(cores)` 必须在 `run()` 前调用且只调用一次（`LazyInit` 断言）。
+- `current_task()` 在 executor 未初始化时 panic；调用方（如 main.rs）必须前置
+  判断 `is_inited`。
+
+## 架构和配置差异
+
+- 无 `cfg(target_arch)` 差异；核号经 `polyhal::hart_id()` 抽象。
+
+## 修改指南与影响面
+
+- 调度算法改动影响全部用户任务与内核任务，必须从确定性失败案例开始，再做
+  双架构累计验证（[AGENTS.md](../../../../AGENTS.md) 的起步规则）。
+- 任务生命周期改动（退出、exec 后清理）会同时触碰 syscall/task.rs 与
+  tasks/*，见 [tasks-process](../kernel/tasks-process.md)。
+
+## 验证入口
+
+- 无 crate 内单元测试；通过 QEMU harness 间接验证：
+  [run-official-final.sh](../../../../harness/final-2026/run-official-final.sh)（整轮调度与
+  关机）、[run-focused-regression.sh](../../../../harness/final-2026/run-focused-regression.sh)
+  （并发/退出语义）。
+
+## 已知限制与证据
+
+- 已知 `current_task()` 对 `None` unwrap panic：RISC-V 某后续测试组触发，
+  记录位置为 `executor.rs:293`（行号可能随源码变化），状态 `unresolved`，见
+  [incidents.md](../../incidents.md) 第一条。它否定整轮正常关机但不否定已完成
+  组 marker。
+- 已关闭的 C10 executor 扫描/allocator liveness 工作属历史结论，见
+  [history.md](../../history.md)。
+- 当前候选与 gate 状态始终以 [PLAN.md](../../../../PLAN.md) 为准。
+
+## 维护检查
+
+- 修改 `executor.rs` 后检查 `incidents.md` 中 panic 记录的行号引用是否需要更新
+  （该页明确按错误签名而非行号定位）。
+- 调度边界行为（epoch 检查点、退出顺序）变化时同步更新本页流程描述与
+  [memory](../kernel/memory.md) 的 TLB 小节。

@@ -51,4 +51,10 @@ clean:
 	$(MAKE) -C $(KERNEL_DIR) PLATFORM=$(RV_PLATFORM) clean
 	rm -f kernel-rv kernel-la $(KERNEL_DIR)/mount.img
 
-.PHONY: all clean prepare-build-metadata prepare-cargo-config prepare-vendor-checksums
+# Wiki 结构与链接校验（离线，仅 Python 标准库）。独立于 `all`，不改变
+# 竞赛构建行为，也不引入网络依赖、Wiki 引擎、数据库或发布流水线。
+wiki-check:
+	python3 harness/wiki/validate_wiki.py
+	python3 -m unittest discover -s harness/wiki -p 'test_validate_wiki.py'
+
+.PHONY: all clean prepare-build-metadata prepare-cargo-config prepare-vendor-checksums wiki-check

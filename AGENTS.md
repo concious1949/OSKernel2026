@@ -52,6 +52,13 @@ This repository is the 2026 OS kernel contest entry based on ByteOS.  The
   directory. Add only the result, next action, and evidence link to `PLAN.md`.
 - Keep `PLAN.md` below 200 lines. Archive superseded detail before it reaches
   that limit; never discard experiment history.
+- When working inside a specific module, read only the corresponding module
+  page under `docs/wiki/modules/` (package, kernel subdomain, or tooling page)
+  and the pages it links to, plus the sources those pages cite; do not
+  re-derive module structure from a full source sweep.
+- When an interface, boundary, invariant, architecture difference, or
+  verification entry changes, update the corresponding wiki module page in the
+  same change and run `make wiki-check` before reporting completion.
 
 ## Non-negotiable acceptance gates
 
