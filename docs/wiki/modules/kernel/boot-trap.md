@@ -80,7 +80,14 @@ trap 分发到 syscall/timer/外部中断/页故障各路径。不实现任务�
     （[general-plic](../packages/general-plic.md)）。
   - 三种 `PageFault` → `user_cow_int`（COW/demand-page 修复，
     [memory](memory.md)）。
+  - `IllegalInstruction(addr)` → 用户态走 SIGILL 递送（默认终止/自定义
+    handler，[user-signal](user-signal.md)）。
   - 其余 → 记录或 panic（fatal 路径见 [lifecycle-watchdog](lifecycle-watchdog.md)）。
+- RISC-V scause=2 分发注意（post-C11 fix1）：`IllegalInstruction` 的
+  `addr` 参数必须是 `sepc`——scause=2 时 stval 装的是故障指令位而非地址。
+  旧的 stval 分发会让内核把垃圾值当用户地址翻译/递送，并在其低于
+  `VIRT_ADDR_START` 时把内核态非法指令误送进用户 SIGILL 路径（空槽位
+  `current_user_task()` panic 的已证实来源）。LA 一直用 `era`，故无此问题。
 
 ## 不变量与并发
 

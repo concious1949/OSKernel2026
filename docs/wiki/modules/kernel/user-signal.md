@@ -105,6 +105,14 @@ ABI 类型布局在 [libc-types](../packages/libc-types.md)。
 
 - C8（exec 后信号表复用问题）与 C9（fault 分类）已关闭（[history.md](../../history.md)）；
   相关 packet 记录在 [review_packets/README.md](../../../../review_packets/README.md)。
+- RV SIGILL trap 参数（post-C11 fix1）：`IllegalInstruction` 的 `addr` 统一
+  为 `sepc`（此前是 stval 指令位，例如 `.word 0xffffffff` 会以
+  `0xffffffff` 作为地址进入本路径，导致 siginfo `si_addr` 错误；修复后
+  `[SIGILL] @ 0x20000b46` 且 siginfo 正确）。修复经 RV sigill-test 8/8
+  验证（binary `harness/final-2026/sigill-test-rv`，runner
+  `run-sigill-test-rv.sh`）。一次运行中 custom-fault/blocked-fault 出现
+  "retrapped forever" FAIL 且无任何 trap 记录，二次运行未复现——记为时序
+  竞态、按 packet 决策回退，未叠加修复。
 - 当前候选与 gate 状态始终以 [PLAN.md](../../../../PLAN.md) 为准。
 
 ## 维护检查

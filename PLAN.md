@@ -9,16 +9,60 @@ TIME-RED (qemu-status 124, NO completion marker; compile passed EVERY prior
 corruption point, st_name 0). The prior final RV `ef0eb930…`/LA
 `b979c64c…` was OJ REJECTED (libcore rlib `st_name` archive error recurs;
 run #5 TIME-RED did NOT prove the ext4fs global lock fixed it — retracted,
-C11 packet). macOS Git publication authorized 2026-08-11; OJ not submitted.
-Read `AGENTS.md`, this file, and packet
-`review_packets/2026-08-10-c11-libcore-integrity/README.md` only; other
-history is routed by `review_packets/README.md` (C8/C9 superseded detail in
+C11 packet). GitLab main/OJ trial is `c3c8c4da`; submitted 2026-08-11,
+result pending; do not automatically resubmit).
+Current task: post-C11 local investigation (RV executor slot panic) — packet
+`review_packets/2026-08-11-post-c11-executor-slot/` (baseline + diagnostic
+plan + decision table + evidence log). C11 (`c3c8c4da`) stays FROZEN/pending:
+OJ result pending, no automatic resubmit. Read `AGENTS.md`, this file, and
+the C11 packet + the post-C11 packet READMEs only; other history is routed
+by `review_packets/README.md` (C8/C9 superseded detail in
 `2026-07-30-plan-history-archive.md`, appendix 2026-08-07).
+
+Post-C11 running status: the empty-slot panic did NOT fire in any run
+(frozen x1, diag x3, fix1 feature-off x8 on both arches — zero panics, zero
+EXEC-SLOT-MISS; boundary reproduced each time: ALL-GREEN -> next group
+starts and runs). First valid diagnostic (deterministic):
+`IllegalInstruction(0xffffffff) from_user=true slot=Task(4) sepc=0x20000b46`
+— riscv64.rs:60 dispatched scause=2 with STVAL (instruction bits) as addr;
+faulting PC is SEPC; kernel printed `[SIGILL] @ 0xffffffff paddr: None`.
+Decision-table row from_user=true + Task(id) applied: FIX 1 (single change)
+= `IllegalInstruction(stval)` -> `IllegalInstruction(context.sepc)` (LA
+already uses era — parity; no signal ABI change). SIGILL arg now correct:
+`[SIGILL] @ 0x20000b46 paddr: Some(0x929e9b46 …)`. Sigill testcode +
+injector + runner built for BOTH arches (harness/final-2026/sigill-test-{rv,la},
+images sigill-{rv,la}.img); feature-off fix1 kernels RV `22b4e9a1…` / LA
+`325bea0d…` (make -B all, 256 MiB heap, zero EXEC-SLOT markers). Verification
+3/5/6 GREEN: RV sigill 8/8 + storage-contract 2/2 (TOOLCHAIN ok); LA sigill
+8/8 + storage-contract ALL-GREEN + cagent-glibc 10/10 PASS + qemu-status 0
+clean shutdowns. NEW FINDING (pre-existing, NOT fix1): LA
+copyfilerange-musl/splice-musl FAIL — byte-identical on frozen C11
+`e3004499…` (`storage-contract-la-20260810T190640Z`) and fix1 `325bea0d…`;
+splice ENOSYS + copy_file_range content mismatch = LA syscall gaps, tracked
+for the official LA1/LA2 gates; RV never reached those groups (unknown;
+short-core is the vehicle). Diag infra (kept for the short-core):
+TaskSlotSnapshot + current_task_slot_snapshot (no alloc/blocking,
+current_task() unchanged) + feature execslotdiag (16-line rate limit,
+[EXEC-SLOT-TRAP]/[EXEC-SLOT-MISS], never diagnostic_snapshot). Kernels:
+diag `531cdb3c…`, fix1 `2f223f00…`. Verification: step 4 GREEN —
+focused matrix 12/12 dual-arch on the fix1 feature-off pair
+(`focused-matrix-fix1-off-20260811T1800Z`, all markers failures=0, zero
+panics); steps 6/7 done (feature-off ELFs + wiki-check 37/37 + diff --check
++ harness self-tests). Step 8: attempt 1 (`…191629Z`) STALL before
+TOOLCHAIN ok (cargo --version flake, same kernel exec'd cargo ok 4× today —
+not a fix1/executor class); attempt 2 (`postc11-shortcore-2400-…200145Z`)
+TOOLCHAIN ok + deep into the timed build, qemu-status 124 TIME-RED, ZERO
+panics/EXEC-SLOT-MISS: the OLD BOUNDARY crossed with zero same-class panics
+= **executor-slot issue CLOSED** (fix1 removed the C7-proven SIGILL-misroute
+panic source; decision-table rows stay armed). Attempt 2 ALSO re-exposed the
+C11 libcore corruption (LLVM sh_entsize error 0xFFFF_FFFF_FFFF_F000 at core
+compile — same garbage-content family as C11 #3/#5): root cause OPEN per the
+C11 packet, OUT of post-C11 scope; short-core stays TIME-RED as recorded.
 
 ## Gate dashboard
 
-- Active candidate: uncommitted C9+C10 tree (no .git at the sync
-  endpoints), FROZEN (C11). Default heap 256 MiB (build.rs `0x1000_0000`;
+- Active candidate: C11 OJ trial `c3c8c4da` (kernel tree `767ad4ce`),
+  submitted and FROZEN. Default heap 256 MiB (build.rs `0x1000_0000`;
   .bss 264.8 MiB both arches). Probes removed: alloc-fail, panic-stack,
   LAST_SYSNO, heap heartbeat, nchunks, watchdog heap diag, temp allocator
   API, lwext4 malloc-fail probe (vendor checksum refreshed `460efd149f67`).
@@ -62,78 +106,62 @@ history is routed by `review_packets/README.md` (C8/C9 superseded detail in
 - C8/C9/C10 all CLOSED (2026-08-07/09): zero-SIGSEGV exec fix, structured
   kernel-fault fixup, executor liveness (run37zf). RV SIGILL blocked-fault
   panic (`executor.rs` `current_task()` None unwrap; line 293 in the C11
-  tree, was 288) PROVEN pre-existing; separate tracking todo.
-- macOS Git publication authorized 2026-08-11; OJ not submitted.
+  tree, was 288) PROVEN pre-existing — now the active post-C11 task.
+- OJ trial submitted once at `c3c8c4da`; result pending, no automatic retry.
 
-## C11 next action (the only next task)
+## Next task: post-C11 local investigation (executor slot panic)
 
-0. C11-2 infra DONE (packet): c11diag probes (feature-gated), repro image
-   `c11-repro-rv.img`, diag kernels `kernel-rv-c11diag-{bcb5b36f51ad,
-   420f5f398f9a,c25cdeb5564f}`, preflight-gated runner
-   `harness/final-2026/run-c11-repro-rv.sh [2400|3000]`.
-1. Diagnostic runs (full detail in the C11 packet): run 1 (diag1
-   `c11-diag-2400-20260810T164706Z`) FUNCTIONAL RED at guest ~1,240 s —
-   `st_name (0xffffffff)… size 0x2320`, SAME point as the 12:53Z final;
-   DMA/device EXONERATED (0 gaps/mutations/mismatches; 8,490 discontinuous
-   slices all bounced). Run 2 (diag2 `c11-diag-2400-20260810T174310Z`):
-   archive writes STRICTLY SEQUENTIAL (offset/clamp exonerated); three
-   IDENTICAL 43,277-byte chunks = write-content anomaly UNRESOLVED; 465
-   READBACK-MISMATCH judged LIKELY sector-map collision artifacts; st_name
-   did not fire. Run 3 (diag3 `c11-diag-2400-20260810T183412Z`) ABORTED per
-   operator direction — no more attribution runs; goal switched to shipping
-   an OJ candidate.
-2. C11-3 CANDIDATE BUILT + FROZEN (2026-08-10): production feature-off
-   kernels RV `5528790d9de9…` / LA `e30044996f1c…` (`make -B all` offline,
-   0 errors, real ELFs, 256 MiB heap, zero probe strings — build
-   `logs/build-c11-production-20260810.log`). Gates: storage-contract target
-   group dual-arch ALL-GREEN 1× each — RV `storage-contract-rv-20260810T190112Z`
-   qemu-status 0, but the NEXT group (buildstorm-multi-musl) immediately
-   triggered the KNOWN executor panic (executor.rs:293), NOT a clean
-   shutdown; LA `storage-contract-la-20260810T190640Z` qemu-status 0,
-   splice-musl after completed code 0; one msync raw-flags validation fix +
-   one test-order fix in between). RV production short-core
-   (`c11-diag-2400-20260810T190735Z`) is PROGRESS-GREEN / TIME-RED:
-   qemu-status 124, NO completion marker (group still running at guest
-   2,177 s, host 2,400 s timeout), but the compile passed EVERY prior
-   corruption point incl. the 12:53Z-final death line, st_name 0, no
-   errors. Source frozen: manifest `kernel-source-manifest-c11.sha256`
-   (177 files, tree hash `3c05b83d0016b7f7ba9c…`); handoff doc
-   `official-assets/b5ec6ef8/macos-git-handoff-c11-20260810.md`. macOS Git
-   publication authorized 2026-08-11; OJ not submitted. Next: OJ trial on
-   Git-authority audit; on authorization, commit + manual OJ trial on
-   GitLab main; official 3,000 s matrix later in quiet windows. The
-   contract fixes in this candidate: lseek negative -> EINVAL; pwrite
-   negative/overflow validation; lwext4 ftruncate extension + old-EOF-tail
-   zeroing + fwrite beyond-EOF allocates at the target logical block + fseek
-   relax/SEEK_END sign fix + Rust file_seek clamp removed (vendor checksums
-   refreshed); BlkDriver::flush + VIRTIO_BLK_T_FLUSH + ext4 cache/device
-   flush + sys_fsync/sys_sync real; FileAreaMeta file_end (MAP_SHARED last
-   page bounded writeback, no page-boundary growth) + eager-fill zero tail;
-   sys_msync range/flag validation + writeback + backend flush; C239
-   dma_safe_slice per-page continuity. Storage-contract test program +
-   scripts + dual-arch binaries (harness/final-2026/storage-contract-*). No
-   parked-thread experiment, heap growth, perf tuning, or resident probes.
-3. Remaining gates (later, quiet windows, on authorization): official
-   3,000 s matrix (RV validator PASS, LA1/LA2 PASS, CAgent 10/10); any
-   qemu-status 124 / missing marker / archive error = RED. OJ trial
-   decides: st_name recurs -> functional RED (restore first-boundary
-   diagnostics); COMPILE+CAgent ok -> OJ-GREEN; first failing group ->
-   targeted fix.
+C11 is FROZEN/pending — OJ result pending, no automatic resubmit; C11 history
+(diag runs 1-3, frozen candidate, gates) is fully in the C11 packet. The only
+current task is the pre-existing RV executor panic: `current_task()` unwrap
+None on an empty executor slot (`kernel/src/executor.rs:293`), triggered
+immediately after STORAGE-CONTRACT-ALL-GREEN when buildstorm-multi-musl
+starts (RV `storage-contract-rv-20260810T190112Z`; the LA window was clean).
+This is a local investigation, NOT a new OJ candidate. Packet: baseline,
+diagnostic plan, decision table, evidence log at
+`review_packets/2026-08-11-post-c11-executor-slot/`.
+
+Order: (1) RED once with the frozen C11 RV kernel via the storage-contract
+path, 300 s cap, one retry max; (2) diagnostic-only `TaskSlotSnapshot` +
+`current_task_slot_snapshot()` (no alloc/blocking; current_task() semantics
+unchanged) + kernel feature `execslotdiag` (16-line rate limit,
+`[EXEC-SLOT-TRAP]` before synchronous-trap current_task(),
+`[EXEC-SLOT-MISS]` on abnormal slot; fields hart/raw cause/TrapType/
+from_user/SEPC/SP/trap args/slot snapshot; never the Vec-allocating
+diagnostic_snapshot()); (3) ONE behavior change per the packet decision
+table: from_user=false -> drop the addr>VIRT_ADDR_START source judgment,
+IllegalInstruction arg unified to SEPC, raw cause 0/1 classified separately
+from cause 2; from_user=true+Empty/Busy -> slot/PT/release_execution
+ordering via rate-limited records in run_ready_task + add_user_task_with_cwd;
+from_user=true+Task(id) -> RV trap-arg/dispatch, signal ABI untouched;
+Uninitialized/OutOfRange -> executor init/CPU/hart mapping, no slot-array
+widening. Retract unsupported hypotheses; never stack a second fix.
+
+Verification (any RED stops and returns to this packet): execslotdiag RV
+reproduce (no miss/panic, next BuildStorm stage) -> feature-off RV 2/2
+(BUILDSTORM_TOOLCHAIN ok) -> sigill-test.c RV binary + injection + runner,
+RV/LA 8/8, SIGTST status=OK failures=0 -> siginfo/signal-ppoll/wait4 focused
+then full dual-arch 12/12 -> storage-contract 1/1 dual-arch -> feature-off
+`make -B all` (real ELFs, 256 MiB heap, no EXEC-SLOT marker) -> wiki-check,
+`git diff --check`, harness self-test -> one 2,400 s RV short-core (load1<10,
+no parallel QEMU; TIME-RED recorded as such; executor issue closed if past
+the old boundary with zero same-class panics). Official gates stay open:
+3,000 s matrix, LA1/LA2, CAgent 10/10. OJ result decides the C11 path:
+st_name recurs -> functional RED; COMPILE+CAgent ok -> OJ-GREEN.
 
 ## Execution boundary
 
-- `mypc:/home/yxzhang/projects/oskernel-final-2026`,
-  `sirgroup:/data/users/yxzhang/projects/oskernel-final-2026`,
-  `cslab:/home/yxzhang/projects/oskernel-final-2026`, and macOS are one
-  Mutagen Two Way Safe source tree; never edit two endpoints concurrently.
-  Remote `.git` is excluded, so macOS is the Git authority.
+- Sirgroup is the sole source-edit/Git/build endpoint using an external gitdir.
+  The old Mutagen Two Way Safe sessions are retired; a One Way Safe
+  sirgroup-to-Mac source backup is allowed, while mypc/cslab remain read-only.
+  Checkpoint development on `dev/*`; reserve `main` for judged candidates.
 - Trusted builds/QEMU run only from the sirgroup canonical path. Resources are
   under `2026OSImage-Pub/.local`; the pinned container has manifest
   `8d501be5…` + config `60e9bfa0…`. CSLab is read-only historical fallback.
 - Use the pinned offline contest container, QEMU 9.2.1, 8GiB, 8 vCPUs,
   official images, `-snapshot`, and the exact 3,000-second official limit.
-- Do not change official tests/images/markers/clocks/CPU count. No push, OJ,
-  destructive source cleanup, or performance trade against correctness.
+- Do not change official tests/images/markers/clocks/CPU count. No unapproved
+  push, OJ retry, destructive cleanup, or performance trade against correctness.
 
 ## Retained accepted baseline
 
@@ -154,8 +182,8 @@ immediate exit. Evidence: `...70-tracefree-preaccept-20260804/README.md`.
 
 ## Storage/synchronization state
 
-One Mutagen source tree `oskernel-final-2026--{mypc,sirgroup,cslab}`; sirgroup
-is the sole active Linux endpoint; never edit two endpoints concurrently.
+Old two-way Mutagen sessions are retired.  Sirgroup is the sole source/Git/build
+endpoint; Mac receives a one-way-safe source backup, and mypc/cslab are archives.
 
 ## C8/C9 (CLOSED, 2026-08-07; packets)
 

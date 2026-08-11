@@ -64,6 +64,12 @@
   wait4-concurrent × {rv, la}），一次性镜像 + debugfs 注入，420 秒上限。
 - [run-storage-contract.sh rv|la](../../../../harness/final-2026/run-storage-contract.sh)：
   C11 存储契约（ftruncate/pwrite/msync/flush），300 秒上限。
+- [run-sigill-test-rv.sh](../../../../harness/final-2026/run-sigill-test-rv.sh) /
+  [run-sigill-test-la.sh](../../../../harness/final-2026/run-sigill-test-la.sh)：
+  C240 SIGILL 8 子项（default/custom/ignored/blocked-fault/kill + SEGV），
+  240 秒上限；binary `sigill-test-rv/-la`（musl static），image
+  `sigill-rv.img`/`sigill-la.img`。post-C11 为 RV 补齐 binary/injector/
+  runner（此前只有 LA）。
 - [run-cagent-smoke-rv.sh](../../../../harness/final-2026/run-cagent-smoke-rv.sh) /
   [run-cagent-smoke-la.sh](../../../../harness/final-2026/run-cagent-smoke-la.sh)：
   聚焦 CAgent 冒烟（不能替代官方 10/10）。
