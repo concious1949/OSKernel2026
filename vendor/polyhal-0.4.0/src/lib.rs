@@ -1,5 +1,5 @@
 #![no_std]
-#![no_main]
+#![cfg_attr(not(test), no_main)]
 #![feature(naked_functions)]
 #![feature(cfg_version)]
 #![feature(decl_macro)]

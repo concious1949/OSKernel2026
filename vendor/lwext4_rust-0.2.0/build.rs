@@ -41,35 +41,35 @@ fn main() {
         (arch.as_str(), arch.as_str(), None)
     };
     let lwext4_lib = &format!("lwext4-{}", lib_arch);
-    let lwext4_lib_path = &format!("c/lwext4/lib{}.a", lwext4_lib);
-    if !Path::new(lwext4_lib_path).exists() {
-        let mut make = Command::new("make");
-        make.args(&[
-            "musl-generic",
-            "-C",
-            c_path.to_str().expect("invalid path of lwext4"),
-        ])
-        .arg(&format!("ARCH={}", toolchain_arch))
-        .arg(&format!("OUT_ARCH={}", lib_arch));
-        if let Some(cflags) = extra_cflags {
-            make.env("LWEXT4_CFLAGS", cflags);
-        }
-        let status = make
-            .status()
-            .expect("failed to execute process: make lwext4");
-        assert!(status.success());
-
-        let cc = &format!("{}-linux-musl-gcc", toolchain_arch);
-        let output = Command::new(cc)
-            .args(["-print-sysroot"])
-            .output()
-            .expect("failed to execute process: gcc -print-sysroot");
-
-        let sysroot = core::str::from_utf8(&output.stdout).unwrap();
-        let sysroot = sysroot.trim_end();
-        let sysroot_inc = &format!("-I{}/include/", sysroot);
-        generates_bindings_to_rust(sysroot_inc);
+    // Cargo reruns this build script when any vendored lwext4 source changes.
+    // Rebuild the archive as well: accepting an existing archive here silently
+    // links stale C code after a source edit.
+    let mut make = Command::new("make");
+    make.args(&[
+        "musl-generic",
+        "-C",
+        c_path.to_str().expect("invalid path of lwext4"),
+    ])
+    .arg(&format!("ARCH={}", toolchain_arch))
+    .arg(&format!("OUT_ARCH={}", lib_arch));
+    if let Some(cflags) = extra_cflags {
+        make.env("LWEXT4_CFLAGS", cflags);
     }
+    let status = make
+        .status()
+        .expect("failed to execute process: make lwext4");
+    assert!(status.success());
+
+    let cc = &format!("{}-linux-musl-gcc", toolchain_arch);
+    let output = Command::new(cc)
+        .args(["-print-sysroot"])
+        .output()
+        .expect("failed to execute process: gcc -print-sysroot");
+
+    let sysroot = core::str::from_utf8(&output.stdout).unwrap();
+    let sysroot = sysroot.trim_end();
+    let sysroot_inc = &format!("-I{}/include/", sysroot);
+    generates_bindings_to_rust(sysroot_inc);
 
     /* No longer need to implement the libc.a
     let libc_name = &format!("c-{}", arch);

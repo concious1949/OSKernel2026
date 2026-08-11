@@ -35,6 +35,7 @@ AI 辅助工作的主要记录包括：
 - Git 提交历史和提交说明。
 - `DECISION_LOG.md`、`PLAN.md`、`STRATEGY.md`、`PROJECT_GOAL.md`。
 - `review_packets/` 下的调查、验证和复盘记录。
+- `docs/AI_INTERACTION_LOG.md` 中按阶段整理的提示、AI 行动、人工权限边界和结果摘要。
 - `docs/oj-scores.csv` 分数历史。
 - `NOTICE.md` 第三方来源和 AI 使用摘要。
 

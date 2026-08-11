@@ -6,12 +6,20 @@ mod interrupts;
 mod meminfo;
 mod mounts;
 
-use alloc::{collections::BTreeMap, string::ToString, sync::Arc, vec::Vec};
+use alloc::{
+    collections::BTreeMap,
+    format,
+    string::{String, ToString},
+    sync::Arc,
+    vec::Vec,
+};
 use core::cmp;
 use interrupts::Interrupts;
 use libc_types::types::{Stat, StatFS, StatMode};
 use meminfo::MemInfo;
 use mounts::Mounts;
+use polyhal::common::get_cpu_num;
+use polyhal::timer::current_time;
 use syscalls::Errno;
 use vfscore::{DirEntry, FileSystem, FileType, INodeInterface, VfsResult};
 
@@ -56,14 +64,9 @@ impl ProcDir {
         map.insert("mounts", Arc::new(Mounts::new()));
         map.insert("meminfo", Arc::new(MemInfo::new()));
         map.insert("interrupts", Arc::new(Interrupts::new()));
-        map.insert("uptime", Arc::new(StaticFile::new(b"1.00 0.00\n")));
+        map.insert("uptime", Arc::new(Uptime));
         map.insert("sched_debug", Arc::new(StaticFile::new(b"")));
-        map.insert(
-            "cpuinfo",
-            Arc::new(StaticFile::new(
-                b"processor\t: 0\nhart\t\t: 0\nisa\t\t: rv64imafdch\n",
-            )),
-        );
+        map.insert("cpuinfo", Arc::new(CpuInfo));
         map.insert(
             "stat",
             Arc::new(StaticFile::new(
@@ -88,6 +91,92 @@ procs_blocked 0\n",
         map.insert("self", ProcPidDir::new("self", "busybox"));
         map.insert("1", ProcPidDir::new("1", "initproc"));
         Arc::new(ProcDir { map })
+    }
+}
+
+struct Uptime;
+
+impl Uptime {
+    fn content() -> String {
+        let now = current_time();
+        format!("{}.{:02} 0.00\n", now.as_secs(), now.subsec_millis() / 10)
+    }
+}
+
+struct CpuInfo;
+
+impl CpuInfo {
+    fn content() -> String {
+        let mut content = String::new();
+        for cpu in 0..get_cpu_num() {
+            #[cfg(target_arch = "riscv64")]
+            content.push_str(&format!(
+                "processor\t: {cpu}\nhart\t\t: {cpu}\nisa\t\t: rv64imac\n\n"
+            ));
+            #[cfg(target_arch = "loongarch64")]
+            content.push_str(&format!(
+                "processor\t: {cpu}\ncpu family\t: LoongArch\n\n"
+            ));
+            #[cfg(not(any(target_arch = "riscv64", target_arch = "loongarch64")))]
+            content.push_str(&format!("processor\t: {cpu}\n\n"));
+        }
+        content
+    }
+}
+
+impl INodeInterface for CpuInfo {
+    fn readat(&self, offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
+        let content = Self::content();
+        let bytes = content.as_bytes();
+        if offset >= bytes.len() {
+            return Ok(0);
+        }
+        let read_size = cmp::min(bytes.len() - offset, buffer.len());
+        buffer[..read_size].copy_from_slice(&bytes[offset..offset + read_size]);
+        Ok(read_size)
+    }
+
+    fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        let len = Self::content().len();
+        stat.dev = 0;
+        stat.ino = 1;
+        stat.mode = StatMode::FILE;
+        stat.nlink = 1;
+        stat.uid = 0;
+        stat.gid = 0;
+        stat.size = len as _;
+        stat.blksize = 512;
+        stat.blocks = len.div_ceil(512) as _;
+        stat.rdev = 0;
+        Ok(())
+    }
+}
+
+impl INodeInterface for Uptime {
+    fn readat(&self, offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
+        let content = Self::content();
+        let bytes = content.as_bytes();
+        if offset >= bytes.len() {
+            return Ok(0);
+        }
+        let read_size = cmp::min(bytes.len() - offset, buffer.len());
+        buffer[..read_size].copy_from_slice(&bytes[offset..offset + read_size]);
+        Ok(read_size)
+    }
+
+    fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        let len = Self::content().len();
+        stat.dev = 0;
+        stat.ino = 1;
+        stat.mode = StatMode::FILE;
+        stat.nlink = 1;
+        stat.uid = 0;
+        stat.gid = 0;
+        stat.size = len as _;
+        stat.blksize = 512;
+        stat.blocks = len.div_ceil(512) as _;
+        stat.rdev = 0;
+        Ok(())
     }
 }
 

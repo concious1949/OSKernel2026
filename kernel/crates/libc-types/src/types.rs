@@ -338,6 +338,11 @@ impl SigSet {
         self.0 |= signum.mask();
     }
 
+    /// Whether `signum` is a member of this signal set.
+    pub const fn contains(&self, signum: SignalNum) -> bool {
+        self.0 & signum.mask() != 0
+    }
+
     /// 从信号集中移除指定信号。
     ///
     /// # 参数

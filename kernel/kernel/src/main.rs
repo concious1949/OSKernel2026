@@ -1,6 +1,5 @@
 #![no_main]
 #![no_std]
-#![feature(extract_if)]
 #![feature(let_chains)]
 
 // include modules drivers
@@ -25,6 +24,10 @@ mod panic;
 mod shutdown;
 mod socket;
 mod syscall;
+#[cfg(feature = "stallprobe")]
+mod stallprobe;
+#[cfg(feature = "c11diag")]
+pub mod diag;
 mod tasks;
 mod user;
 mod utils;
@@ -33,19 +36,21 @@ mod watchdog;
 use crate::tasks::current_user_task;
 use crate::user::task_ilegal;
 use alloc::vec::Vec;
-use core::hint::spin_loop;
+use core::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_arch = "loongarch64"))]
 use core::time::Duration;
 use devices::{self, get_int_device, PAGE_SIZE, VIRT_ADDR_START};
-use executor::current_task;
+use executor::{current_task, AsyncTask};
 use fs::file::File;
 use libc_types::fcntl::OpenFlags;
+use libc_types::internal::SigAction;
+use libc_types::signal::SignalNum;
 use polyhal::common::PageAlloc;
 use polyhal::irq::IRQ;
 use polyhal::mem::{get_fdt, get_mem_areas};
 #[cfg(not(target_arch = "loongarch64"))]
 use polyhal::timer::{current_time, set_next_timer};
-use polyhal::{va, PhysAddr};
+use polyhal::{va, MappingFlags, PhysAddr};
 use polyhal_trap::trap::TrapType;
 use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
 use runtime::frame::{frame_alloc_persist, frame_unalloc};
@@ -108,58 +113,182 @@ impl PageAlloc for PageAllocImpl {
     }
 }
 
+/// Raw exception code of the trap that entered the kernel, read from the
+/// arch CSR (scause on RISC-V, ESTAT on LoongArch). It still holds the
+/// fault's value when the fatal record runs: the trap entry read it once,
+/// the handler took no further trap since, and exceptions run with
+/// interrupts disabled.
+fn raw_exception_code() -> usize {
+    #[cfg(target_arch = "loongarch64")]
+    unsafe {
+        let mut code: usize;
+        core::arch::asm!("csrrd {}, 0x5", out(reg) code, options(nostack)); // ESTAT
+        code
+    }
+    #[cfg(not(target_arch = "loongarch64"))]
+    unsafe {
+        let mut code: usize;
+        core::arch::asm!("csrr {}, scause", out(reg) code, options(nostack));
+        code
+    }
+}
+
+static KERNEL_FAULT_FATAL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+/// Kernel-mode page fault on a user VA: the kernel's user-pointer
+/// abstraction (`UserRef`) dereferences user addresses directly
+/// (sstatus.SUM + shared page table), so a missing page under a VALID
+/// user VMA of the current task is fixed up by the demand-page/COW
+/// machinery and the kernel load re-executes on return. This is the
+/// class the pre-C9 handler silently resolved; C9 must keep resolving it
+/// or the build dies at the first rt_sigprocmask (captured 2026-08-07:
+/// sepc=sys_sigprocmask+0x13a, stval=0x200124130, a7=0x87, exe=/bin/sh).
+/// Anything else — no VMA, no permission, non-user address — is a kernel
+/// defect and goes to the structured fatal. Returns true when the fixup
+/// was applied.
+fn fixup_kernel_fault(addr: usize, required: MappingFlags) -> bool {
+    // Before the executor initializes there is no current task; a
+    // supervisor fault here is a boot-time defect and must go to the
+    // structured fatal record, not to current_task() — the uninitialized
+    // `cores` LazyInit panics and masks the real fault (boot race, hit
+    // deterministically once the C10 allocator fix changed the boot
+    // timing; run36/run36b).
+    if !executor::DEFAULT_EXECUTOR.is_inited() {
+        return false;
+    }
+    let Some(task) = current_task().downcast_arc::<UserTask>().ok() else {
+        return false;
+    };
+    let page = va!(addr).floor();
+    let valid = task.pcb.lock().memset.iter().any(|area| {
+        area.contains(page.raw()) && area.flags().contains(MappingFlags::U | required)
+    });
+    if !valid {
+        return false;
+    }
+    let cx_ref = task.force_cx_ref();
+    user_cow_int(task, cx_ref, va!(addr), required);
+    true
+}
+
+/// Supervisor-mode page fault: emit one structured fatal record, then the
+/// normal panic/shutdown path (`!TEST FINISH!`). Never route a kernel fault
+/// into the user demand-page/COW machinery — misrouting it there (C9) made
+/// the arceos-std build freeze: the faulting address is a raw physical
+/// value, the retry re-faults, and the hart spins until the watchdog dies.
+fn supervisor_fault_fatal(cx_ref: &TrapFrame, trap_type: TrapType) -> ! {
+    if KERNEL_FAULT_FATAL_IN_PROGRESS.swap(true, Ordering::SeqCst) {
+        // A nested supervisor fault while the record was being printed
+        // (e.g. the stack dump touched a bad kernel VA). Stop printing.
+        panic!("nested kernel fault while recording a supervisor fault");
+    }
+    let addr = match trap_type {
+        TrapType::LoadPageFault(a)
+        | TrapType::StorePageFault(a)
+        | TrapType::InstructionPageFault(a) => a,
+        _ => 0,
+    };
+    println!("[KERNEL-FAULT-FATAL] supervisor-mode page fault; not delivered to user");
+    println!("  trap:   {:?}", trap_type);
+    println!("  scause: {:#x}", raw_exception_code());
+    println!("  sepc:   {:#x}", cx_ref[TrapFrameArgs::SEPC]);
+    println!("  stval:  {:#x}", addr);
+    println!("  ra:     {:#x}  (fault-time return address = direct caller)", cx_ref[TrapFrameArgs::RA]);
+    println!("  sp:     {:#x}", cx_ref[TrapFrameArgs::SP]);
+    println!("  trapframe: {:#x?}", cx_ref);
+    let sp = cx_ref[TrapFrameArgs::SP];
+    if sp >= VIRT_ADDR_START && (sp & 0x7) == 0 {
+        let base = (sp - 0x80) as *const usize;
+        println!("  stack (kernel VA near sp):");
+        for i in 0..32usize {
+            let val = unsafe { base.wrapping_add(i).read_volatile() };
+            println!("    [{:>#18x}] {:#016x}", sp - 0x80 + i * 8, val);
+        }
+    } else {
+        println!("  sp={:#x} not a plausible kernel stack VA; stack dump skipped", sp);
+    }
+    if executor::DEFAULT_EXECUTOR.is_inited() {
+        if let Some(task) = current_task().downcast_arc::<UserTask>().ok() {
+            let exe_path = task.pcb.lock().exe_path.clone();
+            println!("  task: UserTask id={} exe={}", task.get_task_id(), exe_path);
+            println!("  syscall: a7={:#x}", cx_ref[TrapFrameArgs::SYSCALL]);
+        } else {
+            println!("  task: kernel task (no user context)");
+        }
+    } else {
+        println!("  task: (executor not initialized — boot-time fault)");
+    }
+    panic!("kernel page fault at sepc={:#x} stval={:#x}", cx_ref[TrapFrameArgs::SEPC], addr);
+}
+
 #[export_name = "_interrupt_for_arch"]
 /// Handle kernel interrupt
 fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
     match trap_type {
-        TrapType::StorePageFault(addr)
-        | TrapType::InstructionPageFault(addr)
-        | TrapType::LoadPageFault(addr) => {
-            // judge whether it is trigger by a user_task handler.
-            let current = current_task();
-            if let Some(task) = current.downcast_arc::<UserTask>().ok() {
-                let cx_ref = task.force_cx_ref();
-                if task.pcb.is_locked() {
-                    // task.pcb.force_unlock();
-                    unsafe {
-                        task.pcb.force_unlock();
-                    }
+        TrapType::StorePageFault(addr) => {
+            // A trap from user mode (sstatus.SPP == User) goes through the
+            // user demand-page/COW machinery. A kernel-mode fault taken
+            // while a user task is inside a syscall must NOT be classified
+            // by `current_task()`'s type: it is either a fixable UserRef
+            // deref (valid user VMA) or a kernel defect (fatal).
+            if cx_ref.from_user() {
+                if let Some(task) = current_task().downcast_arc::<UserTask>().ok() {
+                    let cx_ref = task.force_cx_ref();
+                    user_cow_int(task, cx_ref, va!(addr), MappingFlags::W);
+                    return;
                 }
-                user_cow_int(task, cx_ref, va!(addr));
-            } else if addr > VIRT_ADDR_START {
-                panic!(
-                    "kernel page error: {:#x} sepc: {:#x}",
-                    addr,
-                    cx_ref[TrapFrameArgs::SEPC]
-                );
-            } else {
-                panic!("page fault: {:#x?}", trap_type);
+                supervisor_fault_fatal(cx_ref, trap_type);
             }
+            if fixup_kernel_fault(addr, MappingFlags::W) {
+                return;
+            }
+            supervisor_fault_fatal(cx_ref, trap_type);
+        }
+        TrapType::InstructionPageFault(addr) | TrapType::LoadPageFault(addr) => {
+            let required = if matches!(trap_type, TrapType::InstructionPageFault(_)) {
+                MappingFlags::X
+            } else {
+                MappingFlags::R
+            };
+            if cx_ref.from_user() {
+                if let Some(task) = current_task().downcast_arc::<UserTask>().ok() {
+                    let cx_ref = task.force_cx_ref();
+                    user_cow_int(task, cx_ref, va!(addr), required);
+                    return;
+                }
+                supervisor_fault_fatal(cx_ref, trap_type);
+            }
+            if fixup_kernel_fault(addr, required) {
+                return;
+            }
+            supervisor_fault_fatal(cx_ref, trap_type);
         }
         TrapType::Timer => {
             arm_watchdog_tick();
+            executor::tlb_epoch_check();
             watchdog::check_global_deadline_from_timer();
             watchdog::check_user_task_deadlines_from_timer();
+            #[cfg(feature = "stallprobe")]
+            crate::stallprobe::freeze_check(polyhal::timer::current_time().as_secs());
         }
         TrapType::IllegalInstruction(addr) => {
             if addr > VIRT_ADDR_START {
                 return;
             }
             let task = current_user_task();
-            warn!(
-                "illegal instruction fault @ {:#x} paddr: {:?}",
-                addr,
-                task.page_table.translate(addr.into()),
+            let translated = task.page_table.translate(addr.into());
+            println!(
+                "[SIGILL] @ {:#x} paddr: {:?}",
+                addr, translated,
             );
-            warn!("the fault occurs @ {:#x}", cx_ref[TrapFrameArgs::SEPC]);
-            // warn!("user_task map: {:#x?}", task.pcb.lock().memset);
-            warn!(
-                "mapped ppn addr: {:#x} @ {:?}",
-                cx_ref[TrapFrameArgs::SEPC],
-                task.page_table
-                    .translate(cx_ref[TrapFrameArgs::SEPC].into())
-            );
-            task_ilegal(&task, va!(cx_ref[TrapFrameArgs::SEPC]), cx_ref);
+            // Returning to a default-handled illegal instruction would trap
+            // again before the queued-signal path gets a chance to run.
+            let sigaction = task.pcb.lock().sigaction[SignalNum::ILL.num()].clone();
+            if sigaction.handler == 0 || sigaction.handler == SigAction::SIG_DFL {
+                task.exit_with_signal(SignalNum::ILL.num());
+            } else {
+                task_ilegal(&task, addr);
+            }
             // panic!("illegal Instruction")
             // let signal = task.tcb.read().signal.clone();
             // if signal.has_sig(SignalFlags::SIGSEGV) {
@@ -235,14 +364,26 @@ fn main(hart_id: usize) {
             .mkdir("tmp")
             .expect("can't create tmp dir");
     }
+    // BuildStorm working directory.  The official buildstorm_testcode.sh
+    // runs from /work; creating it here avoids a "nonexistent directory"
+    // error when the script tries to cd or write into /work.
+    if File::open("/work", OpenFlags::DIRECTORY).is_err() {
+        File::open("/", OpenFlags::DIRECTORY)
+            .expect("can't open /")
+            .mkdir("work")
+            .expect("can't create /work");
+    }
 
-    // enable interrupts
-    IRQ::int_enable();
-    arm_watchdog_tick();
-
-    // init kernel threads and async executor
+    // init kernel threads and async executor BEFORE enabling interrupts:
+    // a timer trap on any hart before the executor's cores/TASK_MAP are
+    // initialised panics in current_task() (boot race, hit deterministically
+    // once the C10 allocator fix changed the boot timing).
     tasks::init();
     log::info!("run tasks");
+
+    // enable interrupts
+    arm_watchdog_tick();
+    IRQ::int_enable();
     // loop { arch::wfi() }
     tasks::run_tasks();
 
@@ -251,11 +392,17 @@ fn main(hart_id: usize) {
 
 fn secondary(hart_id: usize) {
     println!("run kernel @ hart {}", hart_id);
-    // loop { arch::wfi() }
-    // tasks::run_tasks();
-    loop {
-        spin_loop();
+    #[cfg(target_arch = "loongarch64")]
+    polyhal_trap::trap::init_secondary();
+    // Boot race: arming the watchdog / enabling interrupts before the
+    // executor initialises lets a timer trap hit the uninitialized cores
+    // -> current_task() panic. Spin on the executor's inited flag first.
+    while !tasks::executor_inited() {
+        core::hint::spin_loop();
     }
+    arm_watchdog_tick();
+    IRQ::int_enable();
+    tasks::run_tasks();
 }
 
 polyhal_boot::define_entry!(main, secondary);

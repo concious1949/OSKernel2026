@@ -61,6 +61,11 @@ uint32_t ext4_crc32(uint32_t crc, const void *buf, uint32_t size);
  * @return	updated crc32c value*/
 uint32_t ext4_crc32c(uint32_t crc, const void *buf, uint32_t size);
 
+/** Diagnostic-only aggregate for focused kernel profiling. */
+void ext4_crc32c_diagnostic_snapshot(uint64_t *calls, uint64_t *bytes,
+				     uint64_t *short_calls, uint64_t *block_calls,
+				     uint64_t *hw_probe_state);
+
 #ifdef __cplusplus
 }
 #endif

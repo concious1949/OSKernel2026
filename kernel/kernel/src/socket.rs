@@ -12,7 +12,6 @@ use libc_types::{
 };
 use lose_net_stack::connection::SocketType;
 use lose_net_stack::net_trait::SocketInterface;
-use polyhal::debug_console::DebugConsole;
 use sync::Mutex;
 use syscalls::Errno;
 use vfscore::VfsResult;
@@ -69,6 +68,7 @@ impl NetType {
 pub struct SocketOptions {
     pub wsize: usize,
     pub rsize: usize,
+    pub so_reuseaddr: bool,
 }
 
 #[allow(dead_code)]
@@ -76,6 +76,7 @@ pub struct Socket {
     pub domain: usize,
     pub net_type: NetType,
     pub inner: Arc<dyn SocketInterface>,
+    owns_binding: bool,
     pub options: Mutex<SocketOptions>,
     pub buf: Mutex<Vec<u8>>,
 }
@@ -85,16 +86,17 @@ unsafe impl Send for Socket {}
 
 impl Drop for Socket {
     fn drop(&mut self) {
-        log::debug!("strong count: {}", Arc::strong_count(&self.inner));
-        if let Ok(local) = self.inner.get_local() {
-            if local.port() != 0 {
-                match self.inner.get_protocol() {
-                    Ok(SocketType::TCP) => NET_SERVER.remote_tcp(&local.port()),
-                    Ok(SocketType::UDP) => NET_SERVER.remote_udp(&local.port()),
-                    _ => {}
-                }
-            }
-        }
+        // Always notify the peer that this socket endpoint is closed.
+        // For TCP loopback connections, close() pushes an empty-vec EOF marker
+        // into the peer's data queue so that its recv() returns 0 instead of
+        // blocking forever.  Without this, an accepted socket that is closed
+        // by the server never sends FIN to the client, and the client hangs
+        // in recv() after receiving the last data segment.
+        //
+        // Port-map cleanup is orthogonal: it is handled by the listening
+        // socket's own Drop when the server exits.  This call does not
+        // disturb the port map for accepted or reused sockets.
+        let _ = self.inner.close();
     }
 }
 
@@ -111,7 +113,8 @@ impl Socket {
             domain,
             net_type,
             inner,
-            options: Mutex::new(SocketOptions { wsize: 0, rsize: 0 }),
+            owns_binding: true,
+            options: Mutex::new(SocketOptions { wsize: 0, rsize: 0, so_reuseaddr: false }),
             buf: Mutex::new(vec![]),
         })
     }
@@ -135,9 +138,14 @@ impl Socket {
             domain,
             net_type,
             inner,
-            options: Mutex::new(SocketOptions { wsize: 0, rsize: 0 }),
+            owns_binding: false,
+            options: Mutex::new(SocketOptions { wsize: 0, rsize: 0, so_reuseaddr: false }),
             buf: Mutex::new(vec![]),
         })
+    }
+
+    pub fn has_so_reuseaddr(&self) -> bool {
+        self.options.lock().so_reuseaddr
     }
 
     pub fn reuse(&self, port: u16) -> Self {
@@ -149,6 +157,7 @@ impl Socket {
                         domain: self.domain,
                         net_type: self.net_type,
                         inner: socket_inner,
+                        owns_binding: false,
                         options: Mutex::new(self.options.lock().clone()),
                         buf: Mutex::new(vec![]),
                     }
@@ -162,6 +171,7 @@ impl Socket {
                         domain: self.domain,
                         net_type: self.net_type,
                         inner: socket_inner,
+                        owns_binding: false,
                         options: Mutex::new(self.options.lock().clone()),
                         buf: Mutex::new(vec![]),
                     }
@@ -177,34 +187,29 @@ impl Socket {
 impl INodeInterface for Socket {
     fn readat(&self, _offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
         let mut data = self.buf.lock().clone();
-        // let rlen;
-        // if buf.len() > 0 {
-        //     rlen = cmp::min(buf.len(), buffer.len());
-        //     let
-        // } else {
-        //     rlen = cmp::min(data.len(), buffer.len());
-        //     buffer[..rlen].copy_from_slice(&data[..rlen]);
-        //     self.options.lock().rsize += rlen;
-        //     if rlen < data.len() {
-
-        //     }
-        // }
-        // Ok(rlen)
         if data.len() == 0 {
             match self.inner.recv_from() {
                 Ok((recv_data, _)) => {
+                    // Empty vec from recv_from means remote_closed and
+                    // queue drained — real TCP EOF, not a timeout.
+                    if recv_data.is_empty() {
+                        return Ok(0);
+                    }
                     data = recv_data;
                 }
-                Err(_err) => return Err(Errno::EWOULDBLOCK),
+                Err(_err) => {
+                    // Connection closed by peer: signal EOF.
+                    if self.inner.is_closed().unwrap_or(false) {
+                        return Ok(0);
+                    }
+                    return Err(Errno::EWOULDBLOCK);
+                }
             }
         }
         let rlen = cmp::min(data.len(), buffer.len());
         buffer[..rlen].copy_from_slice(&data[..rlen]);
         note_socket_dequeue(rlen);
         self.options.lock().rsize += rlen;
-        if buffer.len() == 1 {
-            DebugConsole::putchar(buffer[0]);
-        }
         if rlen < data.len() {
             *self.buf.lock() = data[rlen..].to_vec();
         } else {

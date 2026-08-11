@@ -1,0 +1,5 @@
+rm /glibc/cagent_testcode.sh
+rm /.glibc.cagent_testcode.sh
+rm /glibc/ext4-lock_testcode.sh
+write /workspace/harness/final-2026/ext4-lock-reentrancy-repro.sh /glibc/ext4-lock_testcode.sh
+set_inode_field /glibc/ext4-lock_testcode.sh mode 0100755

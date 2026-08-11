@@ -39,7 +39,7 @@ fn duration_from_ns(ns: i128) -> Duration {
     Duration::new((ns / NANOS_PER_SEC) as u64, (ns % NANOS_PER_SEC) as u32)
 }
 
-fn realtime_now() -> Duration {
+pub(crate) fn realtime_now() -> Duration {
     let offset = *REALTIME_OFFSET_NS.lock();
     duration_from_ns(duration_to_ns(current_time()).saturating_add(offset))
 }

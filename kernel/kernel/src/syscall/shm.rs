@@ -5,7 +5,7 @@ use alloc::{sync::Arc, vec::Vec};
 use devices::PAGE_SIZE;
 use log::debug;
 use polyhal::{va, MappingFlags};
-use runtime::frame::{frame_alloc_much, FrameTracker};
+use runtime::frame::{FrameReleaseClass, FrameTracker, frame_alloc_much};
 use syscalls::Errno;
 
 impl UserTaskContainer {
@@ -25,6 +25,7 @@ impl UserTaskContainer {
             let shm: Vec<Arc<FrameTracker>> = frame_alloc_much(size.div_ceil(PAGE_SIZE))
                 .expect("can't alloc page in shm")
                 .into_iter()
+                .map(|frame| frame.with_release_class(FrameReleaseClass::SharedMemory))
                 .map(Arc::new)
                 .collect();
             SHARED_MEMORY

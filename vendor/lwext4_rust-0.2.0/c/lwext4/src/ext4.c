@@ -1601,6 +1601,59 @@ int ext4_fclose(ext4_file *file)
 	return EOK;
 }
 
+/* Extend a file from file->fsize to new_size (POSIX ftruncate/pwrite past
+ * EOF). The exposed tail of the old-EOF block is zeroed (it becomes file
+ * content); the inode size is grown; interior blocks stay holes (reads
+ * zero-fill, writes allocate on demand at the target logical block). The
+ * caller holds a live inode ref; ref->dirty is set by ext4_inode_set_size
+ * paths as usual. C11 sparse-extension contract. */
+static int ext4_file_extend_size(ext4_file *file, struct ext4_inode_ref *ref,
+				 uint64_t new_size)
+{
+	struct ext4_sblock *const sb = &file->mp->fs.sb;
+	uint32_t block_size = ext4_sb_get_block_size(sb);
+	uint64_t old_size = file->fsize;
+	int r = EOK;
+
+	if (new_size <= old_size)
+		return EOK;
+
+	if (old_size % block_size != 0) {
+		uint32_t blk_idx = (uint32_t)(old_size / block_size);
+		uint32_t tail_off = (uint32_t)(old_size % block_size);
+		ext4_fsblk_t fblk = 0;
+		uint8_t *block;
+
+		/* Ensure the old-EOF block exists (allocates a zeroed block
+		 * when it is a hole). */
+		r = ext4_fs_init_inode_dblk_idx(ref, blk_idx, &fblk);
+		if (r != EOK)
+			return r;
+
+		block = ext4_malloc(block_size);
+		if (block == NULL)
+			return ENOMEM;
+
+		r = ext4_block_readbytes(file->mp->fs.bdev,
+					 (uint64_t)fblk * block_size, block,
+					 block_size);
+		if (r == EOK) {
+			memset(block + tail_off, 0, block_size - tail_off);
+			r = ext4_block_writebytes(file->mp->fs.bdev,
+						  (uint64_t)fblk * block_size,
+						  block, block_size);
+		}
+		ext4_free(block);
+		if (r != EOK)
+			return r;
+	}
+
+	ext4_inode_set_size(ref->inode, new_size);
+	ref->dirty = true;
+	file->fsize = new_size;
+	return EOK;
+}
+
 static int ext4_ftruncate_no_lock(ext4_file *file, uint64_t size)
 {
 	struct ext4_inode_ref ref;
@@ -1608,14 +1661,18 @@ static int ext4_ftruncate_no_lock(ext4_file *file, uint64_t size)
 
 
 	r = ext4_fs_get_inode_ref(&file->mp->fs, file->inode, &ref);
-	if (r != EOK) {
-		EXT4_MP_UNLOCK(file->mp);
+	if (r != EOK)
 		return r;
-	}
 
 	/*Sync file size*/
 	file->fsize = ext4_inode_get_size(&file->mp->fs.sb, ref.inode);
-	if (file->fsize <= size) {
+	if (file->fsize < size) {
+		/* Extend: grow the inode size, zero the old-EOF block tail
+		 * (shrink keeps the existing ext4_trunc_inode logic below). */
+		r = ext4_file_extend_size(file, &ref, size);
+		goto Finish;
+	}
+	if (file->fsize == size) {
 		r = EOK;
 		goto Finish;
 	}
@@ -1669,7 +1726,8 @@ int ext4_ftruncate(ext4_file *f, uint64_t size)
 	return r;
 }
 
-int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
+static int ext4_fread_no_lock(ext4_file *file, void *buf, size_t size,
+			       size_t *rcnt)
 {
 	uint32_t unalg;
 	uint32_t iblock_idx;
@@ -1692,8 +1750,6 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 	if (!size)
 		return EOK;
 
-	EXT4_MP_LOCK(file->mp);
-
 	struct ext4_fs *const fs = &file->mp->fs;
 	struct ext4_sblock *const sb = &file->mp->fs.sb;
 
@@ -1701,15 +1757,18 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 		*rcnt = 0;
 
 	r = ext4_fs_get_inode_ref(fs, file->inode, &ref);
-	if (r != EOK) {
-		EXT4_MP_UNLOCK(file->mp);
+	if (r != EOK)
 		return r;
-	}
 
 	/*Sync file size*/
 	file->fsize = ext4_inode_get_size(sb, ref.inode);
 
 	block_size = ext4_sb_get_block_size(sb);
+	/* POSIX: a read at or past EOF returns 0 (the fpos may now legally
+	 * sit past EOF after a seek; without this guard `fsize - fpos`
+	 * underflows and the read would touch blocks beyond the file). */
+	if (file->fpos >= file->fsize)
+		size = 0;
 	size = ((uint64_t)size > (file->fsize - file->fpos))
 		? ((size_t)(file->fsize - file->fpos)) : size;
 
@@ -1780,6 +1839,10 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 
 			iblock_idx++;
 
+			/* Holes must not be coalesced with physical blocks. */
+			if (fblock == 0)
+				break;
+
 			if (!fblock_start)
 				fblock_start = fblock;
 
@@ -1787,6 +1850,38 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 				break;
 
 			fblock_count++;
+		}
+
+		if (fblock == 0) {
+			if (fblock_count > 0) {
+				r = ext4_blocks_get_direct(file->mp->fs.bdev,
+							   u8_buf, fblock_start,
+							   fblock_count);
+				if (r != EOK)
+					goto Finish;
+
+				size -= block_size * fblock_count;
+				u8_buf += block_size * fblock_count;
+				file->fpos += block_size * fblock_count;
+				if (rcnt)
+					*rcnt += block_size * fblock_count;
+			}
+
+			memset(u8_buf, 0, block_size);
+			u8_buf += block_size;
+			size -= block_size;
+			file->fpos += block_size;
+			if (rcnt)
+				*rcnt += block_size;
+
+			fblock_start = 0;
+			fblock_count = 0;
+			continue;
+		}
+
+		if (fblock_count == 0) {
+			fblock_start = fblock;
+			fblock_count = 1;
 		}
 
 		r = ext4_blocks_get_direct(file->mp->fs.bdev, u8_buf, fblock_start,
@@ -1806,15 +1901,19 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 	}
 
 	if (size) {
-		uint64_t off;
 		r = ext4_fs_get_inode_dblk_idx(&ref, iblock_idx, &fblock, true);
 		if (r != EOK)
 			goto Finish;
 
-		off = fblock * block_size;
-		r = ext4_block_readbytes(file->mp->fs.bdev, off, u8_buf, size);
-		if (r != EOK)
-			goto Finish;
+		if (fblock != 0) {
+			uint64_t off = fblock * block_size;
+			r = ext4_block_readbytes(file->mp->fs.bdev, off,
+						 u8_buf, size);
+			if (r != EOK)
+				goto Finish;
+		} else {
+			memset(u8_buf, 0, size);
+		}
 
 		file->fpos += size;
 
@@ -1824,6 +1923,16 @@ int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
 
 Finish:
 	ext4_fs_put_inode_ref(&ref);
+	return r;
+}
+
+int ext4_fread(ext4_file *file, void *buf, size_t size, size_t *rcnt)
+{
+	int r;
+
+	ext4_assert(file && file->mp);
+	EXT4_MP_LOCK(file->mp);
+	r = ext4_fread_no_lock(file, buf, size, rcnt);
 	EXT4_MP_UNLOCK(file->mp);
 	return r;
 }
@@ -1874,6 +1983,16 @@ int ext4_fwrite(ext4_file *file, const void *buf, size_t size, size_t *wcnt)
 	/*Sync file size*/
 	file->fsize = ext4_inode_get_size(sb, ref.inode);
 	block_size = ext4_sb_get_block_size(sb);
+
+	if (file->fpos > file->fsize) {
+		/* Sparse write beyond EOF: extend the size to the target
+		 * offset first, so data blocks are allocated at the target
+		 * logical block (not appended at the old tail) and the gap
+		 * stays a hole (C11 sparse-extension contract). */
+		r = ext4_file_extend_size(file, &ref, file->fpos);
+		if (r != EOK)
+			goto Finish;
+	}
 
 	iblock_last = (uint32_t)((file->fpos + size) / block_size);
 	iblk_idx = (uint32_t)(file->fpos / block_size);
@@ -2021,24 +2140,23 @@ int ext4_fseek(ext4_file *file, int64_t offset, uint32_t origin)
 {
 	switch (origin) {
 	case SEEK_SET:
-		if (offset < 0 || (uint64_t)offset > file->fsize)
+		/* POSIX: past-EOF offsets are legal; negative results are not. */
+		if (offset < 0)
 			return EINVAL;
 
 		file->fpos = offset;
 		return EOK;
 	case SEEK_CUR:
-		if ((offset < 0 && (uint64_t)(-offset) > file->fpos) ||
-		    (offset > 0 &&
-		     (uint64_t)offset > (file->fsize - file->fpos)))
+		if (offset < 0 && (uint64_t)(-offset) > file->fpos)
 			return EINVAL;
 
 		file->fpos += offset;
 		return EOK;
 	case SEEK_END:
-		if (offset < 0 || (uint64_t)offset > file->fsize)
+		if (offset < 0 && (uint64_t)(-offset) > file->fsize)
 			return EINVAL;
 
-		file->fpos = file->fsize - offset;
+		file->fpos = file->fsize + offset;
 		return EOK;
 	}
 	return EINVAL;
@@ -2562,7 +2680,7 @@ int ext4_readlink(const char *path, char *buf, size_t bufsize, size_t *rcnt)
 	ext4_block_cache_write_back(mp->fs.bdev, 1);
 	r = ext4_generic_open2(&f, path, O_RDONLY, filetype, NULL, NULL);
 	if (r == EOK)
-		r = ext4_fread(&f, buf, bufsize, rcnt);
+		r = ext4_fread_no_lock(&f, buf, bufsize, rcnt);
 	else
 		goto Finish;
 
@@ -2854,7 +2972,7 @@ int ext4_removexattr(const char *path, const char *name, size_t name_len)
 	EXT4_MP_LOCK(mp);
 	r = ext4_generic_open2(&f, path, O_RDONLY, EXT4_DE_UNKNOWN, NULL, NULL);
 	if (r != EOK) {
-		EXT4_MP_LOCK(mp);
+		EXT4_MP_UNLOCK(mp);
 		return r;
 	}
 

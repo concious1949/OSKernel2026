@@ -2,16 +2,17 @@
 
 2026 年 OS 内核实现赛道作品仓库。
 
-Final submission branch: `main`
+Planned submission branch: `main`
 
-Final recorded OJ result:
+Preliminary-round recorded OJ result:
 
 - Commit: `31db3800a5bc45446f5b7483195590b73a996a54`
 - Tag: `oj-1849-clone-burnerquar`
 - Score: `1849.97`
 
-Later commits on `main` may add documentation or compliance files; the recorded
-OJ score above corresponds to the kernel tree at `31db380`.
+The recorded OJ score above corresponds to the preliminary kernel tree at
+`31db380`; it is not a `final-2026` acceptance result.  Current final-round
+implementation and open gates are tracked in `PLAN.md`.
 
 ## Build / 构建
 
@@ -29,8 +30,15 @@ make all
 构建面向官方镜像 `zhouzhouyi/os-contest:20260510`，使用
 `nightly-2025-01-18`，依赖已按离线源码方式准备。
 
+评测会过滤隐藏路径；根 `Makefile` 会从可见的 `build-support/` 和 vendor
+checksum 备份恢复 Cargo 构建元数据。根 `Dockerfile` 描述相同的官方镜像构建
+环境。预编译第三方静态库不随仓库提交，lwext4 在 `make all` 中从 vendored C
+源码构建。
+
 ## Documentation / 文档
 
+- 当前状态和执行计划：`PLAN.md`
+- 仓库工作规则：`AGENTS.md`
 - 项目书 / 设计方案汇总：`docs/PROJECT_BOOK.md`
 - AI 工具使用声明：`docs/AI_USAGE.md`
 - 来源标注和第三方声明：`NOTICE.md`
@@ -52,7 +60,3 @@ The kernel baseline is imported from `Byte-OS/ByteOS` at commit
 
 第三方组件保留上游许可证。技术文档和比赛报告材料按 CC BY-SA 4.0 授权，见
 `docs/DOCUMENTATION_LICENSE.md`。
-
-## Presentation / 演示
-
-因为文件过大导致push失败，ppt以及视频文件见https://pan.baidu.com/s/1jEG2BiEqLUd4FMVP22AYXg?pwd=3322

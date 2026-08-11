@@ -80,6 +80,12 @@ pub trait BlkDriver: Driver {
     fn capacity(&self) -> usize {
         0
     }
+    /// Flush device-side write caches (VIRTIO_BLK_T_FLUSH where applicable).
+    /// Failures are reportable so fsync/sync can return real errors instead
+    /// of fake success.
+    fn flush(&self) -> Result<(), ()> {
+        Ok(())
+    }
 }
 
 #[derive(Debug)]

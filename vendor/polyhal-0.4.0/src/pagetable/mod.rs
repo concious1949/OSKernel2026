@@ -103,9 +103,15 @@ impl PageTable {
             }
             pte_list = Self::get_pte_list(pte.address());
         }
-        // level 1, map page
-        pte_list[vaddr.pn_index(0)] = PTE::new_page(paddr, flags.into());
-        TLB::flush_vaddr(vaddr);
+        // A previously invalid leaf cannot have a valid TLB translation. Keep
+        // invalidation for replacements, which includes COW and permission
+        // changes, but avoid a costly local flush for first-time fault maps.
+        let leaf = &mut pte_list[vaddr.pn_index(0)];
+        let replaced = leaf.is_valid();
+        *leaf = PTE::new_page(paddr, flags.into());
+        if replaced {
+            TLB::flush_vaddr(vaddr);
+        }
     }
 
     /// Mapping a page to specific address(kernel space address).
@@ -151,9 +157,12 @@ impl PageTable {
             }
             pte_list = Self::get_pte_list(pte.address());
         }
-        // level 1, map page
-        pte_list[vaddr.pn_index(0)] = PTE::new_page(paddr, flags.into());
-        TLB::flush_vaddr(vaddr);
+        let leaf = &mut pte_list[vaddr.pn_index(0)];
+        let replaced = leaf.is_valid();
+        *leaf = PTE::new_page(paddr, flags.into());
+        if replaced {
+            TLB::flush_vaddr(vaddr);
+        }
     }
 
     /// Unmap a page from specific virtual page (user space address).
@@ -190,41 +199,74 @@ impl PageTable {
         TLB::flush_vaddr(vaddr);
     }
 
+    fn translate_with(
+        &self,
+        vaddr: VirtAddr,
+        mut pte_at: impl FnMut(PhysAddr, usize) -> PTE,
+    ) -> Option<(PhysAddr, MappingFlags)> {
+        let mut table = self.0;
+        if Self::PAGE_LEVEL == 4 {
+            let pte = pte_at(table, vaddr.pn_index(3));
+            if !pte.is_valid() || !pte.is_table() {
+                return None;
+            }
+            table = pte.address();
+        }
+        // level 3
+        {
+            let pte = pte_at(table, vaddr.pn_index(2));
+            if !pte.is_valid() || !pte.is_table() {
+                return None;
+            }
+            table = pte.address();
+        }
+        // level 2
+        {
+            let pte = pte_at(table, vaddr.pn_index(1));
+            if !pte.is_valid() || !pte.is_table() {
+                return None;
+            }
+            table = pte.address();
+        }
+
+        let pte = pte_at(table, vaddr.pn_index(0));
+        if !pte.is_valid() {
+            return None;
+        }
+
+        Some((
+            PhysAddr::new(pte.address().raw() + vaddr.pn_offest(0)),
+            pte.flags().into(),
+        ))
+    }
+
     /// Translate a virtual adress to a physical address and mapping flags.
     ///
     /// Return None if the vaddr isn't mapped.
     /// vpn: The virtual address will be translated.
     pub fn translate(&self, vaddr: VirtAddr) -> Option<(PhysAddr, MappingFlags)> {
+        self.translate_with(vaddr, |table, index| Self::get_pte_list(table)[index])
+    }
+
+    /// Get the raw PTE value for a virtual address (for debugging).
+    pub fn get_raw_pte(&self, vaddr: VirtAddr) -> usize {
         let mut pte_list = Self::get_pte_list(self.0);
         if Self::PAGE_LEVEL == 4 {
-            let pte = &mut pte_list[vaddr.pn_index(3)];
-            if !pte.is_table() {
-                return None;
-            }
+            let pte = &pte_list[vaddr.pn_index(3)];
+            if !pte.is_table() { return 0; }
             pte_list = Self::get_pte_list(pte.address());
         }
-        // level 3
         {
-            let pte = &mut pte_list[vaddr.pn_index(2)];
-            if !pte.is_table() {
-                return None;
-            }
+            let pte = &pte_list[vaddr.pn_index(2)];
+            if !pte.is_table() { return 0; }
             pte_list = Self::get_pte_list(pte.address());
         }
-        // level 2
         {
-            let pte = &mut pte_list[vaddr.pn_index(1)];
-            if !pte.is_table() {
-                return None;
-            }
+            let pte = &pte_list[vaddr.pn_index(1)];
+            if !pte.is_table() { return 0; }
             pte_list = Self::get_pte_list(pte.address());
         }
-        // level 1, map page
-        let pte = pte_list[vaddr.pn_index(0)];
-        Some((
-            PhysAddr::new(pte.address().raw() + vaddr.pn_offest(0)),
-            pte.flags().into(),
-        ))
+        pte_list[vaddr.pn_index(0)].0
     }
 
     /// Release the page table entry.
@@ -389,5 +431,125 @@ impl VirtAddr {
     #[inline]
     pub fn pn_offest(&self, n: usize) -> usize {
         self.raw() % (1 << (12 + 9 * n))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ROOT: usize = 0x1000;
+    const L3: usize = 0x2000;
+    const L2: usize = 0x3000;
+    const L1: usize = 0x4000;
+    const DATA: usize = 0x8000;
+
+    struct PageTables {
+        root: [PTE; PageTable::PTE_NUM_IN_PAGE],
+        l3: [PTE; PageTable::PTE_NUM_IN_PAGE],
+        l2: [PTE; PageTable::PTE_NUM_IN_PAGE],
+        l1: [PTE; PageTable::PTE_NUM_IN_PAGE],
+    }
+
+    impl PageTables {
+        fn empty() -> Self {
+            Self {
+                root: [PTE::empty(); PageTable::PTE_NUM_IN_PAGE],
+                l3: [PTE::empty(); PageTable::PTE_NUM_IN_PAGE],
+                l2: [PTE::empty(); PageTable::PTE_NUM_IN_PAGE],
+                l1: [PTE::empty(); PageTable::PTE_NUM_IN_PAGE],
+            }
+        }
+
+        fn mapped_to_leaf(vaddr: VirtAddr, leaf: PTE) -> Self {
+            let mut tables = Self::empty();
+            if PageTable::PAGE_LEVEL == 4 {
+                tables.root[vaddr.pn_index(3)] = PTE::new_table(PhysAddr::new(L3));
+                tables.l3[vaddr.pn_index(2)] = PTE::new_table(PhysAddr::new(L2));
+            } else {
+                tables.root[vaddr.pn_index(2)] = PTE::new_table(PhysAddr::new(L2));
+            }
+            tables.l2[vaddr.pn_index(1)] = PTE::new_table(PhysAddr::new(L1));
+            tables.l1[vaddr.pn_index(0)] = leaf;
+            tables
+        }
+
+        fn pte_at(&self, table: PhysAddr, index: usize) -> PTE {
+            match table.raw() {
+                ROOT => self.root[index],
+                L3 => self.l3[index],
+                L2 => self.l2[index],
+                L1 => self.l1[index],
+                address => panic!("unexpected test table address: {address:#x}"),
+            }
+        }
+    }
+
+    fn translate(tables: &PageTables, vaddr: VirtAddr) -> Option<(PhysAddr, MappingFlags)> {
+        PageTable(PhysAddr::new(ROOT))
+            .translate_with(vaddr, |table, index| tables.pte_at(table, index))
+    }
+
+    #[test]
+    fn invalid_intermediate_returns_none() {
+        let vaddr = VirtAddr::new(0x1234_5000);
+        assert!(translate(&PageTables::empty(), vaddr).is_none());
+    }
+
+    #[test]
+    fn non_table_intermediate_returns_none() {
+        let vaddr = VirtAddr::new(0x1234_5000);
+        let leaf = (1..=0x1fff)
+            .map(PTE)
+            .find(|pte| pte.is_valid() && !pte.is_table())
+            .expect("architecture must encode a valid non-table PTE");
+        let mut tables = PageTables::empty();
+        if PageTable::PAGE_LEVEL == 4 {
+            tables.root[vaddr.pn_index(3)] = leaf;
+        } else {
+            tables.root[vaddr.pn_index(2)] = leaf;
+        }
+        assert!(translate(&tables, vaddr).is_none());
+    }
+
+    #[test]
+    fn unmapped_leaf_returns_none() {
+        let vaddr = VirtAddr::new(0x1234_5000);
+        let tables = PageTables::mapped_to_leaf(vaddr, PTE::empty());
+        assert!(translate(&tables, vaddr).is_none());
+    }
+
+    #[test]
+    fn mapped_leaf_returns_physical_page() {
+        let vaddr = VirtAddr::new(0x1234_5000);
+        let leaf = PTE::new_page(
+            PhysAddr::new(DATA),
+            (MappingFlags::U | MappingFlags::R | MappingFlags::W).into(),
+        );
+        let tables = PageTables::mapped_to_leaf(vaddr, leaf);
+        assert_eq!(translate(&tables, vaddr).unwrap().0.raw(), DATA);
+    }
+
+    #[test]
+    fn page_offset_is_preserved() {
+        let vaddr = VirtAddr::new(0x1234_5abc);
+        let leaf = PTE::new_page(
+            PhysAddr::new(DATA),
+            (MappingFlags::U | MappingFlags::R | MappingFlags::W).into(),
+        );
+        let tables = PageTables::mapped_to_leaf(vaddr, leaf);
+        assert_eq!(translate(&tables, vaddr).unwrap().0.raw(), DATA + 0xabc);
+    }
+
+    #[test]
+    fn read_only_leaf_stays_non_writable() {
+        let vaddr = VirtAddr::new(0x1234_5000);
+        let leaf = PTE::new_page(
+            PhysAddr::new(DATA),
+            (MappingFlags::U | MappingFlags::R).into(),
+        );
+        let tables = PageTables::mapped_to_leaf(vaddr, leaf);
+        let (_, flags) = translate(&tables, vaddr).unwrap();
+        assert!(!flags.contains(MappingFlags::W));
     }
 }

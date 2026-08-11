@@ -60,6 +60,6 @@ fdt-parser = { version = "0.4.12" }
 syscalls = { git = "https://github.com/jasonwhite/syscalls.git", default-features = false }
 
 [patch.crates-io]
-# polyhal = { path = "../polyhal/polyhal" }
-# polyhal-boot = { path = "../polyhal/polyhal-boot" }
+polyhal = { path = "../vendor/polyhal-0.4.0" }
+polyhal-boot = { path = "../vendor/polyhal-boot-0.4.0" }
 polyhal-trap = { path = "crates/polyhal-trap" }

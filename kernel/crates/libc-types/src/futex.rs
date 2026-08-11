@@ -4,7 +4,7 @@ use num_enum::TryFromPrimitive;
 /// Futex 操作类型枚举
 ///
 /// MUSL: <https://github.com/bminor/musl/blob/c47ad25ea3b484e10326f933e927c0bc8cded3da/src/internal/futex.h#L4>
-#[derive(Debug, TryFromPrimitive)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, TryFromPrimitive)]
 #[repr(usize)]
 pub enum FutexFlags {
     /// 等待操作，线程阻塞直到被唤醒
@@ -27,6 +27,8 @@ pub enum FutexFlags {
     TrylockPi = 8,
     /// 等待指定的位集合（bitset），类似于 Wait，但支持位掩码
     WaitBitset = 9,
+    /// 唤醒位集合与给定掩码相交的等待者
+    WakeBitset = 10,
 }
 
 /// 标志：表示 futex 是私有的，只在同一进程内使用（性能更好）
@@ -36,3 +38,9 @@ pub const FUTEX_PRIVATE: usize = 128;
 /// 标志：使用系统实时时钟（CLOCK_REALTIME）作为超时基准
 /// 默认 futex 超时使用的是 CLOCK_MONOTONIC，设置此标志改为使用实时时钟
 pub const FUTEX_CLOCK_REALTIME: usize = 256;
+
+/// 从 futex op 中保留命令位，去除 PRIVATE/CLOCK_REALTIME 标志。
+pub const FUTEX_CMD_MASK: usize = !(FUTEX_PRIVATE | FUTEX_CLOCK_REALTIME);
+
+/// 匹配所有 FUTEX_WAIT_BITSET 等待者。
+pub const FUTEX_BITSET_MATCH_ANY: u32 = u32::MAX;

@@ -100,11 +100,18 @@ static uint32_t ext4_dir_csum(struct ext4_inode_ref *inode_ref,
 #endif
 
 bool ext4_dir_csum_verify(struct ext4_inode_ref *inode_ref,
-			      struct ext4_dir_en *dirent)
+			      struct ext4_block *block)
 {
 #ifdef CONFIG_META_CSUM_ENABLE
 	struct ext4_dir_entry_tail *t;
 	struct ext4_sblock *sb = &inode_ref->fs->sb;
+	struct ext4_dir_en *dirent = (void *)block->data;
+	uint32_t generation = ext4_inode_get_generation(inode_ref->inode);
+
+	if (block->buf->dir_csum_valid &&
+	    block->buf->dir_csum_inode == inode_ref->index &&
+	    block->buf->dir_csum_generation == generation)
+		return true;
 
 	/* Compute the checksum only if the filesystem supports it */
 	if (ext4_sb_feature_ro_com(sb, EXT4_FRO_COM_METADATA_CSUM)) {
@@ -118,6 +125,10 @@ bool ext4_dir_csum_verify(struct ext4_inode_ref *inode_ref,
 		uint32_t csum = ext4_dir_csum(inode_ref, dirent, diff);
 		if (t->checksum != to_le32(csum))
 			return false;
+
+		block->buf->dir_csum_inode = inode_ref->index;
+		block->buf->dir_csum_generation = generation;
+		block->buf->dir_csum_valid = true;
 
 	}
 #endif
@@ -386,7 +397,7 @@ int ext4_dir_add_entry(struct ext4_inode_ref *parent, const char *name,
 		if (r != EOK)
 			return r;
 
-		if (!ext4_dir_csum_verify(parent, (void *)block.data)) {
+		if (!ext4_dir_csum_verify(parent, &block)) {
 			ext4_dbg(DEBUG_DIR,
 				 DBG_WARN "Leaf block checksum failed."
 				 "Inode: %" PRIu32", "
@@ -496,7 +507,7 @@ int ext4_dir_find_entry(struct ext4_dir_search_result *result,
 		if (r != EOK)
 			return r;
 
-		if (!ext4_dir_csum_verify(parent, (void *)b.data)) {
+		if (!ext4_dir_csum_verify(parent, &b)) {
 			ext4_dbg(DEBUG_DIR,
 				 DBG_WARN "Leaf block checksum failed."
 				 "Inode: %" PRIu32", "

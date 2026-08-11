@@ -102,10 +102,20 @@ pub fn init() {
 
 pub fn refresh_runtime_mounts() {
     mount_fs(build_devfs(), "/dev");
-    mount_fs(RamFs::new(), "/bin");
+    // Do NOT mount ramfs over /bin: the official contest images have
+    // /bin -> usr/bin as an ext4 symlink.  A ramfs mount shadowing the
+    // symlink breaks every path through /bin/ (bash, awk, ld-linux,
+    // and all busybox applets accessed via the symlink).  The refresh
+    // of busybox applets into /bin is also skipped (see initproc.rs).
+    // mount_fs(RamFs::new(), "/bin");
     mount_fs(RamFs::new(), "/tmp");
     mount_fs(RamFs::new(), "/dev/shm");
-    mount_fs(RamFs::new(), "/etc");
+    // Do NOT mount ramfs over /etc: the official contest images have
+    // /etc/ld.so.cache and /etc/ld.so.conf.d/*.conf which ld.so needs
+    // to locate architecture-specific libraries (e.g.
+    // /lib/riscv64-linux-gnu/libc.so.6).  A ramfs mount shadows these
+    // files, breaking every dynamic ELF that needs libc.
+    // mount_fs(RamFs::new(), "/etc");
     mount_fs(RamFs::new(), "/home");
     mount_fs(RamFs::new(), "/var");
     mount_fs(ProcFS::new(), "/proc");

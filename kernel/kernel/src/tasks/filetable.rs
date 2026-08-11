@@ -44,8 +44,13 @@ impl DerefMut for FileTable {
 }
 
 pub fn rlimits_new() -> Vec<usize> {
-    let mut rlimits = vec![0usize; 8];
-    rlimits[RLIMIT_FSIZE] = usize::MAX;
-    rlimits[RLIMIT_NOFILE] = FILE_MAX;
+    // Linux resource indices: 0=CPU, 1=FSIZE, 2=DATA, 3=STACK, 4=CORE,
+    // 5=RSS, 6=NPROC, 7=NOFILE, 8=MEMLOCK, 9=AS, 10=LOCKS, ...
+    const RLIM_NLIMITS: usize = 16;
+    let mut rlimits = vec![usize::MAX; RLIM_NLIMITS]; // default: RLIM_INFINITY
+    // RLIMIT_STACK — 8 MiB default stack
+    rlimits[3] = 8 * 1024 * 1024;
+    // RLIMIT_NOFILE — file descriptor limit
+    rlimits[7] = FILE_MAX;
     rlimits
 }

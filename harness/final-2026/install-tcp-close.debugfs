@@ -1,0 +1,34 @@
+# debugfs script to inject the TCP close/EOF test into a disposable
+# copy of an official final-2026 image.
+#
+# Host prerequisites (the paths below must exist on the machine where
+# debugfs runs, typically cslab with the repo mounted at /workspace
+# and cross-compiled binaries placed under /artifacts):
+#
+#   /workspace = repository root (contains harness/final-2026/...)
+#   /artifacts = directory with cross-compiled test binaries
+#
+# Architecture selection: replace "tcp-close-test-la" with
+# "tcp-close-test-rv" for RISC-V images, or edit the second 'write'
+# line to point at the correct binary.
+#
+# Usage:
+#   cp /path/to/official-sdcard.img /tmp/tcp-close-test.img
+#   debugfs -w -f harness/final-2026/install-tcp-close.debugfs \
+#       /tmp/tcp-close-test.img
+#   # Never modify the original official image.
+#
+# Verify prerequisites:
+#   test -f /workspace/harness/final-2026/tcp-close-testcode.sh || \
+#       echo "MISSING: testcode script"
+#   test -f /artifacts/tcp-close-test-la || \
+#       echo "MISSING: LA test binary (cross-compile first)"
+#   test -f /artifacts/tcp-close-test-rv || \
+#       echo "MISSING: RV test binary (cross-compile first)"
+
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/tcp-close-test
+write /workspace/harness/final-2026/tcp-close-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/tcp-close-test-la /glibc/tcp-close-test
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/tcp-close-test mode 0100755

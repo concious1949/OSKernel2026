@@ -14,7 +14,8 @@ use libc_types::types::{Stat, StatFS, StatMode, TimeSpec};
 use lwext4_rust::{
     Ext4BlockWrapper, Ext4File, InodeTypes, KernelDevOp,
     bindings::{
-        O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, ext4_fsymlink, ext4_mknod, ext4_readlink,
+        EOK, O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, ext4_dir, ext4_dir_close,
+        ext4_dir_open, ext4_fsymlink, ext4_mknod, ext4_readlink,
     },
 };
 use sync::Mutex;
@@ -22,6 +23,17 @@ use syscalls::Errno;
 use vfscore::{DirEntry, FileSystem, FileType, INodeInterface, VfsResult};
 
 const BLOCK_SIZE: usize = 0x200;
+
+/// Serializes ALL lwext4 entry points. lwext4's own mount lock covers only
+/// the file ops (fopen/fread/fwrite); dir_read/stat/fsync/readlink and the
+/// raw inode paths are unlocked, so concurrent operations from different
+/// tasks race on the shared block cache (LRU eviction, refcounts) and the
+/// block allocator. Kept as defense-in-depth; NOTE (2026-08-10): the lock
+/// was NOT proven to fix the libcore rlib archive corruption — it recurred
+/// on the 12:53Z final run with EXT4_GLOBAL in place (C11 packet). Root
+/// cause OPEN; C11 diagnostics decide the first inconsistent boundary.
+/// The per-file Ext4FileWrapper Mutex cannot cover cross-file sharing.
+static EXT4_GLOBAL: Mutex<()> = Mutex::new(());
 
 pub struct Ext4DiskWrapper {
     block_id: usize,
@@ -96,7 +108,11 @@ impl KernelDevOp for Ext4DiskWrapper {
     }
 
     fn flush(_dev: &mut Self::DevType) -> Result<usize, i32> {
-        todo!()
+        get_blk_device(_dev.blk_id)
+            .ok_or(-1)?
+            .flush()
+            .map_err(|_| -1)?;
+        Ok(0)
     }
 }
 
@@ -133,6 +149,17 @@ impl FileSystem for Ext4FileSystem {
 
     fn name(&self) -> &str {
         "ext4"
+    }
+
+    fn supports_atomic_rename(&self) -> bool {
+        true
+    }
+
+    fn atomic_rename(&self, source: &str, target: &str) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+        let mut root = Ext4File::new("/", InodeTypes::EXT4_DE_DIR);
+        root.file_rename(source, target).map_err(map_ext4_err)?;
+        Ok(())
     }
 }
 
@@ -198,14 +225,22 @@ impl Ext4FileWrapper {
         //Todo ? ../
         //注：lwext4创建文件必须提供文件path的绝对路径
         let file = self.inner.lock();
-        let path = file.get_path();
-        let fpath = String::from(path.to_str().unwrap().trim_end_matches('/')) + "/" + p;
+        let parent = file.get_path();
+        let parent = parent.to_str().unwrap().trim_end_matches('/');
+        // Avoid producing "//component" when parent is the root "/".
+        let fpath = if parent.is_empty() {
+            String::from("/") + p
+        } else {
+            String::from(parent) + "/" + p
+        };
         fpath
     }
 }
 
 impl INodeInterface for Ext4FileWrapper {
     fn readat(&self, offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
+        let _g = EXT4_GLOBAL.lock();
+
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
@@ -213,10 +248,14 @@ impl INodeInterface for Ext4FileWrapper {
         file.file_seek(offset as _, 0).map_err(map_ext4_err)?;
         let rsize = file.file_read(buffer).map_err(map_ext4_err)?;
         let _ = file.file_close();
+        #[cfg(feature = "c11diag")]
+        c11diag::on_read(path, offset, &buffer[..rsize]);
         Ok(rsize)
     }
 
     fn writeat(&self, offset: usize, buffer: &[u8]) -> VfsResult<usize> {
+        let _g = EXT4_GLOBAL.lock();
+
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
@@ -224,10 +263,26 @@ impl INodeInterface for Ext4FileWrapper {
         file.file_seek(offset as _, 0).map_err(map_ext4_err)?;
         let wsize = file.file_write(buffer).map_err(map_ext4_err)?;
         let _ = file.file_close();
+        #[cfg(feature = "c11diag")]
+        c11diag::on_write(path, offset, &buffer[..wsize]);
         Ok(wsize)
     }
 
+    /// fsync/fdatasync: flush the block cache of this file's mount to the
+    /// device, then flush the device's write cache (VIRTIO_BLK_T_FLUSH).
+    /// No fake success — a flush failure surfaces to the caller.
+    fn flush(&self) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+        self.inner.lock().file_cache_flush().map_err(map_ext4_err)?;
+        for dev in devices::get_blk_devices() {
+            dev.flush().map_err(|_| Errno::EIO)?;
+        }
+        Ok(())
+    }
+
     fn mkdir(&self, name: &str) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         log::warn!("mkdir name: {}", name);
         let fpath = self.path_deal_with(name);
         self.inner.lock().dir_mk(&fpath).map_err(map_ext4_err)?;
@@ -243,6 +298,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn symlink(&self, name: &str, src: &str) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         let fpath = self.path_deal_with(name);
         let fpath = fpath.as_str();
         if fpath.is_empty() {
@@ -261,6 +318,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn resolve_link(&self) -> VfsResult<String> {
+        let _g = EXT4_GLOBAL.lock();
+
         let file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
@@ -279,6 +338,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn read_dir(&self) -> VfsResult<Vec<DirEntry>> {
+        let _g = EXT4_GLOBAL.lock();
+
         let iters = self
             .inner
             .lock()
@@ -300,6 +361,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn lookup(&self, name: &str) -> VfsResult<Arc<dyn INodeInterface>> {
+        let _g = EXT4_GLOBAL.lock();
+
         let fpath = self.path_deal_with(name);
         let fpath = fpath.as_str();
         if fpath.is_empty() {
@@ -334,6 +397,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn create(&self, name: &str, ty: FileType) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         let ext4_type = match ty {
             FileType::Directory => InodeTypes::EXT4_DE_DIR,
             FileType::File => InodeTypes::EXT4_DE_REG_FILE,
@@ -367,6 +432,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn truncate(&self, size: usize) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
@@ -378,6 +445,8 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn unlink(&self, name: &str) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         let fpath = self.path_deal_with(name);
         let mut file = self.inner.lock();
         if file.check_inode_exist(&fpath, InodeTypes::EXT4_DE_DIR) {
@@ -391,28 +460,64 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
         let mut file = self.inner.lock();
-        // TODO: 读取其他文件的信息
+
+        // Stable per-filesystem device identity so that glibc ld.so
+        // can distinguish objects across shared-library loads via
+        // the (st_dev, st_ino) pair.  Every file on this filesystem
+        // shares one device number.
+        stat.dev = 1;
+
+        // For regular files, open the inode so that file_desc.inode
+        // carries the real on-disk inode number.  For directories,
+        // symlinks, and special files, keep the old constant inode
+        // for now: glibc ld.so only needs regular-file fstat(2)
+        // identity, and the intermediate walk-component stat(2)
+        // calls are not symlink-detection-critical on this kernel.
         if self.file_type == FileType::File {
             let path = file.get_path();
             let path = path.to_str().unwrap();
             file.file_open(path, O_RDONLY).map_err(map_ext4_err)?;
+            stat.ino = file.file_inode_get() as u64;
+            stat.size = file.file_size();
+            let _ = file.file_close();
+        } else {
+            // ext4_fopen does not provide directory inode identity; obtain it
+            // through an ext4 directory descriptor instead.
+            let path = file.get_path();
+            if let Ok(path) = path.to_str() {
+                let c_path = CString::new(path).expect("CString::new failed");
+                let mut dir: ext4_dir = unsafe { core::mem::zeroed() };
+                if unsafe { ext4_dir_open(&mut dir, c_path.as_ptr()) } == EOK as i32 {
+                    stat.ino = dir.f.inode as u64;
+                    unsafe {
+                        ext4_dir_close(&mut dir);
+                    }
+                }
+            }
+            stat.size = file.file_size();
         }
 
-        stat.ino = 1; // TODO: 获取真正的 INode
-        stat.mode = match file.get_type() {
-            InodeTypes::EXT4_DE_REG_FILE => StatMode::FILE,
-            InodeTypes::EXT4_DE_DIR => StatMode::DIR,
-            InodeTypes::EXT4_DE_BLKDEV => StatMode::BLOCK,
-            InodeTypes::EXT4_DE_FIFO => StatMode::FIFO,
-            InodeTypes::EXT4_DE_SOCK => StatMode::SOCKET,
-            InodeTypes::EXT4_DE_SYMLINK => StatMode::LINK,
-            _ => unreachable!(),
+        let mode = file.file_mode_get().map_err(map_ext4_err)?;
+        // Older images were created while ext4 chmod was a VFS no-op, leaving
+        // only the type bits on newly-created regular files and directories.
+        // Keep their on-disk type and restore the modes those creation paths
+        // requested until chmod persists a real mode below.
+        let mode = if mode & 0o777 == 0 {
+            match self.file_type {
+                FileType::Directory => mode | 0o777,
+                FileType::File => mode | 0o666,
+                _ => mode,
+            }
+        } else {
+            mode
         };
+        stat.mode = StatMode::from_bits_truncate(mode);
         stat.nlink = 1;
         stat.uid = 0;
         stat.gid = 0;
-        stat.size = file.file_size();
         stat.blksize = 512;
         stat.blocks = 0;
         stat.rdev = 0;
@@ -423,11 +528,17 @@ impl INodeInterface for Ext4FileWrapper {
         stat.mtime.nsec = 0;
         stat.mtime.sec = 0;
 
-        if self.file_type == FileType::File {
-            let _ = file.file_close();
-        }
         Ok(())
-        // Err(vfscore::VfsError::NotSupported)
+    }
+
+    fn chmod(&self, mode: StatMode) -> VfsResult<()> {
+        let _g = EXT4_GLOBAL.lock();
+
+        let mut file = self.inner.lock();
+        let type_bits = file.file_mode_get().map_err(map_ext4_err)? & 0o170000;
+        file.file_mode_set(type_bits | (mode.bits() & 0o7777))
+            .map_err(map_ext4_err)?;
+        Ok(())
     }
 
     fn statfs(&self, statfs: &mut StatFS) -> VfsResult<()> {
@@ -450,5 +561,132 @@ impl INodeInterface for Ext4FileWrapper {
         log::warn!("not support utimes for utimes now");
         // Err(vfscore::VfsError::NotSupported)
         Ok(())
+    }
+}
+
+/// C11 diagnostic probes (feature `c11diag` only; NEVER in a candidate).
+/// Behavior-invariant: no locks added, no allocation, rate-bounded prints.
+/// Records full-range write/read hashes for libcore/rlib paths and compares
+/// read-back against the last matching write (FS-level integrity boundary:
+/// if the app reads back exactly what it wrote, the storage stack below the
+/// FS is exonerated and the fault is inside the archive bytes or above).
+#[cfg(feature = "c11diag")]
+mod c11diag {
+    use polyhal::println;
+    use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use devices::utils::fnv1a32;
+
+    const RING: usize = 16384;
+
+    pub struct Rec {
+        pub path: AtomicU64,
+        pub off: AtomicU64,
+        pub len: AtomicU64,
+        pub hash: AtomicU32,
+    }
+
+    static WR: [Rec; RING] = [const {
+        Rec {
+            path: AtomicU64::new(0),
+            off: AtomicU64::new(0),
+            len: AtomicU64::new(0),
+            hash: AtomicU32::new(0),
+        }
+    }; RING];
+
+    static HEAD: AtomicU32 = AtomicU32::new(0);
+    static N_WRITE: AtomicU32 = AtomicU32::new(0);
+    static N_READ: AtomicU32 = AtomicU32::new(0);
+    static N_MISMATCH: AtomicU32 = AtomicU32::new(0);
+    static N_TRUNC: AtomicU32 = AtomicU32::new(0);
+
+    #[inline]
+    fn relevant(path: &str) -> bool {
+        // Final name, the crate filter, rustc's temp naming
+        // ("libcore-<hash>.rlib.tmp" / ".tmpXXXX"), and the whole build
+        // target dir: the archive content is WRITTEN under the temp name
+        // and READ back under the final name after rename — both sides
+        // must be recorded (C11 first boundary). Volume is bounded by the
+        // per-kind print caps and the 16,384-entry compare ring.
+        path.contains("libcore")
+            || path.contains(".rlib")
+            || path.contains("target/riscv64gc-unknown-linux-musl")
+            || path.contains("target/loongarch64-unknown-linux-musl")
+    }
+
+    pub fn on_write(path: &str, offset: usize, buf: &[u8]) {
+        if !relevant(path) {
+            return;
+        }
+        let n = N_WRITE.fetch_add(1, Ordering::Relaxed);
+        if n < 1024 {
+            println!(
+                "[C11F] WRITE p={} o={:#x} l={} h={:08x}",
+                fnv1a32(path.as_bytes()),
+                offset,
+                buf.len(),
+                fnv1a32(buf)
+            );
+        }
+        let idx = HEAD.fetch_add(1, Ordering::Relaxed) as usize % RING;
+        WR[idx].path.store(fnv1a32(path.as_bytes()) as u64, Ordering::Relaxed);
+        WR[idx].off.store(offset as u64, Ordering::Relaxed);
+        WR[idx].len.store(buf.len() as u64, Ordering::Relaxed);
+        WR[idx].hash.store(fnv1a32(buf), Ordering::Relaxed);
+    }
+
+    pub fn on_read(path: &str, offset: usize, buf: &[u8]) {
+        if !relevant(path) {
+            return;
+        }
+        let n = N_READ.fetch_add(1, Ordering::Relaxed);
+        if n < 1024 {
+            println!(
+                "[C11F] READ p={} o={:#x} l={} h={:08x}",
+                fnv1a32(path.as_bytes()),
+                offset,
+                buf.len(),
+                fnv1a32(buf)
+            );
+        }
+        // Compare against the last matching write record.
+        let path_h = fnv1a32(path.as_bytes()) as u64;
+        let hash = fnv1a32(buf);
+        let mut matched = false;
+        for i in 0..RING {
+            let rec = &WR[i];
+            let r_path = rec.path.load(Ordering::Relaxed);
+            if r_path == 0 || r_path != path_h {
+                continue;
+            }
+            let r_off = rec.off.load(Ordering::Relaxed) as usize;
+            let r_len = rec.len.load(Ordering::Relaxed) as usize;
+            if r_off == offset && r_len == buf.len() {
+                matched = true;
+                let r_hash = rec.hash.load(Ordering::Relaxed);
+                if r_hash != hash {
+                    let m = N_MISMATCH.fetch_add(1, Ordering::Relaxed);
+                    println!(
+                        "[C11F] READBACK-MISMATCH p={} o={:#x} l={} h={:08x} recorded={:08x} #{}",
+                        path_h, offset, buf.len(), hash, r_hash, m
+                    );
+                }
+            }
+        }
+        let _ = matched;
+    }
+
+    pub fn on_truncate(path: &str, size: usize) {
+        if !relevant(path) {
+            return;
+        }
+        let n = N_TRUNC.fetch_add(1, Ordering::Relaxed);
+        if n < 1024 {
+            println!(
+                "[C11F] TRUNC p={} s={:#x}",
+                fnv1a32(path.as_bytes()),
+                size
+            );
+        }
     }
 }

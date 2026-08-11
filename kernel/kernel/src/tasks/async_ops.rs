@@ -6,7 +6,7 @@ use syscalls::Errno;
 
 use super::{
     current_user_task,
-    task::{FutexTable, UserTask},
+    task::{FutexTable, FutexWaiter, UserTask},
 };
 
 pub struct WaitPid(pub Arc<UserTask>, pub isize);
@@ -43,25 +43,26 @@ impl Future for WaitSignal {
         if self.0.is_killed() {
             return Poll::Ready(());
         }
-        match self.0.tcb.read().signal.is_empty(None) {
+        // Wake only on an UNMASKED pending signal; the WaitSignal poll
+        // runs before the entry companion, so a mask-less check would
+        // return for a blocked signal.
+        match self
+            .0
+            .tcb
+            .read()
+            .signal
+            .is_empty(Some(self.0.tcb.read().sigmask))
+        {
             false => Poll::Ready(()),
             true => Poll::Pending,
         }
     }
 }
 
-pub fn in_futex(futex_table: Arc<Mutex<FutexTable>>, task_id: usize) -> bool {
-    let futex_table = futex_table.lock();
-    futex_table
-        .values()
-        .find(|x| x.contains(&task_id))
-        .is_some()
-}
-
 fn remove_from_futex(futex_table: &Arc<Mutex<FutexTable>>, task_id: usize) {
     let mut futex_table = futex_table.lock();
     for queue in futex_table.values_mut() {
-        queue.retain(|queued| *queued != task_id);
+        queue.retain(|waiter| waiter.task_id != task_id);
     }
 }
 
@@ -77,9 +78,18 @@ impl Future for WaitFutex {
             return Poll::Ready(Err(Errno::EINTR));
         }
         let signal = task.tcb.read().signal.clone();
-        match in_futex(self.0.clone(), self.1) {
+        // EINTR only for UNMASKED pending signals (POSIX); the futex
+        // poll runs before the entry companion, so a mask-less check
+        // would interrupt the wait for a blocked signal.
+        let sigmask = task.tcb.read().sigmask;
+        let futex_table = self.0.lock();
+        let waiting = futex_table
+            .values()
+            .any(|queue| queue.iter().any(|waiter| waiter.task_id == self.1));
+        drop(futex_table);
+        match waiting {
             true => {
-                if !signal.is_empty(None) {
+                if !signal.is_empty(Some(sigmask)) {
                     remove_from_futex(&self.0, self.1);
                     Poll::Ready(Err(Errno::EINTR))
                 } else {
@@ -88,6 +98,12 @@ impl Future for WaitFutex {
             }
             false => Poll::Ready(Ok(0)),
         }
+    }
+}
+
+impl Drop for WaitFutex {
+    fn drop(&mut self) {
+        remove_from_futex(&self.0, self.1);
     }
 }
 
@@ -112,17 +128,30 @@ impl Future for WaitHandleAbleSignal {
 }
 
 pub fn futex_wake(futex_table: Arc<Mutex<FutexTable>>, uaddr: usize, wake_count: usize) -> usize {
-    let mut futex_table = futex_table.lock();
-    let que_size = futex_table.get_mut(&uaddr).map(|x| x.len()).unwrap_or(0);
-    if que_size == 0 {
-        0
-    } else {
-        let que = futex_table
-            .get_mut(&uaddr)
-            .map(|x| x.drain(..cmp::min(wake_count as usize, que_size)));
+    futex_wake_bitset(futex_table, uaddr, wake_count, u32::MAX)
+}
 
-        que.map(|x| x.count()).unwrap_or(0)
+pub fn futex_wake_bitset(
+    futex_table: Arc<Mutex<FutexTable>>,
+    uaddr: usize,
+    wake_count: usize,
+    wake_bitset: u32,
+) -> usize {
+    let mut futex_table = futex_table.lock();
+    let Some(queue) = futex_table.get_mut(&uaddr) else {
+        return 0;
+    };
+    let mut index = 0;
+    let mut woken = 0;
+    while index < queue.len() && woken < wake_count {
+        if queue[index].bitset & wake_bitset != 0 {
+            queue.remove(index);
+            woken += 1;
+        } else {
+            index += 1;
+        }
     }
+    woken
 }
 
 pub fn futex_requeue(
@@ -134,20 +163,19 @@ pub fn futex_requeue(
 ) -> usize {
     let mut futex_table = futex_table.lock();
 
-    let waked_size = futex_table
-        .get_mut(&uaddr)
-        .map(|x| x.drain(..wake_count as usize).count())
-        .unwrap_or(0);
+    let (waked_size, requeued): (usize, Vec<FutexWaiter>) =
+        if let Some(queue) = futex_table.get_mut(&uaddr) {
+            let wake_len = cmp::min(wake_count, queue.len());
+            let waked_size = queue.drain(..wake_len).count();
+            let requeue_len = cmp::min(reque_count, queue.len());
+            let requeued = queue.drain(..requeue_len).collect();
+            (waked_size, requeued)
+        } else {
+            (0, Vec::new())
+        };
 
-    let reque: Option<Vec<_>> = futex_table
-        .get_mut(&uaddr)
-        .map(|x| x.drain(..reque_count as usize).collect());
-
-    if let Some(reque) = reque {
-        if !futex_table.contains_key(&uaddr2) {
-            futex_table.insert(uaddr2, vec![]);
-        }
-        futex_table.get_mut(&uaddr2).unwrap().extend(reque);
+    if !requeued.is_empty() {
+        futex_table.entry(uaddr2).or_default().extend(requeued);
     }
 
     waked_size

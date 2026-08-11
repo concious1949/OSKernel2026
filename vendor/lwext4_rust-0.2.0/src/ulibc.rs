@@ -3,6 +3,7 @@ use alloc::slice::from_raw_parts_mut;
 use alloc::string::String;
 use core::cmp::min;
 use core::ffi::{c_char, c_int, c_size_t, c_void};
+use core::sync::atomic::{AtomicU16, Ordering};
 
 #[cfg(feature = "print")]
 #[linkage = "weak"]
@@ -81,6 +82,48 @@ struct MemoryControlBlock {
 }
 const CTRL_BLK_SIZE: usize = core::mem::size_of::<MemoryControlBlock>();
 
+// C10c: 4 KiB block-buffer pool (BSS, not heap). The C239 frag storm
+// fragments the 256 MiB heap below the 4 KiB class (~70 MiB free but no
+// contiguous block), so lwext4's per-block 4 KiB allocation in
+// ext4_buf_alloc panicked during write-fallback's open(O_CREAT)
+// (run36zz/za: the 4 KiB block-buffer allocation failure, sysno=56
+// openat flags=0x241 = O_WRONLY|O_CREAT|O_TRUNC). The bcache holds at
+// most CONFIG_BLOCK_DEV_CACHE_SIZE=8 buffers (8 x 4096 data + 8 x
+// ~150 B ext4_buf headers = 16 allocations), so a static 16-slot pool
+// covers all of them and never touches the heap.
+const BLOCK_POOL_SLOTS: usize = 16;
+const BLOCK_POOL_SLOT: usize = 4096 + CTRL_BLK_SIZE;
+const _: () = assert!(BLOCK_POOL_SLOTS <= u16::BITS as usize);
+static mut BLOCK_POOL: [u8; BLOCK_POOL_SLOTS * BLOCK_POOL_SLOT] =
+    [0u8; BLOCK_POOL_SLOTS * BLOCK_POOL_SLOT];
+static BLOCK_POOL_BITMAP: AtomicU16 = AtomicU16::new(0);
+
+/// C10c: take a slot from the static block pool; null when full. The
+/// AcqRel fetch_or orders the slot's bitmap claim before the caller
+/// writes the slot's data.
+fn pool_alloc() -> *mut u8 {
+    for i in 0..BLOCK_POOL_SLOTS {
+        let mask = 1u16 << i;
+        if BLOCK_POOL_BITMAP.fetch_or(mask, Ordering::AcqRel) & mask == 0 {
+            unsafe { return BLOCK_POOL.as_mut_ptr().add(i * BLOCK_POOL_SLOT) }
+        }
+    }
+    core::ptr::null_mut()
+}
+
+/// C10c: slot index if `p` lies inside the block pool.
+fn pool_slot(p: usize) -> Option<usize> {
+    unsafe {
+        let lo = BLOCK_POOL.as_ptr() as usize;
+        let hi = lo + BLOCK_POOL_SLOTS * BLOCK_POOL_SLOT;
+        if p >= lo && p < hi {
+            Some((p - lo) / BLOCK_POOL_SLOT)
+        } else {
+            None
+        }
+    }
+}
+
 /// Allocate size bytes memory and return the memory address.
 #[linkage = "weak"]
 #[no_mangle]
@@ -88,8 +131,15 @@ pub extern "C" fn malloc(size: c_size_t) -> *mut c_void {
     // Allocate `(actual length) + 8`. The lowest 8 Bytes are stored in the actual allocated space size.
     let layout = Layout::from_size_align(size + CTRL_BLK_SIZE, 8).unwrap();
     unsafe {
-        let ptr = alloc(layout);
-        assert!(!ptr.is_null(), "malloc failed");
+        let mut ptr = alloc(layout);
+        if ptr.is_null() && (size as usize) <= 4096 {
+            // C10c: serve block buffers from the static pool instead of
+            // panicking in the fragmented 256 MiB heap.
+            ptr = pool_alloc();
+        }
+        if ptr.is_null() {
+            panic!("malloc failed");
+        }
 
         let ptr = ptr.cast::<MemoryControlBlock>();
         ptr.write(MemoryControlBlock { size });
@@ -103,6 +153,14 @@ pub extern "C" fn malloc(size: c_size_t) -> *mut c_void {
 pub extern "C" fn free(ptr: *mut c_void) {
     if ptr.is_null() {
         warn!("free a null pointer !");
+        return;
+    }
+
+    // C10c: return pool-owned block buffers to the pool. The Release
+    // fetch_and orders the caller's reads of the slot's data before the
+    // bitmap clears the slot for reuse.
+    if let Some(slot) = pool_slot(ptr as usize) {
+        BLOCK_POOL_BITMAP.fetch_and(!(1u16 << slot), Ordering::Release);
         return;
     }
 

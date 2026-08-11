@@ -2,9 +2,31 @@ use crate::bindings::*;
 use alloc::boxed::Box;
 use alloc::ffi::CString;
 use core::ffi::{c_char, c_void};
+use core::hint::spin_loop;
 use core::ptr::null_mut;
 use core::slice::{from_raw_parts, from_raw_parts_mut};
 use core::str;
+use core::sync::atomic::{AtomicBool, Ordering};
+
+static EXT4_MOUNT_LOCKED: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" fn ext4_mount_lock() {
+    while EXT4_MOUNT_LOCKED
+        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        spin_loop();
+    }
+}
+
+unsafe extern "C" fn ext4_mount_unlock() {
+    EXT4_MOUNT_LOCKED.store(false, Ordering::Release);
+}
+
+static EXT4_MOUNT_LOCK: ext4_lock = ext4_lock {
+    lock: Some(ext4_mount_lock),
+    unlock: Some(ext4_mount_unlock),
+};
 
 /// Device block size.
 const EXT4_DEV_BSIZE: u32 = 512;
@@ -227,6 +249,11 @@ impl<K: KernelDevOp> Ext4BlockWrapper<K> {
         let r = ext4_mount(c_name, c_mountpoint, false);
         if r != EOK as i32 {
             error!("ext4_mount: rc = {:?}\n", r);
+            return Err(r);
+        }
+        let r = ext4_mount_setup_locks(c_mountpoint, &EXT4_MOUNT_LOCK);
+        if r != EOK as i32 {
+            error!("ext4_mount_setup_locks: rc = {:?}\n", r);
             return Err(r);
         }
         let r = ext4_recover(c_mountpoint);

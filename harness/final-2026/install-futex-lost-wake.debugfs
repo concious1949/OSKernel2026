@@ -1,0 +1,12 @@
+# futex-lost-wake injection (la).
+# Proven method: the official image ships with a pending ext4 journal
+# (needs_recovery); the guest replays it at mount, REVERTING debugfs writes.
+# Run `e2fsck -fy <img>` on the PRISTINE image copy FIRST (clears the
+# journal), THEN apply this script, then boot. rm + write +
+# set_inode_field after a clean journal; no further e2fsck.
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/futex-lost-wake-test-la
+write /workspace/harness/final-2026/futex-lost-wake-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/futex-lost-wake-test-la /glibc/futex-lost-wake-test-la
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/futex-lost-wake-test-la mode 0100755

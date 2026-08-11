@@ -161,6 +161,35 @@ static const uint32_t crc32c_tab[256] = {
     0x988C474DL, 0x6AE7C44EL, 0xBE2DA0A5L, 0x4C4623A6L, 0x5F16D052L,
     0xAD7D5351L};
 
+static uint32_t crc32c_slice8_tab[7][256];
+static int crc32c_slice8_state;
+
+static void crc32c_slice8_init(void)
+{
+	int state = __atomic_load_n(&crc32c_slice8_state, __ATOMIC_ACQUIRE);
+
+	if (state == 2)
+		return;
+
+	state = 0;
+	if (__atomic_compare_exchange_n(&crc32c_slice8_state, &state, 1, false,
+					__ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		for (uint32_t i = 0; i < 256; ++i) {
+			uint32_t value = crc32c_tab[i];
+
+			for (uint32_t slice = 0; slice < 7; ++slice) {
+				value = crc32c_tab[value & 0xFF] ^ (value >> 8);
+				crc32c_slice8_tab[slice][i] = value;
+			}
+		}
+		__atomic_store_n(&crc32c_slice8_state, 2, __ATOMIC_RELEASE);
+		return;
+	}
+
+	while (__atomic_load_n(&crc32c_slice8_state, __ATOMIC_ACQUIRE) != 2)
+		;
+}
+
 static inline uint32_t crc32(uint32_t crc, const void *buf, uint32_t size,
 			     const uint32_t *tab)
 {
@@ -179,7 +208,39 @@ uint32_t ext4_crc32(uint32_t crc, const void *buf, uint32_t size)
 
 uint32_t ext4_crc32c(uint32_t crc, const void *buf, uint32_t size)
 {
-	return crc32(crc, buf, size, crc32c_tab);
+	const uint8_t *p = (const uint8_t *)buf;
+	/* Process bulk data with eight independent table lookups per iteration. */
+	if (size >= 8)
+		crc32c_slice8_init();
+	while (size >= 8) {
+		uint32_t first = crc ^ (uint32_t)p[0] ^ ((uint32_t)p[1] << 8) ^
+				 ((uint32_t)p[2] << 16) ^ ((uint32_t)p[3] << 24);
+
+		crc = crc32c_slice8_tab[6][first & 0xFF] ^
+		      crc32c_slice8_tab[5][(first >> 8) & 0xFF] ^
+		      crc32c_slice8_tab[4][(first >> 16) & 0xFF] ^
+		      crc32c_slice8_tab[3][first >> 24] ^
+		      crc32c_slice8_tab[2][p[4]] ^
+		      crc32c_slice8_tab[1][p[5]] ^
+		      crc32c_slice8_tab[0][p[6]] ^ crc32c_tab[p[7]];
+		p += 8;
+		size -= 8;
+	}
+	while (size--) {
+		crc = crc32c_tab[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
+	}
+	return crc;
+}
+
+void ext4_crc32c_diagnostic_snapshot(uint64_t *calls, uint64_t *bytes,
+				     uint64_t *short_calls, uint64_t *block_calls,
+				     uint64_t *hw_probe_state)
+{
+	*calls = 0;
+	*bytes = 0;
+	*short_calls = 0;
+	*block_calls = 0;
+	*hw_probe_state = 0;
 }
 
 /**

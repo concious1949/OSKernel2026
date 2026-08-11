@@ -56,6 +56,14 @@ impl<T: NetInterface> TcpServer<T> {
     pub fn remove_client(&self, remote: SocketAddrV4) {
         self.clients.lock().retain(|x| *x.remote.read() != remote)
     }
+
+    fn first_client(&self) -> Result<Arc<TcpConnection<T>>, NetServerError> {
+        self.clients
+            .lock()
+            .first()
+            .cloned()
+            .ok_or(NetServerError::EmptyClient)
+    }
 }
 
 impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
@@ -138,7 +146,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].recv_from()
+            self.first_client()?.recv_from()
         } else {
             Err(NetServerError::Unsupported)
         }
@@ -148,7 +156,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].sendto(data, remote)
+            self.first_client()?.sendto(data, remote)
         } else {
             Err(NetServerError::Unsupported)
         }
@@ -158,7 +166,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].close()
+            self.first_client()?.close()
         } else {
             Err(NetServerError::Unsupported)
         }
@@ -168,7 +176,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].is_closed()
+            self.first_client()?.is_closed()
         } else {
             Ok(false)
         }
@@ -178,7 +186,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].readable()
+            self.first_client()?.readable()
         } else {
             Ok(self.wait_queue.lock().len() > 0)
         }
@@ -188,7 +196,7 @@ impl<T: NetInterface + 'static> SocketInterface for TcpServer<T> {
         let is_client = self.is_client.read().clone();
 
         if is_client {
-            self.clients.lock()[0].get_remote()
+            self.first_client()?.get_remote()
         } else {
             Err(NetServerError::Unsupported)
         }
@@ -234,20 +242,41 @@ impl<T: NetInterface + 'static> TcpConnection<T> {
             || remote.ip().is_unspecified()
             || remote.ip() == self.get_local().unwrap().ip()
         {
-            if buf.len() == 0 {
+            // Deliver FIN to the peer even when there is no payload data.
+            // Without this, close() → send_data(&[], FIN|ACK) returns early
+            // and the peer never learns that the connection is closed.
+            if buf.len() == 0 && !flags.contains(TcpFlags::F) {
                 return;
             }
             if let Some(remote_tcp) = self.server.upgrade().unwrap().get_tcp(&remote.port()) {
-                remote_tcp
-                    .get_client(self.get_local().unwrap())
-                    .map(|x| x.add_data(buf));
-                // send to local data if the target is not accepted.
-                remote_tcp
-                    .wait_queue
-                    .lock()
-                    .iter_mut()
-                    .find(|x| *x.remote.read() == self.get_local().unwrap())
-                    .map(|x| x.add_data(buf));
+                // If this is a FIN with no data, mark the peer as closed
+                // instead of delivering an empty payload.
+                if buf.len() == 0 && flags.contains(TcpFlags::F) {
+                    let peer = SocketAddrV4::new(*remote.ip(), self.get_local().unwrap().port());
+                    let remote_client = remote_tcp.get_client(peer).or_else(|| {
+                        remote_tcp
+                            .wait_queue
+                            .lock()
+                            .iter()
+                            .find(|client| *client.remote.read() == peer)
+                            .cloned()
+                    });
+                    if let Some(remote_client) = remote_client {
+                        *remote_client.remote_closed.write() = true;
+                        remote_client.datas.lock().push_back(Vec::new());
+                    }
+                } else {
+                    remote_tcp
+                        .get_client(self.get_local().unwrap())
+                        .map(|x| x.add_data(buf));
+                    // send to local data if the target is not accepted.
+                    remote_tcp
+                        .wait_queue
+                        .lock()
+                        .iter_mut()
+                        .find(|x| *x.remote.read() == self.get_local().unwrap())
+                        .map(|x| x.add_data(buf));
+                }
             }
             return;
         }
@@ -443,11 +472,16 @@ impl<T: NetInterface + 'static> SocketInterface for TcpConnection<T> {
     }
 
     fn recv_from(&self) -> Result<(Vec<u8>, SocketAddrV4), NetServerError> {
-        self.datas
-            .lock()
-            .pop_front()
-            .map(|x| (x, self.remote.read().clone()))
-            .ok_or(NetServerError::EmptyData)
+        if let Some(data) = self.datas.lock().pop_front() {
+            return Ok((data, self.remote.read().clone()));
+        }
+        // When the remote has closed and the queue is drained, return an
+        // empty vec so that the caller sees EOF (0 bytes) instead of
+        // spinning on EWOULDBLOCK / EmptyData.
+        if *self.remote_closed.read() {
+            return Ok((Vec::new(), self.remote.read().clone()));
+        }
+        Err(NetServerError::EmptyData)
     }
 
     /// this function will be called when just need to sendc some data to the remote.
@@ -471,19 +505,24 @@ impl<T: NetInterface + 'static> SocketInterface for TcpConnection<T> {
             || remote.ip() == self.get_local().unwrap().ip()
         {
             if let Some(remote_tcp) = self.server.upgrade().unwrap().get_tcp(&remote.port()) {
-                let remote_client = remote_tcp
-                    .get_client(SocketAddrV4::new(
-                        remote.ip().clone(),
-                        self.get_local().unwrap().port(),
-                    ))
-                    .unwrap();
-                *remote_client.status.write() = TcpStatus::Closed;
-                *remote_client.remote_closed.write() = true;
-                remote_client.datas.lock().push_back(vec![]);
-                *self.status.write() = TcpStatus::Closed;
-                *self.remote_closed.write() = true;
-                self.datas.lock().push_back(vec![]);
+                let peer = SocketAddrV4::new(*remote.ip(), self.get_local().unwrap().port());
+                let remote_client = remote_tcp.get_client(peer).or_else(|| {
+                    remote_tcp
+                        .wait_queue
+                        .lock()
+                        .iter()
+                        .find(|client| *client.remote.read() == peer)
+                        .cloned()
+                });
+                if let Some(remote_client) = remote_client {
+                    *remote_client.status.write() = TcpStatus::Closed;
+                    *remote_client.remote_closed.write() = true;
+                    remote_client.datas.lock().push_back(vec![]);
+                }
             }
+            *self.status.write() = TcpStatus::Closed;
+            *self.remote_closed.write() = true;
+            self.datas.lock().push_back(vec![]);
             return Ok(());
         }
 

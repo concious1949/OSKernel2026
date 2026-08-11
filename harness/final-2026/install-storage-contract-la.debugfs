@@ -1,0 +1,6 @@
+# C11 storage-contract test injection (la, disposable image only).
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/storage-contract-testcode-la.sh /glibc/buildstorm_testcode.sh
+write /artifacts/storage-contract-test-la /glibc/storage-contract-test-la
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/storage-contract-test-la mode 0100755

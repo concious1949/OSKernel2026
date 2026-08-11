@@ -33,6 +33,13 @@ impl Ext4File {
         self.this_type.clone()
     }
 
+    /// Return the real EXT4 inode number that was populated by the last
+    /// successful `ext4_fopen` call.  Returns 0 when no file has been opened
+    /// on this descriptor yet.
+    pub fn file_inode_get(&self) -> u32 {
+        self.file_desc.inode
+    }
+
     /// File open function.
     ///
     /// |---------------------------------------------------------------|
@@ -170,14 +177,10 @@ impl Ext4File {
     }
 
     pub fn file_seek(&mut self, offset: i64, seek_type: u32) -> Result<usize, i32> {
-        let mut offset = offset;
-        let size = self.file_size() as i64;
-
-        if offset > size {
-            warn!("Seek beyond the end of the file");
-            offset = size;
-        }
-
+        // C11: no clamp to the file size — past-EOF offsets are legal
+        // (SEEK_SET/CUR/END) and the C layer handles sparse extension on
+        // write and the EOF guard on read. Negative results are EINVAL
+        // inside ext4_fseek.
         let r = unsafe { ext4_fseek(&mut self.file_desc, offset, seek_type) };
         if r != EOK as i32 {
             error!("ext4_fseek: rc = {}", r);

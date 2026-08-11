@@ -178,11 +178,11 @@ static inline void ext4_dir_en_set_inode_type(struct ext4_sblock *sb,
 
 /**@brief Verify checksum of a linear directory leaf block
  * @param inode_ref Directory i-node
- * @param dirent    Linear directory leaf block
+ * @param block     Cached linear directory leaf block
  * @return true means the block passed checksum verification
  */
 bool ext4_dir_csum_verify(struct ext4_inode_ref *inode_ref,
-			  struct ext4_dir_en *dirent);
+			  struct ext4_block *block);
 
 /**@brief Initialize directory iterator.
  * Set position to the first valid entry from the required position.

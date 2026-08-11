@@ -3,11 +3,17 @@ name = "ext4fs"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+# C11 diagnostic instrumentation (short-repro runs). NEVER enabled in an
+# official candidate build.
+c11diag = []
+
 [dependencies]
 log = "0.4"
 vfscore = { workspace = true }
 syscalls = { workspace = true }
 sync = { workspace = true }
 devices = { workspace = true }
+polyhal = { workspace = true }
 libc-types = { workspace = true }
 lwext4_rust = { git = "https://github.com/Azure-stars/lwext4_rust.git", default-features = false, rev = "ee5131c" }

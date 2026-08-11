@@ -9,35 +9,45 @@ OS 内核实现赛道作品。
 RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串行执行测试脚本，
 按要求输出测试组 START/END 标记，并通过有证据支撑的内核修复提升评测分数。
 
-仓库与最终版本信息：
+仓库与版本信息：
 
 - GitLab 项目：`T2026104229910571/oskernel2025-x`
-- 最终分支：`main`
-- 最终 OJ 计分内核提交：`31db3800a5bc45446f5b7483195590b73a996a54`
-- 最终分数标签：`oj-1849-clone-burnerquar`
-- 已记录最高 OJ 分数：`1849.97`
+- 初赛计分内核提交：`31db3800a5bc45446f5b7483195590b73a996a54`
+- 初赛分数标签：`oj-1849-clone-burnerquar`
+- 初赛已记录最高 OJ 分数：`1849.97`
+- 决赛开发分支：`codex/final-2026-all-tests`（尚未提交或推送）
 
-`31db380` 之后的 `main` 提交仅用于补齐许可证、项目书、AI 使用声明和证据材料，
-不改变 `kernel/` 源码树。
+`31db380` 是决赛工作的行为基线，不是决赛最终版本。当前决赛工作已经修改
+`kernel/`，并在经来源核验的 QEMU 9.2.1 上通过双架构公开契约代理与聚焦
+回归；但正式测试资产和物理硬件验收仍未完成。不能把初赛分数或代理结果
+表述为决赛成绩。
 
 队伍名称、学校、队员信息以比赛平台登记信息为准，本仓库不重复记录个人信息。
 
 ## 2. 比赛要求覆盖情况
 
-本仓库已按内核实现赛道要求补齐以下内容：
+本仓库当前已完成以下基础内容：
 
 - 根目录提供 `Makefile`。
 - `make all` 生成 `kernel-rv` 和 `kernel-la`。
 - 构建环境面向官方镜像 `zhouzhouyi/os-contest:20260510`。
+- 根目录提供以该镜像为基础的 `Dockerfile`。
 - Rust 工具链固定为官方镜像可用的 `nightly-2025-01-18`。
 - 依赖以源码形式随仓库提交，避免评测时依赖网络下载。
+- `make all` 可在所有隐藏路径均被过滤后重建 Cargo 配置和 vendor checksum；
+  已在断网容器中从源码重建 lwext4 并生成双架构 ELF。
 - 内核支持挂载评测 EXT4 镜像、发现测试脚本、串行执行测试组并输出规定标记。
 - 源码开源协议见根目录 `LICENSE`。
 - 第三方来源和授权说明见 `NOTICE.md`。
 - 技术文档授权声明见 `docs/DOCUMENTATION_LICENSE.md`。
 - AI 工具使用声明见 `docs/AI_USAGE.md`。
+- AI 交互摘要见 `docs/AI_INTERACTION_LOG.md`。
 - 开发过程、验证记录和 OJ 分数记录见 Git 历史、`review_packets/` 和
   `docs/oj-scores.csv`。
+
+尚未完成的比赛门槛包括：正式 `final-2026` 镜像/脚本验收、两类物理硬件、
+至少四次真实决赛提交、仓库公开与提交、进展 PPT、演示视频，以及第 3
+节记录的授权链确认。
 
 ## 3. 基础版本与第三方来源
 
@@ -58,6 +68,11 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 
 其他 Rust 依赖以 `vendor/` 或仓库内源码形式提供，并保留各自上游许可证文件。
 完整来源与授权说明见 `NOTICE.md`。
+
+授权状态仍有未决问题：锁定的 ByteOS 基线没有上游许可证文件或 GitHub license
+metadata，当前仓库无法仅凭来源标注证明复制、修改和再发布权。另因 lwext4 以
+GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼容授权方式。该问题必须由
+队伍/权利人提供证据，不能由 AI 或文档措辞代替授权。
 
 ## 4. 系统结构
 
@@ -114,16 +129,48 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 
 - 根据 OJ 和本地证据识别 75 个结构性零收益 LTP burner 用例。
 - 对这些用例进行精确匹配隔离，减少无得分时间消耗。
-- 最终 `main` 组合 LoongArch clone ABI 修复和 LTP burner 隔离后，在 OJ 取得
+- 初赛 `main` 组合 LoongArch clone ABI 修复和 LTP burner 隔离后，在 OJ 取得
   `1849.97` 分。
+
+### `final-2026` 决赛增量（进行中）
+
+- 修复 ramfs `getdents64` 序列化：非零 inode、ABI 对齐、`d_off`、EOF 游标和
+  `d_type`，使 glibc 能枚举新建目录项。
+- 将 `/proc/uptime` 从固定值改为真实 guest 单调时间，保留评测所需的诚实耗时。
+- 为 BuildStorm 组使用既有的全局长任务上限，避免合理的 65 秒子进程被 30 秒
+  watchdog 提前终止。
+- 让双架构次核进入 executor；修复 LoongArch 次核的 DMW 栈、分页、trap、timer
+  和浮点上下文保存恢复。
+- 将 `/proc/cpuinfo` 和 `sched_getaffinity` 改为报告启动时发现的 CPU 数与真实在线
+  mask，避免 `-smp 8` 下仍伪装单核。
+- 针对缺少跨核 TLB shootdown 的现状，在同一地址空间内共享执行令牌，先保证
+  pthread remap 正确性，同时保留不同进程之间的 SMP 并行。
+- 修复评测过滤隐藏路径后的离线构建，并移除预编译 lwext4 静态库，改为随内核从
+  vendored C 源码构建。
+- 为 lwext4 注册其 mount 级互斥回调，保护共享 bcache 和块设备游标；修复仅在
+  SMP 下出现的跨文件并发卡死，同时保留用户态与不同进程的多核并行。
+- 审计 lwext4 的 35 个加锁入口：将 `ext4_readlink -> ext4_fread` 嵌套加锁改为
+  no-lock 内部实现与公开加锁包装，并修正 `ftruncate`/`removexattr` 两个错误路径
+  的 unlock 问题。构建脚本也在 Cargo 执行时强制重编 vendored C，避免旧 `.a` 掩盖 C 修复。
+- 将 RISC-V 时基从错误的 12.5 MHz 常量改为读取 FDT
+  `/cpus/timebase-frequency`，并按 DTSpec 接受 32/64 位编码、拒绝零值与非法长度；
+  避免少报 20% 时间和放宽 25% 超时。独立 2x2
+  六秒 nanosleep 实测从 7.5031/7.5032 秒恢复为 6.0034/6.0033 秒，四次均正常
+  退出，闭合了诚实时钟红/绿门。
+- 建立并核验双目标 QEMU 9.2.1 runner。当前内核在该版本上完成双架构
+  CAgent 10/10 公开契约、CPU 亲和性、SMP、线程 TLB、uptime、ramfs、EXT4 symlink，
+  以及 LA FP 和 RV 65 秒 watchdog 聚焦门。
+
+上述变更均有聚焦 red/green 复现，并已在 QEMU 9.2.1 上做当前累积回归。
+但公开仓库尚未发布正式脚本、judge 和磁盘镜像，故只属于参考版本代理证据。
 
 ## 6. 验证与分数记录
 
-项目使用三层验证：
+项目使用分层验证：
 
 - 官方镜像内构建验证。
 - 本地/远端 QEMU 加官方形态文件系统镜像运行验证。
-- 人工触发 OJ 提交，以 OJ 结果作为最终分数依据。
+- 人工触发 OJ 提交，以正式评测结果作为对应阶段成绩依据。
 
 主要 OJ 里程碑：
 
@@ -133,9 +180,9 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 | 2026-06-12 | `0fad45e` | 712.20 | busybox、lua、libctest、lmbench、iozone、libcbench 开始得分。 |
 | 2026-06-14 | `3000105` | 1296.20 | 保护分标签 `oj-1296-floor`，后续被超过。 |
 | 2026-06-19 | `e206a19` | 1508.58 | BusyBox / LTP 诚实高分基线，标签 `oj-busybox-bank-20260619`。 |
-| 2026-06-28 | `31db380` | 1849.97 | 最终 `main`：LoongArch clone ABI 修复 + LTP burner 隔离。 |
+| 2026-06-28 | `31db380` | 1849.97 | 初赛高分基线：LoongArch clone ABI 修复 + LTP burner 隔离。 |
 
-详细分数记录见 `docs/oj-scores.csv`。最终阶段关键证据保留在以下 review packets：
+详细初赛分数记录见 `docs/oj-scores.csv`。初赛关键证据保留在以下 review packets：
 
 - `review_packets/2026-06-25-la-watchdog-allocfree.md`
 - `review_packets/2026-06-25-la-budget-burnerquar.md`
@@ -143,33 +190,57 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 - `review_packets/2026-06-28-la-lmbench-latproc-probe.md`
 - `review_packets/2026-06-29-libctest-musl-prefix-truncation.md`
 
+决赛接入、平台要求和构建提交链证据见：
+
+- `PLAN.md`
+- `review_packets/2026-07-18-final-portal-and-submission-audit.md`
+- `review_packets/2026-07-18-smp-ext4-and-riscv-timebase.md`
+- `review_packets/2026-07-18-qemu-9.2.1-runner-audit.md`
+- `review_packets/2026-07-18-qemu-9.2.1-kernel-gates.md`
+- `review_packets/2026-07-18-third-party-license-audit.md`
+- `harness/final-2026/`
+
 ## 7. AI 工具使用
 
 项目开发过程中使用 AI 工具辅助代码草拟、日志分析、调试路径设计、review packet
 整理和最终文档补全。OJ 提交、最终分支晋级和高风险变更取舍由人工确认。
 
-详细声明见 `docs/AI_USAGE.md`。
+详细声明见 `docs/AI_USAGE.md`，阶段性交互与成果摘要见
+`docs/AI_INTERACTION_LOG.md`。
 
 ## 8. 已知限制
 
-- 部分 benchmark 仍受 OJ 镜像中的用户态程序行为、时间校准和未实现内核特性影响。
-- LoongArch LTP 仍存在时序敏感性，最终版本提升了已验证最高分，但未覆盖所有 LTP
-  用例。
-- 网络和实时类 benchmark 的投入优先级低于 basic、BusyBox、libctest 和 LTP。
-- ByteOS 上游锁定提交未提供完整 license 元数据，本仓库已记录精确来源、提交和保留的
-  上游说明。
+- 正式决赛脚本、judge 和磁盘镜像在 2026-07-18 尚未公开；平台承诺于 7 月 19 日
+  傍晚前提供。
+- 官方镜像内置 QEMU 10.0.2；项目另建了经源码签名、DTC commit、固件和
+  断网运行核验的 QEMU 9.2.1 RV/LA runner。正式资产仍需在该 runner 上验收。
+- 只有 QEMU 双架构诊断证据。VisionFive 2/JH7110（平台页面同时误写 FU740）和
+  2K1000LA 均无实机启动/测试证据，现有配置不能视为支持。
+- 当前通过同地址空间串行令牌保证线程页表正确性；真正的跨核 TLB shootdown 仍待实现。
+- `/proc/cpuinfo` 与 `sched_getaffinity` 已在双架构 QEMU 八核验证；实机仍需处理
+  稀疏/禁用 hart，而不能假定 hart ID 恰为 `0..count`。
+- ByteOS 授权链和 lwext4 GPLv2 静态组合的整体授权方式尚未解决。
+- RV uptime 曾有一次脚本首标记前卡住；同一镜像随后 21 次连续通过，未能
+  复现或抓到栈。若再现必须先用已有 GDB 捕获脚本留现场，不做无证据修改。
 
 ## 9. 最终提交检查表
 
-- [x] GitLab `main` 包含最终源码。
-- [x] GitLab 远端仅保留最终 `main` 分支。
+- [ ] GitLab `main` 包含经授权、审查和正式测试的决赛源码。
+- [ ] 决赛阶段至少四次真实、详细的提交记录。
+- [ ] 仓库在阶段截止前公开并以纯 HTTPS URL 提交。
 - [x] 根目录 `Makefile` 可构建双架构内核。
+- [x] 隐藏文件过滤后在断网官方容器完整 `make all`。
+- [x] 第三方 lwext4 从源码随内核构建，不提交预编译归档。
+- [x] 根目录 `Dockerfile` 已在断网、隐藏过滤上下文中构建通过。
 - [x] 根目录 `LICENSE` 已补齐。
-- [x] `NOTICE.md` 已记录 baseline 和第三方来源。
+- [ ] ByteOS 权利人授权和 Apache/GPL 整体授权方式已取得证据并写入 `NOTICE.md`。
+- [x] 93 个 vendored crate 的来源/许可证清单复核完成。
+- [ ] 补齐 15 项缺失许可证正文、2 项无许可证声明以及 ByteOS 权利人证据。
 - [x] 文档 CC BY-SA 4.0 授权声明已补齐。
-- [x] AI 使用声明已补齐。
-- [x] 项目书 / 设计方案汇总已补齐。
-- [x] OJ 分数表已记录最终 `1849.97`。
-- [x] 最终阶段 review packets 已纳入仓库。
+- [x] AI 使用声明和当前阶段交互摘要已补齐。
+- [ ] 项目书、进展 PPT 和演示视频完成最终版并经人工复核。
+- [x] OJ 分数表已记录初赛 `1849.97`。
+- [ ] 正式 CAgent/BuildStorm 双架构全通过，QEMU 9.2.1 与实机证据齐全。
+- [x] QEMU 9.2.1 双架构公开契约代理和当前聚焦门通过。
 
 SPDX-License-Identifier: CC-BY-SA-4.0

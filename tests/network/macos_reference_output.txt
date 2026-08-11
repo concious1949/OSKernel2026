@@ -1,0 +1,77 @@
+=== Socket option + UDP lifecycle reference ===
+=== Expected kernel contract summary ===
+  setsockopt: SO_REUSEADDR=2, SO_SNDBUF=7, SO_RCVBUF=8
+  getsockopt: SO_REUSEADDR=2, SO_SNDBUF=7, SO_RCVBUF=8, SO_ERROR=4
+  setsockopt: TCP_NODELAY=1, TCP_WINDOW_CLAMP=10, TCP_CONGESTION=13
+  getsockopt: TCP_NODELAY=1
+  setsockopt: UDP_CORK=1
+  getsockopt: UDP_CORK=1
+  setsockopt: IP_TOS=1
+  getsockopt: IP_TOS=1
+  bind → close → rebind (same port): must succeed
+  close old + use new: new must survive
+  close new + use old: old must survive
+  bind port=0: must allocate ephemeral port
+--- SOL-level options on TCP fd=3 ---
+  setsockopt(SOL_SOCKET=1, SO_REUSEADDR=2, 1) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_REUSEADDR=2) = -1  val=99  len=4  errno=22 (Invalid argument)
+  setsockopt(SOL_SOCKET=1, SO_SNDBUF=7, 131071) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_SNDBUF=7) = -1  val=99  len=4  errno=22 (Invalid argument)
+  setsockopt(SOL_SOCKET=1, SO_RCVBUF=8, 131071) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_RCVBUF=8) = -1  val=99  len=4  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_ERROR=4) = -1  val=99  len=4  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, optname=0xFFFF) = -1  errno=22 (Invalid argument)
+--- TCP-level options (fd=3) ---
+  setsockopt(IPPROTO_TCP=6, TCP_NODELAY=1, 1) = 0
+  getsockopt(IPPROTO_TCP=6, TCP_NODELAY=1) = 0  val=4  len=4
+  setsockopt(IPPROTO_TCP=6, TCP_WINDOW_CLAMP=10, 65535) = -1  errno=42 (Protocol not available)
+  getsockopt(IPPROTO_TCP=6, TCP_WINDOW_CLAMP=10) = -1  val=99  len=4  errno=42 (Protocol not available)
+  setsockopt(IPPROTO_TCP=6, TCP_CONGESTION=13, "cubic") = -1  errno=42 (Protocol not available)
+  getsockopt(IPPROTO_TCP=6, optname=0xFF) = -1  errno=42 (Protocol not available)
+--- IP-level options on TCP fd=3 ---
+  setsockopt(IPPROTO_IP=0, IP_TOS=1, 0x10) = -1  errno=22 (Invalid argument)
+  getsockopt(IPPROTO_IP=0, IP_TOS=1) = 0  val=0x63  len=0
+--- Unsupported level ---
+  setsockopt(level=0xFF, optname=0) = -1  errno=22 (Invalid argument)
+  getsockopt(level=0xFF, optname=0) = -1  errno=22 (Invalid argument)
+--- SOL-level options on UDP fd=3 ---
+  setsockopt(SOL_SOCKET=1, SO_REUSEADDR=2, 1) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_REUSEADDR=2) = -1  val=99  len=4  errno=22 (Invalid argument)
+  setsockopt(SOL_SOCKET=1, SO_SNDBUF=7, 131071) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_SNDBUF=7) = -1  val=99  len=4  errno=22 (Invalid argument)
+  setsockopt(SOL_SOCKET=1, SO_RCVBUF=8, 131071) = -1  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_RCVBUF=8) = -1  val=99  len=4  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, SO_ERROR=4) = -1  val=99  len=4  errno=22 (Invalid argument)
+  getsockopt(SOL_SOCKET=1, optname=0xFFFF) = -1  errno=22 (Invalid argument)
+--- UDP-level options (fd=3) ---
+  setsockopt(IPPROTO_UDP=17, UDP_CORK=1, 1) = 0
+  getsockopt(IPPROTO_UDP=17, UDP_CORK=1) = 0  val=8192  len=4
+--- IP-level options on UDP fd=3 ---
+  setsockopt(IPPROTO_IP=0, IP_TOS=1, 0x10) = -1  errno=22 (Invalid argument)
+  getsockopt(IPPROTO_IP=0, IP_TOS=1) = 0  val=0x63  len=0
+--- Unsupported level ---
+  setsockopt(level=0xFF, optname=0) = -1  errno=22 (Invalid argument)
+  getsockopt(level=0xFF, optname=0) = -1  errno=22 (Invalid argument)
+=== UDP bind/close/rebind lifecycle ===
+--- Case 1: bind → close → rebind ---
+  bind(fd1, port=5001) = 0
+  close(fd1)
+  bind(fd2, port=5001) = 0
+--- Case 2: double bind without SO_REUSEADDR ---
+  bind(fd1, port=5001) = 0
+  bind(fd2, port=5001) = -1  (expect EADDRINUSE)  errno=48 (Address already in use)
+--- Case 3: double bind with SO_REUSEADDR ---
+  bind(fd1, port=5001, REUSEADDR) = 0
+  bind(fd2, port=5001, REUSEADDR) = -1  errno=48 (Address already in use)
+--- Case 4: close old socket, new socket must survive ---
+  close(fd1) — old socket
+  sendto(fd2) = 5  (must succeed)
+  getsockname(fd2) = 0  port=64691
+--- Case 5: close new socket, old socket must survive ---
+  close(fd2) — new socket
+  sendto(fd1) = 5  (must succeed)
+  getsockname(fd1) = 0  port=5001
+--- Case 6: ephemeral port allocation (port=0) ---
+  bind(fd1, port=0) = 0
+  actual bound port = 57566
+=== All tests complete ===

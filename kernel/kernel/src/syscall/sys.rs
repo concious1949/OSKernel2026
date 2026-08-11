@@ -15,7 +15,8 @@ use vfscore::FileType;
 
 const GRND_NONBLOCK: usize = 0x0001;
 const GRND_RANDOM: usize = 0x0002;
-const GETRANDOM_FLAGS: usize = GRND_NONBLOCK | GRND_RANDOM;
+const GRND_INSECURE: usize = 0x0004;
+const GETRANDOM_FLAGS: usize = GRND_NONBLOCK | GRND_RANDOM | GRND_INSECURE;
 const PRIO_PROCESS: isize = 0;
 const PRIO_PGRP: isize = 1;
 const PRIO_USER: isize = 2;
@@ -63,10 +64,13 @@ impl UserTaskContainer {
         // for linux app compatible
         let sys_name = b"Linux";
         let sys_nodename = b"debian";
-        let sys_release = b"5.10.0-7-riscv64";
-        let sys_version = b"#1 SMP Debian 5.10.40-1 (2021-05-28)";
-        let sys_machine = b"riscv qemu";
         let sys_domain = b"";
+        let (sys_release, sys_version, sys_machine): (&[u8], &[u8], &[u8]) = if cfg!(target_arch = "riscv64") {
+            (b"5.10.0-7-riscv64", b"#1 SMP Debian 5.10.40-1 (2021-05-28)", b"riscv64")
+        } else {
+            (b"5.10.0-7-loongarch64", b"#1 SMP Debian 5.10.40-1 (2021-05-28)", b"loongarch64")
+        };
+        println!("[sys_uname] machine={}", core::str::from_utf8(sys_machine).unwrap_or("?"));
 
         uts_ptr.with_mut(|uts| {
             uts.sysname[..sys_name.len()].copy_from_slice(sys_name);
@@ -79,7 +83,6 @@ impl UserTaskContainer {
         Ok(0)
     }
 
-    /// TODO: FINISH sys_getrlimit
     pub fn sys_prlimit64(
         &self,
         pid: usize,
@@ -91,22 +94,32 @@ impl UserTaskContainer {
             "sys_getrlimit @ pid: {}, resource: {}, new_limit: {}, old_limit: {}",
             pid, resource, new_limit, old_limit
         );
-        match resource {
-            1 | 7 => {
-                if new_limit.is_valid() {
-                    let rlimit = new_limit.read();
-                    self.task.pcb.lock().rlimits[resource] = rlimit.curr;
-                }
-                if old_limit.is_valid() {
-                    old_limit.with_mut(|rlimit| {
-                        rlimit.max = self.task.inner_map(|inner| inner.rlimits[resource]);
-                        rlimit.curr = rlimit.max;
-                    })
-                }
+        // Only allow the calling process (pid == 0).
+        if pid != 0 {
+            // For now we only support querying our own limits.
+            // Other pids return ESRCH until we implement them.
+            if pid != self.tid {
+                return Err(Errno::ESRCH);
             }
-            _ => {
-                warn!("need to finish prlimit64: resource {}", resource)
-            }
+        }
+        // Write back the old limit for EVERY recognised resource so
+        // that userspace (especially glibc during startup) never reads
+        // uninitialised stack garbage.  RLIM_INFINITY is usize::MAX.
+        if old_limit.is_valid() {
+            let val = if resource < self.task.pcb.lock().rlimits.len() {
+                self.task.pcb.lock().rlimits[resource]
+            } else {
+                usize::MAX // RLIM_INFINITY
+            };
+            old_limit.with_mut(|rlimit| {
+                rlimit.max = val;
+                rlimit.curr = val;
+            });
+        }
+        // Allow setting limits for recognised resources.
+        if new_limit.is_valid() && resource < self.task.pcb.lock().rlimits.len() {
+            let rlimit = new_limit.read();
+            self.task.pcb.lock().rlimits[resource] = rlimit.curr;
         }
         Ok(0)
     }
@@ -666,7 +679,12 @@ impl UserTaskContainer {
                 uptime: 1,
                 loads: [0; 3],
                 totalram: 1024 * 1024,
-                freeram: 512 * 1024,
+                // C10c: report the ACTUAL allocatable frames (the bitmap's
+                // free, quarantine-excluded) — the hardcoded 2 GiB stub
+                // made the C239 fragment test size its last round past the
+                // real free and exhaust the frame allocator mid-storm
+                // (run36zi/zj SIGSEGV, `[fault-miss] frames` probe).
+                freeram: runtime::frame::get_free_pages(),
                 sharedram: 0,
                 bufferram: 0,
                 totalswap: 0,

@@ -1,9 +1,12 @@
 use core::ops::Deref;
 
-use alloc::vec::Vec;
+use alloc::{collections::VecDeque, vec::Vec};
 use bit_field::{BitArray, BitField};
 use log::info;
-use polyhal::{consts::VIRT_ADDR_START, pa, pagetable::PAGE_SIZE, PhysAddr};
+use polyhal::{
+    PhysAddr, consts::VIRT_ADDR_START, pa, pagetable::PAGE_SIZE,
+    timer::{get_freq, get_ticks},
+};
 use sync::Mutex;
 
 pub const fn alignup(a: usize, b: usize) -> usize {
@@ -14,26 +17,63 @@ pub const fn aligndown(a: usize, b: usize) -> usize {
     a / b * b
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum FrameReleaseClass {
+    Unknown,
+    UserMap,
+    UserFault,
+    ExecStaging,
+    ReadBounce,
+    Ramfs,
+    SharedMemory,
+    Virtio,
+}
+
 #[derive(Debug)]
 /// 页帧
 ///
 /// 用这个代表一个已经被分配的页表，并且利用 Drop 机制保证页表能够顺利被回收
-pub struct FrameTracker(pub PhysAddr);
+pub struct FrameTracker(pub PhysAddr, FrameReleaseClass);
 
 impl FrameTracker {
     pub const fn new(paddr: PhysAddr) -> Self {
-        Self(paddr)
+        Self(paddr, FrameReleaseClass::Unknown)
+    }
+
+    #[inline]
+    pub fn with_release_class(mut self, class: FrameReleaseClass) -> Self {
+        self.1 = class;
+        self
     }
 
     #[inline]
     pub fn clear(&self) {
         self.0.clear_len(PAGE_SIZE);
     }
+
+    /// Release a private scratch frame whose contents are never made visible.
+    /// General frame ownership must continue through `Drop`, which clears the
+    /// page before returning it to the allocator.
+    pub fn release_without_clear(self) {
+        let paddr = self.0;
+        core::mem::forget(self);
+        FRAME_ALLOCATOR.lock().dealloc(paddr);
+    }
 }
 
 impl Drop for FrameTracker {
     fn drop(&mut self) {
-        self.clear();
+        // User mappings are cleared or fully overwritten at each allocation
+        // site before becoming visible again. Clearing them here repeats that
+        // work on every unmap, COW teardown, and process exit. Keep all other
+        // frame owners on the conservative clear-on-release path.
+        if matches!(
+            self.1,
+            FrameReleaseClass::UserMap | FrameReleaseClass::UserFault
+        ) {
+        } else {
+            self.clear();
+        }
         FRAME_ALLOCATOR.lock().dealloc(self.0);
     }
 }
@@ -51,8 +91,12 @@ impl Deref for FrameTracker {
 /// 利用页帧分布图保存页帧分配器中的空闲内存，并且利用 bitArray 记录页帧使用情况
 pub struct FrameRegionMap {
     bits: Vec<usize>,
+    next_free_word: usize,
     paddr: PhysAddr,
     paddr_end: PhysAddr,
+    /// Released frames remain allocated for long enough that every hart has
+    /// observed the page-table epoch that removed their former mapping.
+    quarantine: VecDeque<(usize, u64)>,
 }
 
 impl FrameRegionMap {
@@ -69,10 +113,21 @@ impl FrameRegionMap {
             bits.set_bit(i, true);
         }
 
+        // C10c: reserve the quarantine deque up front. At process exit the
+        // ~1.5M-frame memset teardown pushes a burst of releases; the
+        // deque's amortized doubling then allocates blocks that the
+        // fragmented 256 MiB heap cannot serve (run37zc: 32768 B at
+        // 2048 slots; run37zd: 1048576 B at 65536 slots with ~70 MiB
+        // free). The 200 ms window at the exit burst rate holds at most
+        // ~16-65K frames under TCG, so 65,536 slots (1 MiB, boot-time
+        // heap) covers it; a push beyond the reservation force-drains the
+        // whole deque instead of growing (run37zd's failure point).
         Self {
             bits,
+            next_free_word: 0,
             paddr: pa!(start_addr),
             paddr_end: pa!(end_addr),
+            quarantine: VecDeque::with_capacity(65536),
         }
     }
 
@@ -108,12 +163,41 @@ impl FrameRegionMap {
         None
     }
 
+    /// Release frames after a 200ms grace period. The stable counter returned
+    /// by `get_ticks` runs at `get_freq`, rather than at the timer IRQ rate.
+    fn flush_quarantine(&mut self) {
+        let now = get_ticks();
+        let window = (get_freq() as u64) / 5;
+        while let Some(&(bit, released_at)) = self.quarantine.front() {
+            if now.saturating_sub(released_at) < window {
+                break;
+            }
+            self.bits[bit / 64].set_bit(bit % 64, false);
+            self.quarantine.pop_front();
+        }
+        if let Some(&(bit, _)) = self.quarantine.front() {
+            self.next_free_word = self.next_free_word.min(bit / 64);
+        }
+    }
+
     /// 申请一个空闲页
     #[inline]
     pub fn alloc(&mut self) -> Option<PhysAddr> {
-        for i in 0..self.bits.len() {
-            if self.bits[i] != usize::MAX {
-                return self.alloc_in_pos(i);
+        self.flush_quarantine();
+        let word_count = self.bits.len();
+        if word_count == 0 {
+            return None;
+        }
+        for offset in 0..word_count {
+            let index = (self.next_free_word + offset) % word_count;
+            if self.bits[index] != usize::MAX {
+                let frame = self.alloc_in_pos(index);
+                if self.bits[index] == usize::MAX {
+                    self.next_free_word = (index + 1) % word_count;
+                } else {
+                    self.next_free_word = index;
+                }
+                return frame;
             }
         }
         None
@@ -124,32 +208,38 @@ impl FrameRegionMap {
     /// pages: usize 要申请的页表数量
     #[allow(unused_assignments)]
     pub fn alloc_much(&mut self, pages: usize) -> Option<Vec<FrameTracker>> {
-        // TODO: alloc more than 64?;
-        // 优化本函数
+        self.flush_quarantine();
         let start_ppn = self.paddr.raw() / PAGE_SIZE;
         let end_ppn = self.paddr_end.raw() / PAGE_SIZE;
         if pages > end_ppn - start_ppn {
             return None;
         }
-        for mut i in 0..(end_ppn - start_ppn - pages + 1) {
-            let mut j = i;
-            loop {
-                if j - i >= pages {
-                    let mut ans = Vec::new();
-                    (i..j).for_each(|x| {
-                        self.bits.set_bit(x, true);
-                        ans.push(FrameTracker::new(pa!((start_ppn + x) * PAGE_SIZE)));
-                    });
-                    return Some(ans);
-                }
+        if pages == 0 {
+            return Some(Vec::new());
+        }
 
-                if self.bits.get_bit(j) {
-                    i = j + 1;
-                    break;
-                }
-
-                j += 1;
+        let mut run_start = 0;
+        let mut run_len = 0;
+        for bit in 0..end_ppn - start_ppn {
+            if self.bits.get_bit(bit) {
+                run_len = 0;
+                continue;
             }
+
+            if run_len == 0 {
+                run_start = bit;
+            }
+            run_len += 1;
+            if run_len != pages {
+                continue;
+            }
+
+            let mut frames = Vec::new();
+            for bit in run_start..run_start + pages {
+                self.bits.set_bit(bit, true);
+                frames.push(FrameTracker::new(pa!((start_ppn + bit) * PAGE_SIZE)));
+            }
+            return Some(frames);
         }
         None
     }
@@ -159,9 +249,25 @@ impl FrameRegionMap {
     /// ppn: PhysPage 要释放的页的地址
     #[inline]
     pub fn dealloc(&mut self, paddr: PhysAddr) {
+        // C10c: drain expired quarantine entries here too — the drain used
+        // to happen only on alloc, so a pure munmap burst (the C239
+        // fragment loop) grew the quarantine VecDeque unbounded (~32 B per
+        // released frame) and leaked the kernel heap (run36u split-diag).
+        self.flush_quarantine();
         let ppn = paddr.raw() / PAGE_SIZE;
         let start_ppn = self.paddr.raw() / PAGE_SIZE;
-        self.bits.set_bit(ppn - start_ppn, false);
+        let bit = ppn - start_ppn;
+        // C10c: never grow the deque — a bulk release (process-exit frame
+        // teardown) beyond the 65,536-slot reservation force-drains it
+        // instead of doubling into the fragmented 256 MiB heap (run37zd:
+        // `allocation of 1048576 bytes failed` on the doubling to 65536).
+        if self.quarantine.len() >= self.quarantine.capacity() {
+            while let Some(&(b, _)) = self.quarantine.front() {
+                self.bits.set_bit(b, false);
+                self.quarantine.pop_front();
+            }
+        }
+        self.quarantine.push_back((bit, get_ticks()));
     }
 }
 
@@ -269,7 +375,7 @@ pub unsafe fn frame_unalloc(paddr: PhysAddr) {
 
 /// 申请一个空闲页表
 pub fn frame_alloc() -> Option<FrameTracker> {
-    FRAME_ALLOCATOR.lock().alloc().map(FrameTracker)
+    FRAME_ALLOCATOR.lock().alloc().map(FrameTracker::new)
 }
 
 /// 申请多个空闲连续页表

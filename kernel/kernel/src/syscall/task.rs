@@ -1,22 +1,32 @@
 use super::SysResult;
 use crate::{
-    syscall::{time::WaitUntilsec, types::signal::SignalUserContext},
-    tasks::{exec::exec_with_process, futex_requeue, futex_wake, UserTask, WaitFutex, WaitPid},
+    syscall::{
+        time::{realtime_now, WaitUntilsec},
+        types::signal::SignalUserContext,
+    },
+    tasks::{
+        exec::exec_with_process, futex_requeue, futex_wake,
+        futex_wake_bitset, FutexWaiter,
+        UserTask, WaitFutex, WaitPid,
+    },
     user::{entry::user_entry, UserTaskContainer},
     utils::useref::UserRef,
 };
-use alloc::{string::ToString, sync::Arc, sync::Weak};
+use alloc::{string::ToString, sync::Arc};
 use executor::{select, thread, tid2task, yield_now, AsyncTask};
 use fs::file::File;
 use libc_types::{
     fcntl::{OpenFlags, AT_FDCWD},
-    futex::FutexFlags,
+    futex::{
+        FutexFlags, FUTEX_BITSET_MATCH_ANY, FUTEX_CLOCK_REALTIME, FUTEX_CMD_MASK,
+    },
     resource::Rusage,
     sched::CloneFlags,
-    signal::SignalNum,
+    signal::{PendingSignalInfo, SignalNum, SI_USER, SIGINFO_BYTES},
     types::{Stat, StatMode, TimeSpec, TimeVal},
 };
 use log::{debug, warn};
+use polyhal::common::get_cpu_num;
 use polyhal::timer::{current_time, get_freq};
 use polyhal::VirtAddr;
 use polyhal_trap::trapframe::TrapFrameArgs;
@@ -139,6 +149,14 @@ impl UserTaskContainer {
             self.task.exit(0);
             return Ok(0);
         }
+        #[cfg(feature = "c11diag")]
+        let diag_tag: u8 = if args.windows(2).any(|w| w[0] == "--crate-name" && w[1] == "core")
+            || args.iter().any(|a| a.contains("--crate-name") && a.contains("core"))
+        {
+            1
+        } else {
+            0
+        };
         let curr_dir = self.task.pcb.lock().curr_dir.clone();
         exec_with_process(
             self.task.clone(),
@@ -147,6 +165,18 @@ impl UserTaskContainer {
             args,
             envp,
         )?;
+        #[cfg(feature = "c11diag")]
+        {
+            crate::diag::set_process_tag(self.task.process_id, diag_tag);
+            crate::diag::log_always(
+                crate::diag::A_EXEC,
+                self.task.process_id,
+                diag_tag as usize,
+                0,
+                0,
+                0,
+            );
+        }
         self.task.before_run();
         Ok(0)
     }
@@ -200,8 +230,8 @@ impl UserTaskContainer {
         }
         new_tcb.exit_signal = sig as u8;
         drop(new_tcb);
-        yield_now().await;
         thread::spawn(new_task.clone(), user_entry());
+        yield_now().await;
         Ok(new_task.task_id)
     }
 
@@ -221,7 +251,6 @@ impl UserTaskContainer {
             "[task {}] sys_wait4 @ pid: {}, status: {}, options: {}",
             self.tid, pid, status, options
         );
-
         // return LinuxError::ECHILD if there has no child process.
         if self.task.inner_map(|inner| inner.children.len()) == 0 {
             return Err(Errno::ECHILD);
@@ -261,7 +290,6 @@ impl UserTaskContainer {
                 .retain(|x| x.task_id != child_task.task_id);
             child_task.release();
             debug!("wait pid: {}", child_task.final_exit_code().unwrap());
-
             if status.is_valid() {
                 status.write((child_task.final_exit_code().unwrap() as i32) << 8);
             }
@@ -387,47 +415,87 @@ impl UserTaskContainer {
         uaddr2: usize,
         value3: usize,
     ) -> SysResult {
-        let op = if op >= 0x80 { op - 0x80 } else { op };
+        let command = op & FUTEX_CMD_MASK;
+        let use_realtime = op & FUTEX_CLOCK_REALTIME != 0;
         debug!(
             "[task {}] sys_futex @ uaddr: {} op: {} value: {:#x}, value2: {:#x}, uaddr2: {:#x} , value3: {:#x}",
             self.tid, uaddr_ptr, op, value, value2, uaddr2, value3
         );
         let uaddr = uaddr_ptr.read();
-        let flags = FutexFlags::try_from(op).map_err(|_| Errno::EINVAL)?;
+        let flags = FutexFlags::try_from(command).map_err(|_| Errno::EINVAL)?;
+        if use_realtime && !matches!(flags, FutexFlags::WaitBitset) {
+            return Err(Errno::EINVAL);
+        }
         debug!(
             "sys_futex @ uaddr: {:#x} flags: {:?} value: {}",
             uaddr, flags, value
         );
 
         match flags {
-            FutexFlags::Wait => {
+            wait @ (FutexFlags::Wait | FutexFlags::WaitBitset) => {
                 if let Some(result) = self.task_killed_result() {
                     return result;
                 }
+                let bitset = if matches!(wait, FutexFlags::WaitBitset) {
+                    let bitset = value3 as u32;
+                    if bitset == 0 {
+                        return Err(Errno::EINVAL);
+                    }
+                    bitset
+                } else {
+                    FUTEX_BITSET_MATCH_ANY
+                };
                 if uaddr == value as _ {
                     let futex_table = self.task.pcb.lock().futex_table.clone();
                     let mut table = futex_table.lock();
+                    // Close the wake-before-register window: the first value
+                    // check happened before taking the waiter-table lock.
+                    // Futex words are 32-bit, including negative values.
+                    if uaddr_ptr.read() != value as i32 {
+                        drop(table);
+                        return Err(Errno::EAGAIN);
+                    }
+                    let waiter = FutexWaiter {
+                        task_id: self.tid,
+                        bitset,
+                    };
                     match table.get_mut(&uaddr_ptr.addr()) {
-                        Some(t) => t.push(self.tid),
+                        Some(t) => t.push(waiter),
                         None => {
-                            table.insert(uaddr_ptr.addr(), vec![self.tid]);
+                            table.insert(uaddr_ptr.addr(), vec![waiter]);
                         }
                     }
                     drop(table);
-                    let wait_func = WaitFutex(futex_table.clone(), self.tid);
                     if value2 != 0 {
-                        let timeout = UserRef::<TimeSpec>::from(value2).read().into();
-                        let res =
-                            match select(wait_func, WaitUntilsec(current_time() + timeout)).await {
-                                executor::Either::Left((res, _)) => res,
-                                executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
-                            };
+                        let wait_func = WaitFutex(futex_table.clone(), self.tid);
+                        let timeout = self.read_user_value(UserRef::<TimeSpec>::from(value2))?;
+                        if timeout.nsec >= 1_000_000_000 {
+                            return Err(Errno::EINVAL);
+                        }
+                        let timeout: core::time::Duration = timeout.into();
+                        let deadline = if matches!(wait, FutexFlags::WaitBitset) {
+                            if use_realtime {
+                                current_time()
+                                    .checked_add(timeout.saturating_sub(realtime_now()))
+                                    .unwrap_or(core::time::Duration::MAX)
+                            } else {
+                                timeout
+                            }
+                        } else {
+                            current_time()
+                                .checked_add(timeout)
+                                .unwrap_or(core::time::Duration::MAX)
+                        };
+                        let res = match select(wait_func, WaitUntilsec(deadline)).await {
+                            executor::Either::Left((res, _)) => res,
+                            executor::Either::Right(_) => Err(Errno::ETIMEDOUT),
+                        };
                         if let Some(result) = self.task_killed_result() {
                             return result;
                         }
                         res
                     } else {
-                        let res = wait_func.await;
+                        let res = WaitFutex(futex_table.clone(), self.tid).await;
                         if let Some(result) = self.task_killed_result() {
                             return result;
                         }
@@ -441,6 +509,17 @@ impl UserTaskContainer {
             FutexFlags::Wake => {
                 let futex_table = self.task.pcb.lock().futex_table.clone();
                 let count = futex_wake(futex_table, uaddr_ptr.addr(), value);
+                yield_now().await;
+                Ok(count)
+            }
+            FutexFlags::WakeBitset => {
+                let wake_bitset = value3 as u32;
+                if wake_bitset == 0 {
+                    return Err(Errno::EINVAL);
+                }
+                let futex_table = self.task.pcb.lock().futex_table.clone();
+                let count =
+                    futex_wake_bitset(futex_table, uaddr_ptr.addr(), value, wake_bitset);
                 yield_now().await;
                 Ok(count)
             }
@@ -480,6 +559,10 @@ impl UserTaskContainer {
         match child {
             Some(child) => {
                 let child_task = child.upgrade().unwrap();
+                // Sender identity for si_pid/si_uid (SI_USER), read before
+                // taking the child's tcb lock.
+                let sender_pid = self.task.process_id as i32;
+                let sender_uid = self.task.pcb.lock().credentials.ruid as i32;
                 let mut child_tcb = child_task.tcb.write();
                 if !child_tcb.signal.has(target_signal) {
                     child_tcb.signal.insert(target_signal);
@@ -488,12 +571,13 @@ impl UserTaskContainer {
                         child_tcb.signal_queue[index] += 1;
                     }
                 }
-                // let signal = child
-                //     .upgrade().unwrap()
-                //     .tcb
-                //     .write()
-                //     .signal
-                //     .add_signal(SignalFlags::from_usize(signum));
+                child_tcb.pending_siginfo = Some(PendingSignalInfo {
+                    signo: target_signal.num() as u8,
+                    code: SI_USER,
+                    addr: 0,
+                    pid: sender_pid,
+                    uid: sender_uid,
+                });
                 Ok(0)
             }
             None => Err(Errno::ECHILD),
@@ -503,7 +587,11 @@ impl UserTaskContainer {
     pub fn sys_sigreturn(&self) -> SysResult {
         debug!("sys_sigreturn @ ");
         let cx_ref = self.task.force_cx_ref();
-        let sig_uctx = UserRef::<SignalUserContext>::from(cx_ref[TrapFrameArgs::SP]);
+        // The rt_sigframe is siginfo_t (SIGINFO_BYTES) followed by the
+        // ucontext; the handler's SP points at the siginfo slot.
+        let sig_uctx = UserRef::<SignalUserContext>::from(
+            cx_ref[TrapFrameArgs::SP] + SIGINFO_BYTES,
+        );
         sig_uctx.with(|ctx| {
             ctx.restore_ctx(cx_ref);
             self.task.tcb.write().sigmask = ctx.sig_mask();
@@ -580,7 +668,17 @@ impl UserTaskContainer {
         if matches!(signal, SignalNum::KILL) {
             user_task.exit_with_signal(signal.num());
         } else {
-            user_task.tcb.write().signal.insert(signal);
+            let sender_pid = self.task.process_id as i32;
+            let sender_uid = self.task.pcb.lock().credentials.ruid as i32;
+            let mut tcb = user_task.tcb.write();
+            tcb.signal.insert(signal);
+            tcb.pending_siginfo = Some(PendingSignalInfo {
+                signo: signal.num() as u8,
+                code: SI_USER,
+                addr: 0,
+                pid: sender_pid,
+                uid: sender_uid,
+            });
         }
         yield_now().await;
 
@@ -589,13 +687,12 @@ impl UserTaskContainer {
 
     pub fn sys_setsid(&self) -> SysResult {
         debug!("[task {}] sys_setsid", self.tid);
-        let parent = self.task.parent.read().clone();
-
-        if let Some(parent) = parent.upgrade() {
-            parent.pcb.lock().children.retain(|x| x.task_id != self.tid);
-            *self.task.parent.write() = Weak::<UserTask>::new();
-        }
-        Ok(0)
+        // Daemons must outlive the short per-command child budget; the group
+        // watchdog and final reaper still bound and clean them.  setsid does
+        // not sever the Linux parent/child relationship, and returns the new
+        // session ID (the caller's process ID).
+        self.task.clear_wall_deadline();
+        Ok(self.tid)
     }
 
     pub fn sys_sched_getaffinity(
@@ -608,7 +705,26 @@ impl UserTaskContainer {
             "[task {}] sys_sched_getaffinity @ pid: {}  cpu_set_size: {}, mask: {:#x?}",
             self.tid, pid, cpu_set_size, mask
         );
-        // TODO:
-        Ok(0)
+        if pid != 0 && tid2task(pid).is_none() {
+            return Err(Errno::ESRCH);
+        }
+        if mask.is_null() {
+            return Err(Errno::EFAULT);
+        }
+
+        let cpu_count = get_cpu_num();
+        let word_bytes = core::mem::size_of::<usize>();
+        let word_bits = usize::BITS as usize;
+        let required_size = cpu_count.div_ceil(word_bits).max(1) * word_bytes;
+        if cpu_set_size < required_size {
+            return Err(Errno::EINVAL);
+        }
+
+        let mut affinity = alloc::vec![0u8; required_size];
+        for cpu in 0..cpu_count {
+            affinity[cpu / 8] |= 1 << (cpu % 8);
+        }
+        self.write_user_bytes(mask, &affinity)?;
+        Ok(required_size)
     }
 }

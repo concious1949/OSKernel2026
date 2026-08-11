@@ -54,3 +54,6 @@ version = "0.3.1"
 const_fn = []
 default = ["use_spin"]
 use_spin = ["spin"]
+
+[dependencies]
+log = "0.4"

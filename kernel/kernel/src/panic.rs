@@ -24,9 +24,10 @@ fn panic_handler(info: &PanicInfo) -> ! {
         hart_id(),
         info.message()
     );
-    // backtrace();
+    // No heap stats here: the heap lock is a plain spin lock and a panic
+    // can fire on the hart that holds it inside alloc/dealloc — re-entering
+    // deadlocks (run36zc).
     println!("!TEST FINISH!");
-    // loop {}
 
     shutdown();
 }

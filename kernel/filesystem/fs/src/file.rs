@@ -9,6 +9,20 @@ use sync::Mutex;
 use syscalls::Errno;
 use vfscore::{DirEntry, FileType, INodeInterface, SeekFrom, VfsResult};
 
+const DIRENT64_NAME_OFFSET: usize = core::mem::offset_of!(Dirent64, name);
+const DIRENT64_ALIGNMENT: usize = core::mem::align_of::<Dirent64>();
+
+fn dirent64_type(file_type: FileType) -> u8 {
+    match file_type {
+        FileType::Fifo => 1,
+        FileType::Directory => 4,
+        FileType::File => 8,
+        FileType::Link => 10,
+        FileType::Socket => 12,
+        FileType::Device => 0,
+    }
+}
+
 pub struct File {
     pub inner: Arc<dyn INodeInterface>,
     path_buf: PathBuf,
@@ -27,19 +41,167 @@ impl Clone for File {
     }
 }
 
+/// Walk a path, following all symlinks for every component.
+/// `depth` tracks global symlink-following depth across recursive calls.
+fn walk(path: &PathBuf, depth: usize) -> VfsResult<Arc<dyn INodeInterface>> {
+    let (de, rel) = get_mounted(path);
+    let mut cur = de.node().clone();
+    let parts: Vec<String> = rel.iter().cloned().collect();
+
+    for (i, name) in parts.iter().enumerate() {
+        cur = cur.lookup(name.as_str())?;
+        // Follow symlink chains at this component.
+        let mut sym_depth = 0usize;
+        loop {
+            if sym_depth + depth >= 8 {
+                return Err(Errno::ELOOP);
+            }
+            let mut stat = Stat::default();
+            if cur.stat(&mut stat).is_err() || FileType::from(stat.mode) != FileType::Link {
+                break;
+            }
+            let Ok(target) = cur.resolve_link() else { break };
+            // Build the remaining path AFTER this symlink component.
+            // Use relative string (no leading /) so PathBuf::join appends
+            // rather than resets.
+            let remaining_str = parts[i + 1..].join("/");
+            let resolved = if target.starts_with('/') {
+                let abs = PathBuf::from(target);
+                if !remaining_str.is_empty() {
+                    walk(&abs.join(&remaining_str), depth + sym_depth + 1)?
+                } else {
+                    walk(&abs, depth + sym_depth + 1)?
+                }
+            } else {
+                let parent = {
+                    let mut p = PathBuf::empty();
+                    for part in parts[..i].iter() {
+                        p = p.join(part);
+                    }
+                    p
+                };
+                let rel_target = parent.join(&target);
+                if !remaining_str.is_empty() {
+                    walk(&rel_target.join(&remaining_str), depth + sym_depth + 1)?
+                } else {
+                    walk(&rel_target, depth + sym_depth + 1)?
+                }
+            };
+            return Ok(resolved);
+        }
+    }
+    Ok(cur)
+}
+
 impl File {
+    fn from_resolved(
+        inner: Arc<dyn INodeInterface>,
+        path_buf: PathBuf,
+        flags: OpenFlags,
+    ) -> VfsResult<Self> {
+        let file = Self {
+            inner,
+            path_buf,
+            offset: Arc::new(Mutex::new(0)),
+            flags: Mutex::new(flags),
+        };
+
+        let access_mode = flags.bits() & OpenFlags::ACCMODE.bits();
+        if flags.contains(OpenFlags::TRUNC)
+            && (access_mode == OpenFlags::WRONLY.bits() || access_mode == OpenFlags::RDWR.bits())
+            && file.file_type()? == FileType::File
+        {
+            file.truncate(0)?;
+        }
+
+        Ok(file)
+    }
+
+    /// Return the final component type without following any symlink.  The
+    /// Candidate 225 rename classifier uses this only to decide whether its
+    /// bounded fast path is safe; callers retain normal path behavior.
+    pub fn final_component_type_no_follow<T: Into<PathBuf>>(path: T) -> VfsResult<FileType> {
+        let path = path.into();
+        let (dentry, relative) = get_mounted(&path);
+        let mut node = dentry.node();
+        let parts: Vec<String> = relative.iter().cloned().collect();
+
+        if let Some((final_name, parents)) = parts.split_last() {
+            for name in parents {
+                node = node.lookup(name)?;
+                let mut stat = Stat::default();
+                node.stat(&mut stat)?;
+                if FileType::from(stat.mode) == FileType::Link {
+                    return Err(Errno::ELOOP);
+                }
+            }
+            node = node.lookup(final_name)?;
+        }
+
+        let mut stat = Stat::default();
+        node.stat(&mut stat)?;
+        Ok(FileType::from(stat.mode))
+    }
+
     pub fn open<T: Into<PathBuf>>(path: T, flags: OpenFlags) -> VfsResult<File> {
+        // O_TMPFILE includes O_DIRECTORY in the Linux ABI.  Treating an
+        // unsupported O_TMPFILE request as an ordinary directory open hands
+        // callers a directory fd where they expect an unnamed regular file.
+        // Return EOPNOTSUPP so libc can use its create-and-unlink fallback.
+        if flags.contains(OpenFlags::TMPFILE) {
+            return Err(Errno::EOPNOTSUPP);
+        }
         let path_buf = path.into();
-        let (de, path) = get_mounted(&path_buf);
+        let (de, rel_path) = get_mounted(&path_buf);
         let mut file = de.node().clone();
 
-        if path.levels() > 0 {
-            for name in path.dir().iter() {
-                file = file.lookup(name)?;
+        if rel_path.levels() > 0 {
+            // Walk intermediate components (all except the last), following symlinks.
+            let parts: Vec<String> = rel_path.iter().cloned().collect();
+            let last = parts.len() - 1;
+            for (i, name) in parts[..last].iter().enumerate() {
+                file = file.lookup(name.as_str())?;
+                // Follow symlink chains at this intermediate component.
+                let mut depth = 0usize;
+                loop {
+                    if depth >= 8 {
+                        return Err(Errno::ELOOP);
+                    }
+                    let mut stat = Stat::default();
+                    if file.stat(&mut stat).is_err()
+                        || FileType::from(stat.mode) != FileType::Link
+                    {
+                        break;
+                    }
+                    let Ok(target) = file.resolve_link() else { break };
+                    // Reconstruct remaining path after this symlink component.
+                    // Use relative string (no leading /) so join appends, not resets.
+                    let remaining_str = parts[i + 1..].join("/");
+                    // Resolve symlink target from the symlink's parent directory.
+                    let parent = {
+                        let mut p = PathBuf::empty();
+                        for part in parts[..i].iter() {
+                            p = p.join(part);
+                        }
+                        p
+                    };
+                    let target_path = if target.starts_with('/') {
+                        PathBuf::from(target)
+                    } else {
+                        parent.join(&target)
+                    };
+                    let resolved = if !remaining_str.is_empty() {
+                        walk(&target_path.join(&remaining_str), 0)?
+                    } else {
+                        walk(&target_path, 0)?
+                    };
+                    return Self::from_resolved(resolved, path_buf, flags);
+                }
             }
 
+            // Handle final component: create if O_CREAT, then look up.
             if flags.contains(OpenFlags::CREAT) {
-                let filename = path.filename();
+                let filename = rel_path.filename();
                 match file.lookup(&filename) {
                     Ok(_) if flags.contains(OpenFlags::EXCL) => return Err(Errno::EEXIST),
                     Ok(_) => {}
@@ -54,15 +216,18 @@ impl File {
                     Err(err) => return Err(err),
                 }
             }
-            file = file.lookup(&path.filename())?;
+            file = file.lookup(&rel_path.filename())?;
+            // Respect O_NOFOLLOW: if the final component is a symlink and
+            // O_NOFOLLOW is set, return ELOOP (matching Linux semantics).
+            if flags.contains(OpenFlags::NOFOLLOW) {
+                let mut stat = Stat::default();
+                if file.stat(&mut stat).is_ok() && FileType::from(stat.mode) == FileType::Link {
+                    return Err(Errno::ELOOP);
+                }
+            }
         }
 
-        Ok(Self {
-            inner: file,
-            path_buf,
-            offset: Arc::new(Mutex::new(0)),
-            flags: Mutex::new(flags),
-        })
+        Self::from_resolved(file, path_buf, flags)
     }
 
     pub fn new_dev(inner: Arc<dyn INodeInterface>) -> Arc<Self> {
@@ -76,20 +241,9 @@ impl File {
 
     /// 打开真正的文件，如果 path 是 link 文件，会打开真正的文件
     pub fn open_link<T: Into<PathBuf>>(path: T, flags: OpenFlags) -> Result<File, Errno> {
-        let mut path = path.into();
-        for _ in 0..8 {
-            let file = Self::open(path.clone(), flags)?;
-            if file.file_type()? != FileType::Link {
-                return Ok(file);
-            }
-            let link = file.resolve_link()?;
-            path = if link.starts_with('/') {
-                PathBuf::from(link)
-            } else {
-                file.path_buf.dir().join(&link)
-            };
-        }
-        Err(Errno::ELOOP)
+        let path = path.into();
+        let resolved = walk(&path, 0)?;
+        Self::from_resolved(resolved, path, flags)
     }
 
     pub fn remove_self(&self) -> VfsResult<()> {
@@ -138,42 +292,49 @@ impl File {
     }
 
     pub fn getdents(&self, buffer: &mut [u8]) -> Result<usize, Errno> {
-        let buf_ptr = buffer.as_mut_ptr() as usize;
-        let len = buffer.len();
-        let mut ptr: usize = buf_ptr;
-        let mut finished = 0;
-        for (i, x) in self
-            .read_dir()?
-            .iter()
-            .enumerate()
-            .skip(*self.offset.lock())
-        {
+        let start_offset = *self.offset.lock();
+        let mut next_offset = start_offset;
+        let mut written = 0;
+        for (i, x) in self.read_dir()?.iter().enumerate().skip(start_offset) {
             let filename = &x.filename;
             let file_bytes = filename.as_bytes();
-            let current_len = size_of::<Dirent64>() + file_bytes.len() + 1;
-            if len - (ptr - buf_ptr) < current_len {
+            let unaligned_len = DIRENT64_NAME_OFFSET
+                .checked_add(file_bytes.len())
+                .and_then(|len| len.checked_add(1))
+                .ok_or(Errno::EINVAL)?;
+            let current_len = unaligned_len
+                .checked_add(DIRENT64_ALIGNMENT - 1)
+                .map(|len| len & !(DIRENT64_ALIGNMENT - 1))
+                .ok_or(Errno::EINVAL)?;
+
+            if current_len > u16::MAX as usize {
+                return Err(Errno::EINVAL);
+            }
+            if buffer.len() - written < current_len {
+                if written == 0 {
+                    return Err(Errno::EINVAL);
+                }
                 break;
             }
 
-            // let dirent = c2rust_ref(ptr as *mut Dirent);
-            let dirent: &mut Dirent64 = unsafe { (ptr as *mut Dirent64).as_mut() }.unwrap();
+            let record = &mut buffer[written..written + current_len];
+            record.fill(0);
+            // Some libc versions, including the image's glibc 2.35, treat a
+            // zero inode as an unused/deleted directory entry.  Emit a
+            // non-zero per-directory cookie until DirEntry exposes real inode
+            // numbers from each backing filesystem.
+            record[0..8].copy_from_slice(&((i + 1) as u64).to_ne_bytes());
+            record[8..16].copy_from_slice(&((i + 1) as i64).to_ne_bytes());
+            record[16..18].copy_from_slice(&(current_len as u16).to_ne_bytes());
+            record[18] = dirent64_type(x.file_type);
+            record[DIRENT64_NAME_OFFSET..DIRENT64_NAME_OFFSET + file_bytes.len()]
+                .copy_from_slice(file_bytes);
 
-            dirent.ino = 0;
-            dirent.off = current_len as i64;
-            dirent.reclen = current_len as u16;
-
-            dirent.ftype = 0; // 0 ftype is file
-
-            let buffer = unsafe {
-                core::slice::from_raw_parts_mut(dirent.name.as_mut_ptr(), file_bytes.len() + 1)
-            };
-            buffer[..file_bytes.len()].copy_from_slice(file_bytes);
-            buffer[file_bytes.len()] = b'\0';
-            ptr += current_len;
-            finished = i + 1;
+            written += current_len;
+            next_offset = i + 1;
         }
-        *self.offset.lock() = finished;
-        Ok(ptr - buf_ptr)
+        *self.offset.lock() = next_offset;
+        Ok(written)
     }
 }
 
@@ -266,7 +427,15 @@ impl File {
     }
 
     pub fn poll(&self, events: PollEvent) -> Result<PollEvent, Errno> {
-        self.inner.poll(events)
+        match self.inner.poll(events.clone()) {
+            Ok(revents) => Ok(revents),
+            Err(Errno::EPERM)
+                if matches!(self.file_type(), Ok(FileType::File | FileType::Directory)) =>
+            {
+                Ok(events)
+            }
+            Err(err) => Err(err),
+        }
     }
 }
 
@@ -290,15 +459,33 @@ impl File {
             .inspect(|x| *self.offset.lock() += x)
     }
 
+    /// POSIX O_APPEND: every write lands at the current end of the file,
+    /// never at the stored offset (which a fresh open initialises to 0 —
+    /// without this, `open(O_APPEND); write()` overwrites the file head).
+    /// Regular files only. The caller must hold the shared offset lock so
+    /// concurrent appenders serialize on the file size.
+    fn append_offset(&self, stored: usize) -> Result<usize, Errno> {
+        if self.flags.lock().contains(OpenFlags::APPEND)
+            && self.file_type()? == FileType::File
+        {
+            let mut stat = Stat::default();
+            self.inner.stat(&mut stat)?;
+            Ok(stat.size as usize)
+        } else {
+            Ok(stored)
+        }
+    }
+
     pub fn write(&self, buffer: &[u8]) -> Result<usize, Errno> {
         self.check_writeable()?;
         if buffer.is_empty() {
             return Ok(0);
         }
-        let offset = *self.offset.lock();
-        self.inner
-            .writeat(offset, buffer)
-            .inspect(|x| *self.offset.lock() += x)
+        let mut offset = self.offset.lock();
+        let at = self.append_offset(*offset)?;
+        let written = self.inner.writeat(at, buffer)?;
+        *offset = at + written;
+        Ok(written)
     }
 
     pub async fn async_read(&self, buffer: &mut [u8]) -> Result<usize, Errno> {
@@ -312,9 +499,19 @@ impl File {
     }
 
     pub async fn async_write(&self, buffer: &[u8]) -> Result<usize, Errno> {
-        // self.check_writeable()?;
+        self.check_writeable()?;
         if buffer.is_empty() {
             return Ok(0);
+        }
+        // Regular-file writes are immediately ready.  Keep the shared open-file
+        // offset locked through write completion so cloned descriptors cannot
+        // select and advance the same offset concurrently.
+        if self.file_type()? == FileType::File {
+            let mut offset = self.offset.lock();
+            let at = self.append_offset(*offset)?;
+            let written = self.inner.writeat(at, buffer)?;
+            *offset = at + written;
+            return Ok(written);
         }
         let offset = *self.offset.lock();
         if self.flags.lock().contains(OpenFlags::NONBLOCK) {
@@ -334,11 +531,115 @@ impl File {
             SeekFrom::CURRENT(off) => offset as isize + off,
             SeekFrom::END(off) => stat.size as isize + off,
         };
+        // POSIX: a negative resulting offset is EINVAL (a seek past the
+        // start of the file is not valid); past-EOF offsets are legal.
         if new_off < 0 {
-            new_off = 0;
+            return Err(Errno::EINVAL);
         }
-        // assert!(new_off >= 0);
         *self.offset.lock() = new_off as _;
         Ok(new_off as _)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
+    struct MockRegularInode {
+        size: Mutex<usize>,
+        truncate_error: Option<Errno>,
+        truncate_calls: AtomicUsize,
+    }
+
+    impl MockRegularInode {
+        fn new(size: usize, truncate_error: Option<Errno>) -> Self {
+            Self {
+                size: Mutex::new(size),
+                truncate_error,
+                truncate_calls: AtomicUsize::new(0),
+            }
+        }
+
+        fn size(&self) -> usize {
+            *self.size.lock()
+        }
+    }
+
+    impl INodeInterface for MockRegularInode {
+        fn truncate(&self, size: usize) -> VfsResult<()> {
+            self.truncate_calls.fetch_add(1, Ordering::SeqCst);
+            if let Some(err) = self.truncate_error {
+                return Err(err);
+            }
+            *self.size.lock() = size;
+            Ok(())
+        }
+
+        fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+            stat.mode = StatMode::FILE;
+            stat.size = self.size() as _;
+            Ok(())
+        }
+    }
+
+    fn finalize(mock: Arc<MockRegularInode>, flags: OpenFlags) -> VfsResult<File> {
+        File::from_resolved(mock, PathBuf::from("/candidate-224"), flags)
+    }
+
+    #[test]
+    fn wronly_trunc_empties_existing_regular_file() {
+        let mock = Arc::new(MockRegularInode::new(4096, None));
+
+        finalize(mock.clone(), OpenFlags::WRONLY | OpenFlags::TRUNC).unwrap();
+
+        assert_eq!(mock.size(), 0);
+        assert_eq!(mock.truncate_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn rdwr_creat_trunc_empties_regular_file() {
+        let mock = Arc::new(MockRegularInode::new(4096, None));
+
+        finalize(
+            mock.clone(),
+            OpenFlags::RDWR | OpenFlags::CREAT | OpenFlags::TRUNC,
+        )
+        .unwrap();
+
+        assert_eq!(mock.size(), 0);
+        assert_eq!(mock.truncate_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn regular_file_without_trunc_keeps_size() {
+        let mock = Arc::new(MockRegularInode::new(4096, None));
+
+        finalize(mock.clone(), OpenFlags::WRONLY).unwrap();
+
+        assert_eq!(mock.size(), 4096);
+        assert_eq!(mock.truncate_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn rdonly_trunc_does_not_truncate() {
+        let mock = Arc::new(MockRegularInode::new(4096, None));
+
+        finalize(mock.clone(), OpenFlags::RDONLY | OpenFlags::TRUNC).unwrap();
+
+        assert_eq!(mock.size(), 4096);
+        assert_eq!(mock.truncate_calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn truncate_error_aborts_open_without_being_swallowed() {
+        let mock = Arc::new(MockRegularInode::new(4096, Some(Errno::EIO)));
+
+        match finalize(mock.clone(), OpenFlags::WRONLY | OpenFlags::TRUNC) {
+            Err(err) => assert_eq!(err, Errno::EIO),
+            Ok(_) => panic!("truncate failure unexpectedly produced a File"),
+        }
+        assert_eq!(mock.size(), 4096);
+        assert_eq!(mock.truncate_calls.load(Ordering::SeqCst), 1);
     }
 }

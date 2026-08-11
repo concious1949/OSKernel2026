@@ -139,21 +139,25 @@ impl<T: NetInterface + 'static> SocketInterface for UdpServer<T> {
         match self.server.upgrade() {
             Some(net_server) => {
                 let mut inner = self.inner.lock();
-                // check whether the target port was already assigned.
-                if net_server.udp_is_used(local.port()) {
+                let mut udp_map = net_server.udp_map.lock();
+
+                // If this socket was previously bound, remove the old entry.
+                if inner.local.port() != 0 {
+                    udp_map.remove(&inner.local.port());
+                }
+
+                // Check whether the target port is already in use.
+                if udp_map.contains_key(&local.port()) {
                     return Err(NetServerError::PortWasUsed);
                 }
-                // check whether the udp server was binded. if binded then drop the port.
-                if let Some(_) = net_server.get_udp(&inner.local.port()) {
-                    net_server.remote_udp(&inner.local.port());
-                }
+
                 if local.port() == 0 {
-                    local.set_port(net_server.alloc_udp_port());
+                    local.set_port(net_server.alloc_udp_port_locked(&udp_map));
                 }
                 if local.ip().is_loopback() || local.ip().is_unspecified() {
                     local.set_ip(net_server.local_ip);
                 }
-                net_server.udp_map.lock().insert(local.port(), self.clone());
+                udp_map.insert(local.port(), self.clone());
                 inner.local = local;
                 Ok(())
             }
@@ -165,9 +169,18 @@ impl<T: NetInterface + 'static> SocketInterface for UdpServer<T> {
         match self.server.upgrade() {
             Some(net_server) => {
                 let inner = self.inner.lock();
-                // check whether the target port was already assigned.
-                if let Some(_) = net_server.get_udp(&inner.local.port()) {
-                    net_server.remote_udp(&inner.local.port());
+                let port = inner.local.port();
+                // Only remove the binding if this socket is still the one in the map.
+                // This prevents Socket A's drop from removing Socket B's binding
+                // when SO_REUSEADDR allows multiple binds to the same port.
+                if let Some(existing) = net_server.get_udp(&port) {
+                    // Compare pointer: only remove if we are the same Arc allocation
+                    if core::ptr::eq(
+                        self as *const UdpServer<T>,
+                        Arc::as_ptr(&existing),
+                    ) {
+                        net_server.remote_udp(&port);
+                    }
                 }
                 Ok(())
             }

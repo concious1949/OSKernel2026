@@ -31,7 +31,7 @@ const REAPER_EXIT_CODE: usize = 137;
 const WATCHDOG_EXIT_CODE: usize = 124;
 const LTP_CASE_LIMIT_OVERRIDE: &str = "/.ltp_case_limit";
 
-const GROUP_ORDER: [&str; 12] = [
+const GROUP_ORDER: [&str; 13] = [
     "basic",
     "busybox",
     "lua",
@@ -44,14 +44,9 @@ const GROUP_ORDER: [&str; 12] = [
     "iperf",
     "netperf",
     "ltp",
+    "buildstorm",
 ];
 
-const SKIPPED_MARKER_GROUPS: [&str; 4] = [
-    "libctest-glibc",
-    "unixbench",
-    "cyclictest-glibc",
-    "cyclictest-musl",
-];
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
 const BUSYBOX_APPLETS: [&str; 58] = [
     "[", "ash", "awk", "basename", "cal", "cat", "chmod", "chown", "clear", "cmp", "cp", "cut",
@@ -168,7 +163,7 @@ async fn command_in_dir(
         return CommandResult::NotFound;
     };
     let file_path = work_dir.join(filename);
-    match File::open(file_path, OpenFlags::RDONLY) {
+    match File::open_link(file_path, OpenFlags::RDONLY) {
         Ok(_) => {
             info!("exec: {}", filename);
             let mut args_extend = vec![filename];
@@ -183,14 +178,12 @@ async fn command_in_dir(
             } else {
                 format!("PATH={}:/:/bin:/usr/bin", work_dir.path())
             };
-            let lib_env = if work_dir.path() == "/glibc" || work_dir.path().starts_with("/glibc/") {
-                String::from("LD_LIBRARY_PATH=/glibc/lib:./lib")
-            } else if work_dir.path() == "/musl" || work_dir.path().starts_with("/musl/") {
-                String::from("LD_LIBRARY_PATH=/musl/lib:./lib")
-            } else {
-                String::from("LD_LIBRARY_PATH=./lib")
-            };
-            let mut envs = vec![path_env.as_str(), lib_env.as_str()];
+            // Inject LD_LIBRARY_PATH so ld.so can find shared libraries
+            // in the architecture-specific directory.  The official image
+            // places libc.so.6 and libtinfo.so.6 under
+            // /lib/riscv64-linux-gnu (or /lib/loongarch64-linux-gnu for LA).
+            // Without this, ld.so misses libc.so.6 entirely.
+            let mut envs = vec![path_env.as_str(), "LD_LIBRARY_PATH=/lib:/usr/lib"];
             if watchdog_name == "ltp-glibc" || watchdog_name == "ltp-musl" {
                 envs.push("KCONFIG_PATH=/proc/config");
             }
@@ -207,6 +200,8 @@ async fn command_in_dir(
             let started = current_time();
             let group_deadline = current_time() + group_budget;
             let mut next_heartbeat = current_time() + Duration::from_secs(30);
+            #[cfg(feature = "stallprobe")]
+            let mut heartbeat_count: u64 = 0;
             let result = loop {
                 if user_task
                     .as_ref()
@@ -236,6 +231,12 @@ async fn command_in_dir(
                         watchdog_name,
                         elapsed.as_secs()
                     );
+                    #[cfg(feature = "stallprobe")]
+                    {
+                        crate::stallprobe::note_heartbeat(elapsed.as_secs());
+                        crate::stallprobe::heartbeat_dump(elapsed.as_secs(), heartbeat_count);
+                        heartbeat_count += 1;
+                    }
                     next_heartbeat = now + Duration::from_secs(30);
                 }
                 yield_now().await;
@@ -246,8 +247,8 @@ async fn command_in_dir(
             //     .await
             //     .expect("can't wait a pid");
         }
-        Err(_) => {
-            println!("unknown command: {}", cmd);
+        Err(e) => {
+            println!("unknown command: {} (err={:?})", cmd, e);
             CommandResult::NotFound
         }
     }
@@ -256,30 +257,24 @@ async fn command_in_dir(
 async fn script_command(script: &TestScript) -> CommandResult {
     let work_dir = script.work_dir.clone();
     prepare_group_rootfs(&work_dir, true);
-    let script_path = script.path.as_str();
-    let cmd = String::from("busybox sh ") + script_path;
-    match command_in_dir(
-        work_dir.clone(),
-        &cmd,
+    // Execute the script directly so the kernel's #! shebang handler
+    // invokes the correct interpreter (e.g. /bin/bash for CAgent,
+    // /bin/sh for BuildStorm) instead of forcing everything through
+    // busybox sh.
+    //
+    // Pass the full script path.  command_in_dir uses File::open which
+    // handles absolute paths correctly (join with work_dir is a no-op
+    // for absolute paths).  The kernel's exec also handles absolute
+    // paths without double-prefixing.
+    let script_path = script.path.clone();
+    command_in_dir(
+        work_dir,
+        &script_path,
         &script.marker_group,
         group_budget(&script.group, &script.marker_group),
         task_budget(&script.group, &script.marker_group),
     )
     .await
-    {
-        CommandResult::NotFound => {
-            let fallback = String::from("/busybox sh ") + script_path;
-            command_in_dir(
-                work_dir,
-                &fallback,
-                &script.marker_group,
-                group_budget(&script.group, &script.marker_group),
-                task_budget(&script.group, &script.marker_group),
-            )
-            .await
-        }
-        result => result,
-    }
 }
 
 fn prepare_ltp_rootfs(work_dir: &PathBuf) {
@@ -376,35 +371,81 @@ fn ltp_case_quarantined(name: &str) -> bool {
 fn zero_yield_budget_burner(name: &str) -> bool {
     matches!(
         name,
-        "accept01" | "accept4_01" | "cgroup_fj_proc" | "cgroup_regression_3_1.sh"
-            | "cgroup_regression_3_2.sh" | "cgroup_regression_5_1.sh"
-            | "cgroup_regression_5_2.sh" | "cgroup_regression_6_1.sh"
-            | "cgroup_regression_6_2.sh" | "cgroup_regression_fork_processes"
-            | "clock_gettime01" | "clock_nanosleep01" | "cpuctl_fj_cpu-hog"
-            | "cpuhotplug01.sh" | "cpuhotplug02.sh" | "cpuhotplug03.sh"
-            | "cpuhotplug04.sh" | "cpuhotplug05.sh" | "cpuhotplug06.sh"
-            | "cpuhotplug07.sh" | "cpuhotplug_do_disk_write_loop"
-            | "cpuhotplug_do_spin_loop" | "cpuset_base_ops_testset.sh"
-            | "cpuset_exclusive_test.sh" | "cpuset_funcs.sh"
-            | "cpuset_hierarchy_test.sh" | "cpuset_hotplug_test.sh"
-            | "cpuset_inherit_testset.sh" | "cpuset_load_balance_test.sh"
-            | "cpuset_mem_hog" | "cpuset_memory_pressure_testset.sh"
-            | "cpuset_memory_spread_testset.sh" | "cpuset_memory_test"
-            | "cpuset_memory_testset.sh" | "cpuset_sched_domains_test.sh"
-            | "cpuset_syscall_testset.sh" | "dio_read" | "dio_sparse"
-            | "dio_truncate" | "dirtyc0w_shmem" | "dns-stress01-rmt.sh"
-            | "dns-stress02-rmt.sh" | "dns-stress-lib.sh" | "dns-stress.sh"
-            | "doio" | "epoll-ltp" | "epoll_pwait01" | "epoll_pwait03"
-            | "force_erase.sh" | "fork14" | "fork_exec_loop"
-            | "fs_racer_dir_test.sh" | "fs_racer_file_list.sh"
-            | "ftp-download-stress01-rmt.sh" | "ftp-download-stress02-rmt.sh"
-            | "ftp-download-stress.sh" | "ftp-upload-stress01-rmt.sh"
-            | "ftp-upload-stress02-rmt.sh" | "ftp-upload-stress.sh"
-            | "ftrace_lib.sh" | "ftrace_regression01.sh" | "ftrace_regression02.sh"
-            | "ftrace_stress_test.sh" | "hackbench" | "http-stress01-rmt.sh"
-            | "http-stress02-rmt.sh" | "http-stress.sh" | "kill10" | "kill12"
-            | "leapsec01" | "lock_torture.sh" | "mc_cmds.sh" | "mc_commo.sh"
-            | "mc_member.sh" | "mc_opts.sh"
+        "accept01"
+            | "accept4_01"
+            | "cgroup_fj_proc"
+            | "cgroup_regression_3_1.sh"
+            | "cgroup_regression_3_2.sh"
+            | "cgroup_regression_5_1.sh"
+            | "cgroup_regression_5_2.sh"
+            | "cgroup_regression_6_1.sh"
+            | "cgroup_regression_6_2.sh"
+            | "cgroup_regression_fork_processes"
+            | "clock_gettime01"
+            | "clock_nanosleep01"
+            | "cpuctl_fj_cpu-hog"
+            | "cpuhotplug01.sh"
+            | "cpuhotplug02.sh"
+            | "cpuhotplug03.sh"
+            | "cpuhotplug04.sh"
+            | "cpuhotplug05.sh"
+            | "cpuhotplug06.sh"
+            | "cpuhotplug07.sh"
+            | "cpuhotplug_do_disk_write_loop"
+            | "cpuhotplug_do_spin_loop"
+            | "cpuset_base_ops_testset.sh"
+            | "cpuset_exclusive_test.sh"
+            | "cpuset_funcs.sh"
+            | "cpuset_hierarchy_test.sh"
+            | "cpuset_hotplug_test.sh"
+            | "cpuset_inherit_testset.sh"
+            | "cpuset_load_balance_test.sh"
+            | "cpuset_mem_hog"
+            | "cpuset_memory_pressure_testset.sh"
+            | "cpuset_memory_spread_testset.sh"
+            | "cpuset_memory_test"
+            | "cpuset_memory_testset.sh"
+            | "cpuset_sched_domains_test.sh"
+            | "cpuset_syscall_testset.sh"
+            | "dio_read"
+            | "dio_sparse"
+            | "dio_truncate"
+            | "dirtyc0w_shmem"
+            | "dns-stress01-rmt.sh"
+            | "dns-stress02-rmt.sh"
+            | "dns-stress-lib.sh"
+            | "dns-stress.sh"
+            | "doio"
+            | "epoll-ltp"
+            | "epoll_pwait01"
+            | "epoll_pwait03"
+            | "force_erase.sh"
+            | "fork14"
+            | "fork_exec_loop"
+            | "fs_racer_dir_test.sh"
+            | "fs_racer_file_list.sh"
+            | "ftp-download-stress01-rmt.sh"
+            | "ftp-download-stress02-rmt.sh"
+            | "ftp-download-stress.sh"
+            | "ftp-upload-stress01-rmt.sh"
+            | "ftp-upload-stress02-rmt.sh"
+            | "ftp-upload-stress.sh"
+            | "ftrace_lib.sh"
+            | "ftrace_regression01.sh"
+            | "ftrace_regression02.sh"
+            | "ftrace_stress_test.sh"
+            | "hackbench"
+            | "http-stress01-rmt.sh"
+            | "http-stress02-rmt.sh"
+            | "http-stress.sh"
+            | "kill10"
+            | "kill12"
+            | "leapsec01"
+            | "lock_torture.sh"
+            | "mc_cmds.sh"
+            | "mc_commo.sh"
+            | "mc_member.sh"
+            | "mc_opts.sh"
     )
 }
 
@@ -516,6 +557,7 @@ fn prepare_group_rootfs(work_dir: &PathBuf, clean_tmp: bool) {
     }
     seed_etc_identity_files();
     refresh_busybox_applets(work_dir);
+    refresh_lmbench_helper(work_dir);
 }
 
 fn seed_etc_identity_files() {
@@ -564,23 +606,46 @@ fn clear_dir(path: &str) {
     }
 }
 
-fn refresh_busybox_applets(work_dir: &PathBuf) {
-    let Some(busybox) = find_busybox(work_dir) else {
+fn refresh_busybox_applets(_work_dir: &PathBuf) {
+    // SKIP: the official contest images already have a complete /usr/bin
+    // directory.  Mutating it through the /bin -> usr/bin symlink with
+    // remove+link is unsafe because:
+    // 1. File::open("/bin", DIRECTORY) returns the SYMLINK inode (the VFS
+    //    does not follow symlinks for the final path component in open()),
+    //    so remove/link operate on the symlink rather than /usr/bin.
+    // 2. ext4fs does not implement link (default EPERM), so the hard-link
+    //    approach cannot work on the official ext4 root.
+    // 3. The remove calls can delete real binaries from /usr/bin when they
+    //    do land on the resolved directory.
+    // The busybox applets are already available through direct paths and
+    // the shebang handler resolves interpreter paths correctly.
+}
+
+fn refresh_lmbench_helper(work_dir: &PathBuf) {
+    let source_path = work_dir.join("lmbench_all").path();
+    if File::open_link(source_path.as_str(), OpenFlags::RDONLY).is_err() {
         return;
-    };
-    let Ok(bin) = File::open("/bin", OpenFlags::DIRECTORY) else {
-        return;
-    };
-    let Ok(source) = File::open_link(busybox, OpenFlags::RDONLY) else {
-        return;
-    };
-    let source = source.get_bare_file();
-    let _ = bin.remove("busybox");
-    let _ = bin.link("busybox", source.clone());
-    for applet in BUSYBOX_APPLETS {
-        let _ = bin.remove(applet);
-        let _ = bin.link(applet, source.clone());
     }
+
+    for path in [
+        "/code",
+        "/code/lmbench_src",
+        "/code/lmbench_src/bin",
+        "/code/lmbench_src/bin/build",
+    ] {
+        if File::open(path, OpenFlags::DIRECTORY | OpenFlags::CREAT).is_err() {
+            return;
+        }
+    }
+
+    let Ok(build_dir) = File::open("/code/lmbench_src/bin/build", OpenFlags::DIRECTORY) else {
+        return;
+    };
+    let _ = build_dir.remove("lmbench_all");
+    // The contest image's root is EXT4, whose VFS adapter does not implement
+    // cross-filesystem hard links.  A runtime symlink preserves the official
+    // helper's absolute path while selecting the active libc's binary.
+    let _ = build_dir.symlink("lmbench_all", source_path.as_str());
 }
 
 fn find_busybox(work_dir: &PathBuf) -> Option<String> {
@@ -738,31 +803,33 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
         "busybox-glibc" | "busybox-musl" => 120,
         "lua-glibc" | "lua-musl" => 60,
         "libctest-musl" => 600,
-        "libcbench-glibc" => 60,
-        "libcbench-musl" => 600,
-        "iozone-glibc" => 180,
-        "iozone-musl" => 240,
+        "libcbench-glibc" | "libcbench-musl" => 90,
+        "iozone-glibc" | "iozone-musl" => 420,
         "lmbench-glibc" => 540,
         "lmbench-musl" => 540,
         "cyclictest-glibc" => 90,
         "cyclictest-musl" => 90,
+        "unixbench-glibc" | "unixbench-musl" => 900,
         "iperf-glibc" => 240,
         "iperf-musl" => 180,
         "netperf-glibc" => 60,
         "netperf-musl" => 240,
         "ltp-glibc" | "ltp-musl" => global_deadline_secs(),
+        "buildstorm" | "buildstorm-glibc" => global_deadline_secs(),
         _ => match group {
             "basic" => 180,
             "busybox" => 120,
             "lua" => 60,
             "libctest" => 600,
-            "libcbench" => 600,
-            "iozone" => 240,
+            "libcbench" => 90,
+            "iozone" => 420,
             "lmbench" => 540,
             "cyclictest" => 180,
+            "unixbench" => 900,
             "iperf" => 240,
             "netperf" => 240,
             "ltp" => global_deadline_secs(),
+            "buildstorm" => global_deadline_secs(),
             _ => 60,
         },
     };
@@ -772,6 +839,7 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
 fn task_budget(group: &str, marker_group: &str) -> Duration {
     let secs = match group {
         "ltp" => 15,
+        "buildstorm" => global_deadline_secs(),
         "libctest" => 20,
         "busybox" => 60,
         "lua" => 10,
@@ -791,12 +859,6 @@ fn task_budget(group: &str, marker_group: &str) -> Duration {
     Duration::from_secs(secs)
 }
 
-fn skip_script(script: &TestScript) -> bool {
-    SKIPPED_MARKER_GROUPS
-        .iter()
-        .any(|skipped| *skipped == script.marker_group || *skipped == script.group)
-}
-
 fn sort_test_scripts(scripts: &mut [TestScript]) {
     scripts.sort_by(|left, right| {
         group_rank(&left.group)
@@ -807,14 +869,6 @@ fn sort_test_scripts(scripts: &mut [TestScript]) {
 }
 
 async fn run_test_script(script: &TestScript) {
-    if skip_script(script) {
-        println!(
-            "initproc watchdog: group {} skipped by profile-A",
-            script.marker_group
-        );
-        return;
-    }
-
     if script.group == "ltp" {
         let started = current_time();
         let result = run_ltp_cases(script).await;
@@ -935,6 +989,92 @@ async fn run_test_script(script: &TestScript) {
 
 pub async fn initproc() {
     println!("start kernel tasks");
+
+    // === Focused probe: real dynamic-linker execution ===
+    // The old BASH_ECHO/LODER_ECHO probes were false positives — they only
+    // checked that File::open succeeded through symlinks, not that the
+    // dynamic linker can actually map and run bash/rustc.
+    //
+    // These probes execute real processes so that mmap, MAP_FIXED, and
+    // page-fault paths are exercised against the actual dynamic ELF images.
+    // Each probe gets a 60 s group budget and 30 s task budget.
+    // Diagnostic-only probes are excluded from the official test path. The
+    // official groups exercise these binaries without adding startup state.
+    /*
+    {
+        // Enable loader tracing by creating the marker file.
+        let _ = File::open("/.loader_trace", OpenFlags::CREAT | OpenFlags::RDWR);
+
+        let probe_budget = Duration::from_secs(60);
+        let task_budget = Duration::from_secs(30);
+        let work_dir = PathBuf::from("/");
+
+        // 1. ld-linux --list: exercises shared-library discovery and mmap
+        //    without executing main().  Catches ELF/TLS and mmap bugs early.
+        #[cfg(target_arch = "riscv64")]
+        let ld_list = command_in_dir(
+            work_dir.clone(),
+            "/usr/lib/ld-linux-riscv64-lp64d.so.1 --list /usr/bin/bash",
+            "dl-probe-list",
+            probe_budget,
+            task_budget,
+        )
+        .await;
+        #[cfg(target_arch = "loongarch64")]
+        let ld_list = command_in_dir(
+            work_dir.clone(),
+            "/usr/lib64/ld-linux-loongarch-lp64d.so.1 --list /usr/bin/bash",
+            "dl-probe-list",
+            probe_budget,
+            task_budget,
+        )
+        .await;
+        #[cfg(not(any(target_arch = "riscv64", target_arch = "loongarch64")))]
+        let ld_list = CommandResult::NotFound;
+        let ld_status = match ld_list {
+            CommandResult::Exited(0) => "OK",
+            CommandResult::Exited(_) => "FAIL",
+            _ => "FAIL",
+        };
+        println!("LD_LIST status={}", ld_status);
+
+        // 2. bash -c echo: exercises the full exec→ld.so→libc→bash→libtinfo
+        //    chain.  A GLIBC version error here (wrongly attributed to
+        //    libtinfo.so.6) signals an mmap/MAP_FIXED content mix-up.
+        let bash_echo = command_in_dir(
+            work_dir.clone(),
+            "/usr/bin/bash -c 'echo BASH_RUNTIME_OK'",
+            "dl-probe-bash",
+            probe_budget,
+            task_budget,
+        )
+        .await;
+        let bash_status = match bash_echo {
+            CommandResult::Exited(0) => "OK",
+            CommandResult::Exited(_) => "FAIL",
+            _ => "FAIL",
+        };
+        println!("BASH_RUNTIME status={}", bash_status);
+
+        // 3. rustc --version: exercises the full rustc toolchain with
+        //    libgcc_s.so.1.  A version error wrongly attributed to
+        //    libgcc_s.so.1 (instead of libc.so.6) signals map mix-up.
+        let rustc_ver = command_in_dir(
+            work_dir.clone(),
+            "/root/.cargo/bin/rustc --version",
+            "dl-probe-rustc",
+            probe_budget,
+            task_budget,
+        )
+        .await;
+        let rustc_status = match rustc_ver {
+            CommandResult::Exited(0) => "OK",
+            CommandResult::Exited(_) => "FAIL",
+            _ => "FAIL",
+        };
+        println!("RUSTC_VERSION status={}", rustc_status);
+    }
+    */
     // command("./runtest.exe -w entry-dynamic.exe argv").await;
     // command("./entry-dynamic.exe argv").await;
     // command("busybox echo run time-test").await;

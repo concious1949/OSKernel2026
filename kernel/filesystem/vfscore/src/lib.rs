@@ -54,6 +54,18 @@ pub struct DirEntry {
 pub trait FileSystem: Send + Sync {
     fn root_dir(&self) -> Arc<dyn INodeInterface>;
     fn name(&self) -> &str;
+
+    /// Whether this filesystem can atomically rename two paths in one mount.
+    fn supports_atomic_rename(&self) -> bool {
+        false
+    }
+
+    /// Rename mount-relative paths atomically when `supports_atomic_rename`
+    /// returns true.
+    fn atomic_rename(&self, _source: &str, _target: &str) -> VfsResult<()> {
+        Err(Errno::ENOSYS)
+    }
+
     fn flush(&self) -> VfsResult<()> {
         Ok(())
     }

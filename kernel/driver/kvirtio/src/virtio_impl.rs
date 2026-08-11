@@ -1,6 +1,9 @@
 use alloc::vec::Vec;
 use core::ptr::NonNull;
-use devices::{frame_alloc_much, utils::virt_to_phys, FrameTracker, Mutex, VIRT_ADDR_START};
+use devices::{
+    frame_alloc_much, utils::virt_to_phys, FrameReleaseClass, FrameTracker, Mutex,
+    VIRT_ADDR_START,
+};
 use log::trace;
 use virtio_drivers::{BufferDirection, Hal, PhysAddr};
 
@@ -10,7 +13,11 @@ pub struct HalImpl;
 
 unsafe impl Hal for HalImpl {
     fn dma_alloc(pages: usize, _direction: BufferDirection) -> (PhysAddr, NonNull<u8>) {
-        let trackers = frame_alloc_much(pages).expect("can't alloc page in virtio");
+        let trackers = frame_alloc_much(pages)
+            .expect("can't alloc page in virtio")
+            .into_iter()
+            .map(|frame| frame.with_release_class(FrameReleaseClass::Virtio))
+            .collect::<Vec<_>>();
         let paddr = trackers[0].0;
         let vaddr = NonNull::new(paddr.get_mut_ptr()).unwrap();
         trace!("alloc DMA: paddr={:#x}, pages={:?}", paddr.raw(), trackers);

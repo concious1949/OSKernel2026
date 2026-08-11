@@ -11,7 +11,11 @@ impl PTE {
 
     #[inline]
     pub const fn flags(&self) -> PTEFlags {
-        PTEFlags::from_bits_truncate(self.0)
+        // On LoongArch, bits 12+ contain the physical page frame number.
+        // Only bits 0-11 are actual flags. Bit 12 (NX) overlaps with PFN
+        // bit 0 in the hardware, but for the software flags representation
+        // we only want the true flag bits.
+        PTEFlags::from_bits_truncate(self.0 & 0xFFF)
     }
 
     #[inline]
@@ -41,11 +45,9 @@ impl From<MappingFlags> for PTEFlags {
         if value.contains(MappingFlags::W) {
             flags |= PTEFlags::W | PTEFlags::D;
         }
-
-        // if !value.contains(MappingFlags::X) {
-        //     flags |= PTEFlags::NX;
-        // }
-
+        // Don't set NX — leave bit 12 clear so pages are executable.
+        // On LoongArch, bit 12 overlaps with PFN[0]; the hardware uses
+        // it as NX for leaf entries.  We rely on NX=0 (executable).
         if value.contains(MappingFlags::U) {
             flags |= PTEFlags::PLV_USER;
         }
@@ -64,9 +66,10 @@ impl From<PTEFlags> for MappingFlags {
             flags |= MappingFlags::D;
         }
 
-        // if !self.contains(PTEFlags::NX) {
-        //     flags |= MappingFlags::X;
-        // }
+        // NX=0 means executable on LoongArch
+        if !val.contains(PTEFlags::NX) {
+            flags |= MappingFlags::X;
+        }
 
         if val.contains(PTEFlags::PLV_USER) {
             flags |= MappingFlags::U;
@@ -139,6 +142,14 @@ impl PageTable {
 
 /// TLB operations
 impl TLB {
+    /// Flush all user translations for the current address space.
+    #[inline]
+    pub fn flush_user() {
+        unsafe {
+            core::arch::asm!("dbar 0; invtlb 0x03, $r0, $r0");
+        }
+    }
+
     /// flush the TLB entry by VirtualAddress
     /// just use it directly
     ///

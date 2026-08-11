@@ -1,0 +1,6 @@
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/thread-tlb-repro-rv
+write /workspace/harness/final-2026/thread-tlb-repro-rv.sh /glibc/buildstorm_testcode.sh
+write /artifacts/thread-tlb-repro-rv /glibc/thread-tlb-repro-rv
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/thread-tlb-repro-rv mode 0100755

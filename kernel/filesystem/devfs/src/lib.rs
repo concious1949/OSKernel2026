@@ -1,5 +1,8 @@
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 extern crate alloc;
 extern crate log;
 
@@ -13,11 +16,41 @@ mod null;
 mod rtc;
 mod sdx;
 mod shm;
+#[cfg(not(test))]
 mod tty;
 mod urandom;
 mod zero;
 
-pub use {sdx::Sdx, tty::Tty};
+pub use sdx::Sdx;
+#[cfg(not(test))]
+pub use tty::Tty;
+
+#[cfg(test)]
+struct Tty;
+
+#[cfg(test)]
+impl Tty {
+    fn new() -> Self {
+        Self
+    }
+}
+
+#[cfg(test)]
+impl INodeInterface for Tty {
+    fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+        stat.dev = 0;
+        stat.ino = 1;
+        stat.mode = StatMode::CHAR;
+        stat.nlink = 1;
+        stat.uid = 0;
+        stat.gid = 0;
+        stat.size = 0;
+        stat.blksize = 512;
+        stat.blocks = 0;
+        stat.rdev = 0x500;
+        Ok(())
+    }
+}
 
 pub struct DevFS {
     root_dir: Arc<DevDir>,

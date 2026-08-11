@@ -1,0 +1,12 @@
+# wait4-concurrent injection (rv).
+# Proven method: the official image ships with a pending ext4 journal
+# (needs_recovery); the guest replays it at mount, REVERTING debugfs writes.
+# Run `e2fsck -fy <img>` on the PRISTINE image copy FIRST (clears the
+# journal), THEN apply this script, then boot. rm + write +
+# set_inode_field after a clean journal; no further e2fsck.
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/wait4-concurrent-test-rv
+write /workspace/harness/final-2026/wait4-concurrent-testcode-rv.sh /glibc/buildstorm_testcode.sh
+write /artifacts/wait4-concurrent-test-rv /glibc/wait4-concurrent-test-rv
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/wait4-concurrent-test-rv mode 0100755

@@ -91,6 +91,13 @@ struct ext4_buf {
 	/**@brief   Whether or not buffer is on dirty list.*/
 	bool on_dirty_list;
 
+	/** True after this buffer passed a directory checksum for the owner below. */
+	bool dir_csum_valid;
+
+	/** Directory inode identity used for the cached checksum validation. */
+	uint32_t dir_csum_inode;
+	uint32_t dir_csum_generation;
+
 	/**@brief   LBA tree node*/
 	RB_ENTRY(ext4_buf) lba_node;
 
@@ -174,11 +181,13 @@ enum bcache_state_bits {
 	(((buf)->flags & (1 << (b))) >> (b))
 
 static inline void ext4_bcache_set_dirty(struct ext4_buf *buf) {
+	buf->dir_csum_valid = false;
 	ext4_bcache_set_flag(buf, BC_UPTODATE);
 	ext4_bcache_set_flag(buf, BC_DIRTY);
 }
 
 static inline void ext4_bcache_clear_dirty(struct ext4_buf *buf) {
+	buf->dir_csum_valid = false;
 	ext4_bcache_clear_flag(buf, BC_UPTODATE);
 	ext4_bcache_clear_flag(buf, BC_DIRTY);
 }

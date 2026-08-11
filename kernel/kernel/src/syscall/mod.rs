@@ -10,7 +10,8 @@ pub mod types;
 
 use alloc::{string::String, vec::Vec};
 use core::mem::{size_of, MaybeUninit};
-use libc_types::fcntl::OpenFlags;
+use core::sync::atomic::Ordering;
+use devices::PAGE_SIZE;
 #[cfg(target_arch = "x86_64")]
 use libc_types::fcntl::AT_FDCWD;
 use polyhal::{MappingFlags, VirtAddr};
@@ -25,6 +26,7 @@ use crate::{user::UserTaskContainer, utils::useref::UserRef};
 type SysResult = Result<usize, Errno>;
 
 static UNSUPPORTED_SYSCALLS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
 const MAX_USER_CSTR_LEN: usize = 4096;
 
 fn ensure_user_mapping(flags: MappingFlags) -> Result<(), Errno> {
@@ -49,26 +51,46 @@ fn unsupported_keyring_syscall() -> SysResult {
 }
 
 impl UserTaskContainer {
+    fn copy_from_user(&self, addr: usize, bytes: &mut [u8]) -> Result<(), Errno> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if addr == 0 || addr.checked_add(bytes.len()).is_none() {
+            return Err(Errno::EFAULT);
+        }
+
+        let mut copied = 0usize;
+        while copied < bytes.len() {
+            if self.task.exit_code().is_some() {
+                return Err(Errno::EINTR);
+            }
+            let vaddr = VirtAddr::from(addr + copied);
+            let page = vaddr.floor();
+            let page_offset = vaddr.raw() - page.raw();
+            let chunk_len = core::cmp::min(PAGE_SIZE - page_offset, bytes.len() - copied);
+            let paddr = match self.task.page_table.translate(page) {
+                Some((paddr, flags)) => {
+                    ensure_user_mapping(flags)?;
+                    paddr
+                }
+                None => self.task.resolve_user_read(page)?,
+            };
+            bytes[copied..copied + chunk_len]
+                .copy_from_slice((paddr + page_offset).slice_with_len(chunk_len));
+            copied += chunk_len;
+        }
+        Ok(())
+    }
+
     pub(super) fn read_user_value<T: Copy + 'static>(&self, ptr: UserRef<T>) -> Result<T, Errno> {
         if ptr.is_null() {
             return Err(Errno::EFAULT);
         }
         let mut value = MaybeUninit::<T>::uninit();
-        let dst = value.as_mut_ptr() as *mut u8;
-        for offset in 0..size_of::<T>() {
-            if self.task.exit_code().is_some() {
-                return Err(Errno::EINTR);
-            }
-            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
-                return Err(Errno::EFAULT);
-            };
-            ensure_user_mapping(flags)?;
-            let byte = unsafe { paddr.get_ptr::<u8>().read() };
-            unsafe {
-                dst.add(offset).write(byte);
-            }
-        }
+        let dst = unsafe {
+            core::slice::from_raw_parts_mut(value.as_mut_ptr() as *mut u8, size_of::<T>())
+        };
+        self.copy_from_user(ptr.addr(), dst)?;
         Ok(unsafe { value.assume_init() })
     }
 
@@ -77,45 +99,49 @@ impl UserTaskContainer {
         ptr: UserRef<T>,
         value: &T,
     ) -> Result<(), Errno> {
-        let src = value as *const T as *const u8;
-        for offset in 0..size_of::<T>() {
+        let bytes =
+            unsafe { core::slice::from_raw_parts(value as *const T as *const u8, size_of::<T>()) };
+        self.copy_to_user(ptr.addr(), bytes)
+    }
+
+    fn copy_to_user(&self, addr: usize, bytes: &[u8]) -> Result<(), Errno> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if addr == 0 || addr.checked_add(bytes.len()).is_none() {
+            return Err(Errno::EFAULT);
+        }
+
+        let mut copied = 0usize;
+        while copied < bytes.len() {
             if self.task.exit_code().is_some() {
                 return Err(Errno::EINTR);
             }
-            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
-                return Err(Errno::EFAULT);
+            let vaddr = VirtAddr::from(addr + copied);
+            let page = vaddr.floor();
+            let page_offset = vaddr.raw() - page.raw();
+            let chunk_len = core::cmp::min(PAGE_SIZE - page_offset, bytes.len() - copied);
+            let paddr = match self.task.page_table.translate(page) {
+                Some((paddr, flags)) => {
+                    ensure_user_mapping(flags)?;
+                    if flags.contains(MappingFlags::W) {
+                        paddr
+                    } else {
+                        self.task.resolve_cow_write(page)?
+                    }
+                }
+                None => self.task.resolve_cow_write(page)?,
             };
-            ensure_user_mapping(flags)?;
-            if !flags.contains(MappingFlags::W) {
-                return Err(Errno::EFAULT);
-            }
-            let byte = unsafe { src.add(offset).read() };
-            unsafe {
-                paddr.get_mut_ptr::<u8>().write(byte);
-            }
+            (paddr + page_offset)
+                .slice_mut_with_len(chunk_len)
+                .copy_from_slice(&bytes[copied..copied + chunk_len]);
+            copied += chunk_len;
         }
         Ok(())
     }
 
     pub(super) fn write_user_bytes(&self, ptr: UserRef<u8>, bytes: &[u8]) -> Result<(), Errno> {
-        for (offset, byte) in bytes.iter().enumerate() {
-            if self.task.exit_code().is_some() {
-                return Err(Errno::EINTR);
-            }
-            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
-                return Err(Errno::EFAULT);
-            };
-            ensure_user_mapping(flags)?;
-            if !flags.contains(MappingFlags::W) {
-                return Err(Errno::EFAULT);
-            }
-            unsafe {
-                paddr.get_mut_ptr::<u8>().write(*byte);
-            }
-        }
-        Ok(())
+        self.copy_to_user(ptr.addr(), bytes)
     }
 
     pub(super) fn read_user_cstr_bounded(&self, ptr: UserRef<i8>) -> Result<String, Errno> {
@@ -132,15 +158,9 @@ impl UserTaskContainer {
         }
         let mut bytes = Vec::new();
         for offset in 0..max_len {
-            if self.task.exit_code().is_some() {
-                return Err(Errno::EINTR);
-            }
-            let vaddr = VirtAddr::from(ptr.addr().saturating_add(offset));
-            let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
-                return Err(Errno::EFAULT);
-            };
-            ensure_user_mapping(flags)?;
-            let byte = unsafe { paddr.get_ptr::<u8>().read() };
+            let mut byte = [0u8; 1];
+            self.copy_from_user(ptr.addr().saturating_add(offset), &mut byte)?;
+            let byte = byte[0];
             if byte == 0 {
                 return String::from_utf8(bytes).map_err(|_| Errno::EINVAL);
             }
@@ -165,16 +185,7 @@ impl UserTaskContainer {
             let entry_addr = ptr
                 .addr()
                 .saturating_add(index.saturating_mul(core::mem::size_of::<usize>()));
-            let mut raw = 0usize;
-            for byte_index in 0..core::mem::size_of::<usize>() {
-                let vaddr = VirtAddr::from(entry_addr.saturating_add(byte_index));
-                let Some((paddr, flags)) = self.task.page_table.translate(vaddr) else {
-                    return Err(Errno::EFAULT);
-                };
-                ensure_user_mapping(flags)?;
-                let byte = unsafe { paddr.get_ptr::<u8>().read() };
-                raw |= (byte as usize) << (byte_index * 8);
-            }
+            let raw = self.read_user_value(UserRef::<usize>::from(entry_addr))?;
             if raw == 0 {
                 return Ok(values);
             }
@@ -184,6 +195,20 @@ impl UserTaskContainer {
     }
 
     pub async fn syscall(&self, call_id: usize, args: [usize; 6]) -> Result<usize, Errno> {
+        #[cfg(feature = "stallprobe")]
+        self.task.cur_syscall.store(
+            crate::stallprobe::pack_syscall(call_id, args[0], args[1]),
+            Ordering::Relaxed,
+        );
+        let ret = self.syscall_inner(call_id, args).await;
+        #[cfg(feature = "stallprobe")]
+        self.task
+            .cur_syscall
+            .store(crate::stallprobe::SYS_NONE, Ordering::Relaxed);
+        ret
+    }
+
+    async fn syscall_inner(&self, call_id: usize, args: [usize; 6]) -> Result<usize, Errno> {
         let Some(sysno) = Sysno::new(call_id) else {
             return unsupported_syscall(call_id);
         };
@@ -341,6 +366,7 @@ impl UserTaskContainer {
                 .await
             }
             Sysno::fcntl => self.sys_fcntl(args[0] as _, args[1] as _, args[2] as _),
+            Sysno::flock => self.sys_flock(args[0], args[1]),
             Sysno::utimensat => {
                 self.sys_utimensat(args[0] as _, args[1].into(), args[2].into(), args[3] as _)
             }
@@ -448,7 +474,7 @@ impl UserTaskContainer {
             | Sysno::mlockall
             | Sysno::munlockall
             | Sysno::mlock2
-            | Sysno::mincore => self.sys_memory_policy_noop(),
+            | Sysno::mincore => self.sys_mincore(args[0], args[1], args[2].into()),
             Sysno::exit_group => self.sys_exit_group(args[0]),
             Sysno::truncate => self.sys_truncate(args[0].into(), args[1]),
             Sysno::ftruncate => self.sys_ftruncate(args[0], args[1]),
@@ -546,7 +572,7 @@ impl UserTaskContainer {
                 args[1].into(),
                 args[2] as _,
                 args[3].into(),
-                OpenFlags::RDWR.bits(),
+                0,
             ),
             #[cfg(target_arch = "loongarch64")]
             Sysno::clone => {
@@ -589,7 +615,7 @@ impl UserTaskContainer {
                 args[0].into(),
                 AT_FDCWD,
                 args[1].into(),
-                OpenFlags::RDWR.bits(),
+                0,
             ),
             #[cfg(target_arch = "x86_64")]
             Sysno::select => {
@@ -630,8 +656,9 @@ impl UserTaskContainer {
             Sysno::lstat => self.sys_lstat(args[0].into(), args[1].into()),
             #[cfg(target_arch = "x86_64")]
             Sysno::dup2 => self.sys_dup2(args[0], args[1]),
+            Sysno::sync => self.sys_sync(),
             #[cfg(target_arch = "x86_64")]
-            Sysno::sync | Sysno::access => Ok(0),
+            Sysno::access => Ok(0),
             _ => unsupported_syscall(call_id),
         }
     }

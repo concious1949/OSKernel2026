@@ -1,0 +1,24 @@
+# debugfs script to inject pipe red tests into a disposable copy
+# of an official final-2026 image (LA64 or RV64).
+#
+# Host prerequisites (must exist on the machine where debugfs runs):
+#   /workspace = repository root (contains harness/final-2026/...)
+#   /artifacts = directory with cross-compiled test binaries
+#
+# Usage:
+#   cp /path/to/official-sdcard-la.img /tmp/pipe-red-test-la.img
+#   debugfs -w -f harness/final-2026/install-pipe-red.debugfs \
+#       /tmp/pipe-red-test-la.img
+#
+# Architecture selection: replace pipe-red-test-la with pipe-red-test-rv
+# for RISC-V images.
+
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/pipe-red-matrix.sh
+rm /glibc/pipe-red-test
+write /workspace/harness/final-2026/pipe-red-testcode.sh /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/pipe-red-matrix.sh /glibc/pipe-red-matrix.sh
+write /artifacts/pipe-red-test-la /glibc/pipe-red-test
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/pipe-red-matrix.sh mode 0100755
+set_inode_field /glibc/pipe-red-test mode 0100755

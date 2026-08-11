@@ -177,3 +177,87 @@ impl SignalNum {
         bit!(self.num() - 1)
     }
 }
+
+/// Linux siginfo_t, 64-bit layout (identical on riscv64 and loongarch64),
+/// 128 bytes. Musl-compatible field offsets: si_signo@0, si_errno@4,
+/// si_code@8, union (si_addr / si_pid+si_uid)@16.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SigInfo {
+    /// Signal number (si_signo).
+    pub si_signo: i32,
+    /// Error number (si_errno).
+    pub si_errno: i32,
+    /// Signal code (si_code): SI_USER for kill/tkill, SEGV_*/ILL_* for
+    /// trap-generated signals.
+    pub si_code: i32,
+    _pad: i32,
+    /// Union at offset 16: fault address for trap signals, sender
+    /// pid/uid for SI_USER.
+    pub info: SigInfoUnion,
+    _rest: [u8; 104],
+}
+
+/// Union member of `SigInfo` at offset 16 (si_addr / si_pid+si_uid).
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub union SigInfoUnion {
+    /// si_addr: faulting address for trap-generated signals.
+    pub addr: usize,
+    /// si_pid + si_uid for kill/tkill-generated signals.
+    pub pid_uid: SigInfoPidUid,
+}
+
+/// si_pid / si_uid pair (8 bytes at offset 16).
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct SigInfoPidUid {
+    /// Sender process id.
+    pub pid: i32,
+    /// Sender user id.
+    pub uid: i32,
+}
+
+/// Per-signal payload carried from the trap/syscall site to signal
+/// delivery (the kernel's pending siginfo slot).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PendingSignalInfo {
+    /// Signal number this payload belongs to.
+    pub signo: u8,
+    /// si_code to deliver.
+    pub code: i32,
+    /// si_addr for trap-generated signals (0 for kill/tkill).
+    pub addr: usize,
+    /// Sender pid for kill/tkill (0 for trap-generated).
+    pub pid: i32,
+    /// Sender uid for kill/tkill (0 for trap-generated).
+    pub uid: i32,
+}
+
+impl SigInfo {
+    /// All-zero siginfo (SI_USER defaults).
+    pub const fn empty() -> Self {
+        Self {
+            si_signo: 0,
+            si_errno: 0,
+            si_code: 0,
+            _pad: 0,
+            info: SigInfoUnion {
+                pid_uid: SigInfoPidUid { pid: 0, uid: 0 },
+            },
+            _rest: [0; 104],
+        }
+    }
+}
+
+/// Size of the on-stack siginfo_t slot in the rt_sigframe (128 bytes).
+pub const SIGINFO_BYTES: usize = 128;
+
+/// si_code for kill/tkill-generated signals.
+pub const SI_USER: i32 = 0;
+/// si_code: address not mapped.
+pub const SEGV_MAPERR: i32 = 1;
+/// si_code: invalid permissions on a mapped address.
+pub const SEGV_ACCERR: i32 = 2;
+/// si_code: illegal opcode.
+pub const ILL_ILLOPC: i32 = 1;

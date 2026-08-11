@@ -20,6 +20,12 @@ pub trait AsyncTask: DowncastSync {
     fn exit(&self, exit_code: usize);
     /// Check if the task was exited successfully
     fn exit_code(&self) -> Option<usize>;
+    /// Acquire any execution domain shared with sibling tasks.
+    fn try_acquire_execution(&self) -> bool {
+        true
+    }
+    /// Release the execution domain after restoring the kernel address space.
+    fn release_execution(&self) {}
 }
 
 /// This is a enum that indicates the task type.

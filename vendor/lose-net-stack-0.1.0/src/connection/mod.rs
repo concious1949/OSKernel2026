@@ -77,9 +77,13 @@ impl<T: NetInterface + 'static> NetServer<T> {
     pub fn get_udp(&self, port: &u16) -> Option<Arc<UdpServer<T>>> {
         self.udp_map.lock().get(port).cloned()
     }
-    /// alloc a free udp port
+    /// alloc a free udp port (acquires lock)
     pub fn alloc_udp_port(&self) -> u16 {
         let udp_map = self.udp_map.lock();
+        self.alloc_udp_port_locked(&udp_map)
+    }
+    /// alloc a free udp port using an already-held lock guard
+    pub fn alloc_udp_port_locked(&self, udp_map: &BTreeMap<u16, Arc<UdpServer<T>>>) -> u16 {
         for i in 20000..65535 {
             if !udp_map.contains_key(&i) {
                 return i;
@@ -117,6 +121,24 @@ impl<T: NetInterface + 'static> NetServer<T> {
     /// remove tcp server
     pub fn remote_tcp(&self, port: &u16) {
         self.tcp_map.lock().remove(port);
+    }
+    /// Notify a TCP peer that the connection is closed by pushing
+    /// an empty-vec EOF marker and setting remote_closed.
+    pub fn tcp_close_notify(&self, peer: SocketAddrV4) {
+        let map = self.tcp_map.lock();
+        for (_port, tcp) in map.iter() {
+            if let Some(client) = tcp.get_client(peer) {
+                *client.remote_closed.write() = true;
+                client.datas.lock().push_back(Vec::new());
+                return;
+            }
+            let wq = tcp.wait_queue.lock();
+            if let Some(client) = wq.iter().find(|c| *c.remote.read() == peer) {
+                *client.remote_closed.write() = true;
+                client.datas.lock().push_back(Vec::new());
+                return;
+            }
+        }
     }
 }
 

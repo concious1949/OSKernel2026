@@ -1,0 +1,3 @@
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/buildstorm-watchdog-repro.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755

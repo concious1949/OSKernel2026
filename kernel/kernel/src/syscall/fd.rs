@@ -1,34 +1,35 @@
-use super::types::poll::EpollFile;
 use super::SysResult;
+use super::types::poll::EpollFile;
 use crate::user::UserTaskContainer;
 use crate::utils::useref::UserRef;
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
 use alloc::sync::Arc;
 use bit_field::BitArray;
 use core::cmp;
 use core::convert::TryInto;
 use core::time::Duration;
 use executor::yield_now;
-use fs::dentry::{set_mount_readonly, umount};
+use fs::dentry::{AtomicRenameOutcome, set_mount_readonly, try_atomic_rename, umount};
 use fs::file::File;
 use fs::{
-    pipe::{create_pipe, PipeReceiver, PipeSender},
     SeekFrom,
+    pipe::{PipeReceiver, PipeSender, create_pipe},
 };
 use libc_types::consts::UTIME_NOW;
 use libc_types::epoll::{EpollCtl, EpollEvent, EpollEventType};
 use libc_types::fcntl::{
-    FcntlCmd, OpenFlags, AT_EACCESS, AT_EMPTY_PATH, AT_FDCWD, AT_REMOVEDIR, AT_SYMLINK_NOFOLLOW,
+    AT_EACCESS, AT_EMPTY_PATH, AT_FDCWD, AT_REMOVEDIR, AT_SYMLINK_NOFOLLOW, FcntlCmd, OpenFlags,
 };
 use libc_types::ioctl::TermIoctlCmd;
 use libc_types::poll::{PollEvent, PollFd};
 use libc_types::termios::Termios;
 use libc_types::types::{
-    IoVec, Stat, StatFS, StatMode, Statx, StatxMask, StatxTimestamp, TimeSpec, WinSize,
+    IoVec, SigSet, Stat, StatFS, StatMode, Statx, StatxMask, StatxTimestamp, TimeSpec, WinSize,
 };
 use log::debug;
-use polyhal::timer::current_time;
 use polyhal::VirtAddr;
+use polyhal::timer::current_time;
+use runtime::frame::{FrameReleaseClass, FrameTracker, frame_alloc_much};
 use sync::Mutex;
 use syscalls::Errno;
 use vfscore::{FileType, INodeInterface, VfsResult};
@@ -44,8 +45,14 @@ const PIPE2_FLAGS: usize = OpenFlags::NONBLOCK.bits() | OpenFlags::CLOEXEC.bits(
 const CLOSE_RANGE_UNSHARE: usize = 1 << 1;
 const CLOSE_RANGE_CLOEXEC: usize = 1 << 2;
 const CLOSE_RANGE_FLAGS: usize = CLOSE_RANGE_UNSHARE | CLOSE_RANGE_CLOEXEC;
+const LOCK_SH: usize = 1;
+const LOCK_EX: usize = 2;
+const LOCK_NB: usize = 4;
+const LOCK_UN: usize = 8;
+const FLOCK_FLAGS: usize = LOCK_SH | LOCK_EX | LOCK_NB | LOCK_UN;
 const FALLOC_FL_KEEP_SIZE: usize = 0x01;
 const FALLOCATE_SUPPORTED_FLAGS: usize = FALLOC_FL_KEEP_SIZE;
+const FILE_COPY_CHUNK: usize = 64 * 1024;
 const S_IFMT: usize = 0o170000;
 const S_IFIFO: usize = 0o010000;
 const MODE_PERMISSIONS: usize = 0o7777;
@@ -53,6 +60,19 @@ const AT_NO_AUTOMOUNT: u32 = 0x800;
 const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFOLLOW;
 const RLIMIT_FSIZE: usize = 1;
 const MS_RDONLY: usize = 1;
+const SYS_READ_BOUNCE_PAGES: usize = 64;
+
+/// Restores the task sigmask when the ppoll future drops (including the
+/// signal-interrupt drop path). The ppoll's wait-time mask is applied to
+/// the task for the duration of the wait; every exit restores the saved
+/// mask.
+struct WaitSigmaskGuard(Arc<crate::tasks::UserTask>, libc_types::types::SigSet);
+
+impl Drop for WaitSigmaskGuard {
+    fn drop(&mut self) {
+        self.0.tcb.write().sigmask = self.1;
+    }
+}
 
 pub struct EventFd {
     counter: Mutex<u64>,
@@ -135,6 +155,14 @@ fn timespec_to_statx(ts: TimeSpec) -> StatxTimestamp {
     }
 }
 
+fn linux_major(dev: u64) -> u32 {
+    (((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff)) as u32
+}
+
+fn linux_minor(dev: u64) -> u32 {
+    ((dev & 0xff) | ((dev >> 12) & !0xff)) as u32
+}
+
 fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
     Statx {
         mask: (mask & StatxMask::BASIC_STATS.bits()) | StatxMask::BASIC_STATS.bits(),
@@ -153,10 +181,10 @@ fn stat_to_statx(stat: &Stat, mask: u32) -> Statx {
         btime: StatxTimestamp::default(),
         ctime: timespec_to_statx(stat.ctime),
         mtime: timespec_to_statx(stat.mtime),
-        rdev_major: 0,
-        rdev_minor: stat.rdev as u32,
-        dev_major: 0,
-        dev_minor: stat.dev as u32,
+        rdev_major: linux_major(stat.rdev),
+        rdev_minor: linux_minor(stat.rdev),
+        dev_major: linux_major(stat.dev),
+        dev_minor: linux_minor(stat.dev),
         mnt_id: 0,
         dio_mem_align: 0,
         dio_offset_align: 0,
@@ -256,12 +284,86 @@ impl UserTaskContainer {
             "[task {}] sys_read @ fd: {} buf_ptr: {:?} count: {}",
             self.tid, fd as isize, buf_ptr, count
         );
-        let buffer = buf_ptr.slice_mut_with_len(count);
-        self.task
-            .get_fd(fd)
-            .ok_or(Errno::EBADF)?
-            .async_read(buffer)
-            .await
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        if count == 0 {
+            return Ok(0);
+        }
+
+        // Filesystem block I/O requires a physically contiguous destination.
+        // A user buffer can span unrelated frames, so read through one bounded
+        // contiguous extent and copy each chunk with COW-aware usercopy.
+        let requested_pages = cmp::min(count.div_ceil(devices::PAGE_SIZE), SYS_READ_BOUNCE_PAGES);
+        let bounce = frame_alloc_much(requested_pages)
+            .or_else(|| frame_alloc_much(1))
+            .ok_or(Errno::ENOMEM)?
+            .into_iter()
+            .map(|frame| frame.with_release_class(FrameReleaseClass::ReadBounce))
+            .collect::<Vec<_>>();
+        let buffer = bounce[0]
+            .0
+            .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+        let regular_file = matches!(file.file_type(), Ok(FileType::File));
+        let mut total = 0usize;
+
+        let result = loop {
+            if total >= count {
+                break Ok(total);
+            }
+            if self.task.exit_code().is_some() {
+                break if total == 0 {
+                    Err(Errno::EINTR)
+                } else {
+                    Ok(total)
+                };
+            }
+            let chunk_len = cmp::min(buffer.len(), count - total);
+            let read = match file.async_read(&mut buffer[..chunk_len]).await {
+                Ok(read) => read,
+                Err(_error) if total != 0 => break Ok(total),
+                Err(error) => break Err(error),
+            };
+            if read == 0 {
+                break Ok(total);
+            }
+
+            let Some(user_addr) = buf_ptr.addr().checked_add(total) else {
+                break Err(Errno::EFAULT);
+            };
+            if let Err(error) = self.write_user_bytes(UserRef::from(user_addr), &buffer[..read]) {
+                break if total == 0 { Err(error) } else { Ok(total) };
+            }
+            total += read;
+
+            // A short regular-file read reached EOF. For streams and devices,
+            // one positive result completes this syscall so a second chunk
+            // cannot unexpectedly block.
+            if read < chunk_len || !regular_file {
+                break Ok(total);
+            }
+        };
+
+        // The bounce extent is private scratch space. Only `read` bytes from
+        // each chunk are copied to userspace before this release, so clearing
+        // it provides no safety property and dominated this syscall's cost.
+        bounce
+            .into_iter()
+            .for_each(FrameTracker::release_without_clear);
+        #[cfg(feature = "c11diag")]
+        if let Ok(total) = result {
+            if total > 0 && crate::diag::process_tag(self.task.process_id) != 0 {
+                let off = *file.offset.lock() - total;
+                let user_buf = UserRef::from(buf_ptr.addr()).slice_mut_with_len(total);
+                crate::diag::log(
+                    crate::diag::K_READ,
+                    self.task.process_id,
+                    fd,
+                    off,
+                    total,
+                    crate::diag::hash32(user_buf),
+                );
+            }
+        }
+        result
     }
 
     pub async fn sys_write(&self, fd: usize, buf_ptr: VirtAddr, count: usize) -> SysResult {
@@ -271,21 +373,109 @@ impl UserTaskContainer {
         );
         let buffer = buf_ptr.slice_with_len(count);
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            let off = *file.offset.lock();
+            crate::diag::log(
+                crate::diag::K_WRITE,
+                self.task.process_id,
+                fd,
+                off,
+                count,
+                crate::diag::hash32(&buffer),
+            );
+            crate::diag::log_write_sample(
+                self.task.process_id,
+                fd,
+                off,
+                count,
+                &buffer,
+            );
+        }
         file.async_write(buffer).await
     }
 
     pub fn sys_readv(&self, fd: usize, iov: UserRef<IoVec>, iocnt: usize) -> SysResult {
         debug!("sys_readv @ fd: {}, iov: {}, iocnt: {}", fd, iov, iocnt);
-        let mut rsize = 0;
-        let iov = iov.slice_mut_with_len(iocnt);
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
-
-        for io in iov {
-            let buffer = UserRef::<u8>::from(io.base).slice_mut_with_len(io.len);
-            rsize += file.read(buffer)?;
+        if iocnt == 0 {
+            return Ok(0);
         }
 
-        Ok(rsize)
+        // Fetch iovec words and transfer file data through contiguous scratch
+        // pages. Both the descriptor array and each destination can cross
+        // unrelated user frames.
+        let bounce = frame_alloc_much(SYS_READ_BOUNCE_PAGES)
+            .or_else(|| frame_alloc_much(1))
+            .ok_or(Errno::ENOMEM)?
+            .into_iter()
+            .map(|frame| frame.with_release_class(FrameReleaseClass::ReadBounce))
+            .collect::<Vec<_>>();
+        let buffer = bounce[0]
+            .0
+            .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+        let mut total = 0usize;
+
+        let result = 'readv: {
+            for index in 0..iocnt {
+                let Some(entry_offset) = index.checked_mul(core::mem::size_of::<IoVec>()) else {
+                    break 'readv if total == 0 {
+                        Err(Errno::EFAULT)
+                    } else {
+                        Ok(total)
+                    };
+                };
+                let Some(entry_addr) = iov.addr().checked_add(entry_offset) else {
+                    break 'readv if total == 0 {
+                        Err(Errno::EFAULT)
+                    } else {
+                        Ok(total)
+                    };
+                };
+                let [base, len] = match self.read_user_value(UserRef::from(entry_addr)) {
+                    Ok(words) => words,
+                    Err(error) => {
+                        break 'readv if total == 0 { Err(error) } else { Ok(total) };
+                    }
+                };
+                let mut copied = 0usize;
+
+                while copied < len {
+                    let chunk_len = cmp::min(buffer.len(), len - copied);
+                    let read = match file.read(&mut buffer[..chunk_len]) {
+                        Ok(read) => read,
+                        Err(_error) if total != 0 => break 'readv Ok(total),
+                        Err(error) => break 'readv Err(error),
+                    };
+                    if read == 0 {
+                        break 'readv Ok(total);
+                    }
+
+                    let Some(user_addr) = base.checked_add(copied) else {
+                        break 'readv if total == 0 {
+                            Err(Errno::EFAULT)
+                        } else {
+                            Ok(total)
+                        };
+                    };
+                    if let Err(error) = self.write_user_bytes(UserRef::from(user_addr), &buffer[..read]) {
+                        break 'readv if total == 0 { Err(error) } else { Ok(total) };
+                    }
+                    copied += read;
+                    total += read;
+
+                    if read < chunk_len {
+                        break 'readv Ok(total);
+                    }
+                }
+            }
+            Ok(total)
+        };
+
+        bounce
+            .into_iter()
+            .for_each(FrameTracker::release_without_clear);
+        result
     }
 
     pub fn sys_writev(&self, fd: usize, iov: UserRef<IoVec>, iocnt: usize) -> SysResult {
@@ -294,8 +484,21 @@ impl UserTaskContainer {
         let iov = iov.slice_mut_with_len(iocnt);
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
 
-        for io in iov {
+        #[cfg(feature = "c11diag")]
+        let diag_iov = crate::diag::process_tag(self.task.process_id) != 0;
+        for (idx, io) in iov.iter().enumerate() {
             let buffer = UserRef::<u8>::from(io.base).slice_mut_with_len(io.len);
+            #[cfg(feature = "c11diag")]
+            if diag_iov && idx < 4 {
+                crate::diag::log(
+                    crate::diag::K_WRITEV,
+                    self.task.process_id,
+                    fd,
+                    idx,
+                    io.len,
+                    crate::diag::hash32(&buffer),
+                );
+            }
             wsize += file.write(buffer)?;
         }
 
@@ -303,6 +506,22 @@ impl UserTaskContainer {
     }
 
     pub fn sys_close(&self, fd: usize) -> SysResult {
+        #[cfg(feature = "stallprobe")]
+        {
+            // Only pipe fds are interesting; the close-event log is bounded
+            // and a build floods it with non-pipe closes otherwise.
+            let is_pipe = self
+                .task
+                .get_fd(fd)
+                .map(|f| {
+                    f.inner.clone().downcast_arc::<PipeSender>().is_ok()
+                        || f.inner.clone().downcast_arc::<PipeReceiver>().is_ok()
+                })
+                .unwrap_or(false);
+            if is_pipe {
+                crate::stallprobe::record_pipe_close(self.task.process_id, fd);
+            }
+        }
         debug!("[task {}] sys_close @ fd: {}", self.tid, fd as isize);
         self.task.clear_fd(fd);
         Ok(0)
@@ -379,31 +598,80 @@ impl UserTaskContainer {
             "sys_renameat2 @ olddir_fd: {}, oldpath: {}, newdir_fd: {}, newpath: {}, flags: {}",
             olddir_fd, oldpath, newdir_fd, newpath, flags
         );
-        let flags = OpenFlags::from_bits_truncate(flags);
+        if flags != 0 {
+            return Err(Errno::EINVAL);
+        }
 
         let old_path = self.read_user_cstr_bounded_len(oldpath, MAX_USER_PATH_LEN)?;
-        let old_file = self.task.fd_open(olddir_fd, &old_path, flags.clone())?;
-
-        let old_file_type = old_file.file_type()?;
         let new_path = self.read_user_cstr_bounded_len(newpath, MAX_USER_PATH_LEN)?;
+        let old_full_path = self.task.fd_resolve(olddir_fd, &old_path)?;
+        let new_full_path = self.task.fd_resolve(newdir_fd, &new_path)?;
+
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log(
+                crate::diag::K_RENAME,
+                self.task.process_id,
+                crate::diag::hash32(old_full_path.path().as_bytes()) as usize,
+                crate::diag::hash32(new_full_path.path().as_bytes()) as usize,
+                0,
+                0,
+            );
+        }
+
+        if old_full_path == new_full_path {
+            return Ok(0);
+        }
+
+        let old_file = File::open_link(old_full_path.clone(), OpenFlags::RDONLY)?;
+        let old_file_type = old_file.file_type()?;
 
         if old_file_type == FileType::File {
-            let new_file = self
-                .task
-                .fd_open(newdir_fd, &new_path, OpenFlags::CREAT | flags)?;
-            let file_size = old_file.file_size()?;
-            let mut buffer = vec![0u8; file_size];
-            old_file.read(&mut buffer)?;
-            new_file.write(&buffer)?;
-            new_file.truncate(buffer.len())?;
+            // Candidate 225 examines the source final component without
+            // following a symlink and rejects any symlinked classifier path.
+            // Ineligible paths retain the legacy copy/remove behavior below.
+            if let Ok(source_type) = File::final_component_type_no_follow(old_full_path.clone()) {
+                let target_absent = matches!(
+                    File::final_component_type_no_follow(new_full_path.clone()),
+                    Err(Errno::ENOENT)
+                );
+                if let AtomicRenameOutcome::Delegated(result) = try_atomic_rename(
+                    &old_full_path,
+                    source_type,
+                    &new_full_path,
+                    target_absent,
+                    flags,
+                ) {
+                    result?;
+                    return Ok(0);
+                }
+            }
+
+            let new_file = File::open(new_full_path, OpenFlags::CREAT | OpenFlags::RDWR)?;
+            let mut buffer = vec![0u8; FILE_COPY_CHUNK];
+            let mut copied = 0usize;
+            loop {
+                let read = old_file.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                if new_file.write(&buffer[..read])? != read {
+                    return Err(Errno::EIO);
+                }
+                copied = copied.checked_add(read).ok_or(Errno::EFBIG)?;
+            }
+            new_file.truncate(copied)?;
+            old_file.remove_self()?;
         } else if old_file_type == FileType::Directory {
             self.task.fd_open(
                 newdir_fd,
                 &new_path,
-                OpenFlags::CREAT | OpenFlags::DIRECTORY | flags,
+                OpenFlags::CREAT | OpenFlags::DIRECTORY,
             )?;
         } else {
-            panic!("can't handle the file: {:?} now", old_file_type);
+            // Symlinks, devices, sockets, FIFOs — not yet supported for
+            // rename; return an error instead of crashing the kernel.
+            return Err(Errno::ENOSYS);
         }
 
         Ok(0)
@@ -477,6 +745,17 @@ impl UserTaskContainer {
             }
             file.remove_self()?;
         }
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log_always(
+                crate::diag::A_UNLINK,
+                self.task.process_id,
+                crate::diag::hash32(path.as_bytes()) as usize,
+                flags,
+                0,
+                0,
+            );
+        }
         Ok(0)
     }
 
@@ -538,6 +817,23 @@ impl UserTaskContainer {
         let fd = self.task.alloc_fd().ok_or(Errno::EMFILE)?;
         self.task.set_fd(fd, Arc::new(file));
         debug!("sys_openat @ ret fd: {}", fd);
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log(
+                crate::diag::K_OPEN,
+                self.task.process_id,
+                flags.bits(),
+                fd,
+                0,
+                crate::diag::hash32(filename.as_bytes()),
+            );
+            crate::diag::log_open_path(
+                self.task.process_id,
+                dir_fd,
+                flags.bits(),
+                &filename,
+            );
+        }
         Ok(fd)
     }
 
@@ -649,6 +945,8 @@ impl UserTaskContainer {
             return Err(Errno::EINVAL);
         }
         let path = self.read_user_cstr_bounded_len(path_ptr, MAX_USER_PATH_LEN)?;
+        #[cfg(feature = "stallprobe")]
+        crate::stallprobe::record_statx(self.task.process_id, &path);
 
         let file = if path.is_empty() && flags & AT_EMPTY_PATH != 0 {
             if dir_fd == AT_FDCWD {
@@ -724,6 +1022,9 @@ impl UserTaskContainer {
         self.task.set_fd(tx_fd, tx_file);
         fds[1] = tx_fd as u32;
 
+        #[cfg(feature = "stallprobe")]
+        crate::stallprobe::record_pipe_create(self.task.process_id, rx_fd, tx_fd);
+
         debug!("sys_pipe2 ret: {} {}", rx_fd as u32, tx_fd as u32);
         Ok(0)
     }
@@ -743,10 +1044,64 @@ impl UserTaskContainer {
             "sys_pread @ fd: {}, ptr: {}, len: {}, offset: {}",
             fd, ptr, len, offset
         );
-        let buffer = ptr.slice_mut_with_len(len);
-
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
-        file.readat(offset, buffer)
+        if len == 0 {
+            return Ok(0);
+        }
+
+        // Positioned reads reach the same filesystem block-I/O path as read.
+        // Keep that path out of arbitrary, potentially discontiguous user
+        // mappings, then copy returned bytes through COW-aware usercopy.
+        let requested_pages = cmp::min(len.div_ceil(devices::PAGE_SIZE), SYS_READ_BOUNCE_PAGES);
+        let bounce = frame_alloc_much(requested_pages)
+            .or_else(|| frame_alloc_much(1))
+            .ok_or(Errno::ENOMEM)?
+            .into_iter()
+            .map(|frame| frame.with_release_class(FrameReleaseClass::ReadBounce))
+            .collect::<Vec<_>>();
+        let buffer = bounce[0]
+            .0
+            .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+        let mut total = 0usize;
+
+        let result = loop {
+            if total >= len {
+                break Ok(total);
+            }
+            let chunk_len = cmp::min(buffer.len(), len - total);
+            let Some(read_offset) = offset.checked_add(total) else {
+                break if total == 0 {
+                    Err(Errno::EINVAL)
+                } else {
+                    Ok(total)
+                };
+            };
+            let read = match file.readat(read_offset, &mut buffer[..chunk_len]) {
+                Ok(read) => read,
+                Err(_error) if total != 0 => break Ok(total),
+                Err(error) => break Err(error),
+            };
+            if read == 0 {
+                break Ok(total);
+            }
+
+            let Some(user_addr) = ptr.addr().checked_add(total) else {
+                break Err(Errno::EFAULT);
+            };
+            if let Err(error) = self.write_user_bytes(UserRef::from(user_addr), &buffer[..read]) {
+                break if total == 0 { Err(error) } else { Ok(total) };
+            }
+            total += read;
+
+            if read < chunk_len {
+                break Ok(total);
+            }
+        };
+
+        bounce
+            .into_iter()
+            .for_each(FrameTracker::release_without_clear);
+        result
     }
 
     pub fn sys_pwrite(
@@ -760,11 +1115,29 @@ impl UserTaskContainer {
             "sys_write @ fd: {} buf_ptr: {:?} count: {}",
             fd as isize, buf_ptr, count
         );
+        // POSIX: a negative offset is EINVAL; offset/count arithmetic
+        // overflow is EFBIG. (Past-EOF offsets are legal and handled by
+        // the sparse write path.)
+        if (offset as isize) < 0 {
+            return Err(Errno::EINVAL);
+        }
+        if offset.checked_add(count).is_none() {
+            return Err(Errno::EFBIG);
+        }
         let buffer = buf_ptr.slice_with_len(count);
-        self.task
-            .get_fd(fd)
-            .ok_or(Errno::EBADF)?
-            .writeat(offset, buffer)
+        let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log(
+                crate::diag::K_PWRITE,
+                self.task.process_id,
+                fd,
+                offset,
+                count,
+                crate::diag::hash32(&buffer),
+            );
+        }
+        file.writeat(offset, buffer)
     }
 
     pub fn sys_mount(
@@ -972,6 +1345,19 @@ impl UserTaskContainer {
         }
     }
 
+    pub fn sys_flock(&self, fd: usize, operation: usize) -> SysResult {
+        self.task.get_fd(fd).ok_or(Errno::EBADF)?;
+        if operation & !FLOCK_FLAGS != 0 {
+            return Err(Errno::EINVAL);
+        }
+        let lock_mode = operation & (LOCK_SH | LOCK_EX | LOCK_UN);
+        if lock_mode == LOCK_SH || lock_mode == LOCK_EX || lock_mode == LOCK_UN {
+            Ok(0)
+        } else {
+            Err(Errno::EINVAL)
+        }
+    }
+
     /// information source: https://man7.org/linux/man-pages/man2/utimensat.2.html
     ///
     /// Updated file timestamps are set to the greatest value supported
@@ -1060,19 +1446,18 @@ impl UserTaskContainer {
             return Ok(rlen);
         }
 
-        let ftype = self
-            .task
-            .fd_open(dir_fd, &filename, OpenFlags::RDONLY)?
-            .file_type()?;
+        // `readlinkat` must inspect the final path component itself.  The
+        // normal fd helper follows it, which turns a symlink to a regular
+        // file into EINVAL instead of returning its target.
+        let path = self.task.fd_resolve(dir_fd, &filename)?;
+        let file = File::open(path, OpenFlags::RDONLY)?;
+        let ftype = file.file_type()?;
 
         if FileType::Link != ftype {
             return Err(Errno::EINVAL);
         }
 
-        let file_path = self
-            .task
-            .fd_open(dir_fd, &filename, OpenFlags::RDONLY)?
-            .resolve_link()?;
+        let file_path = file.resolve_link()?;
         let bytes = file_path.as_bytes();
 
         let rlen = cmp::min(bytes.len(), buffer_size);
@@ -1141,6 +1526,25 @@ impl UserTaskContainer {
         }
         let nfds = cmp::min(nfds, MAX_POLL_FDS);
         let poll_fds = poll_fds_ptr.slice_mut_with_len(nfds);
+        #[cfg(feature = "stallprobe")]
+        crate::stallprobe::record_ppoll(self.task.process_id, nfds, &poll_fds);
+        // ppoll's sigmask blocks the listed signals during the wait; any
+        // other pending signal interrupts the wait with EINTR (POSIX).
+        let sigmask = if sigmask_ptr != 0 {
+            Some(self.read_user_value(UserRef::<SigSet>::from(sigmask_ptr))?)
+        } else {
+            None
+        };
+        // POSIX: the wait-time mask replaces the task mask for the
+        // duration of the ppoll. Apply it to the task so the entry
+        // companion's interrupt detection (which reads the task's current
+        // mask) does not interrupt the wait for a temporarily blocked
+        // signal; restore it on every exit path via the RAII guard.
+        let saved_sigmask = self.task.tcb.read().sigmask;
+        if let Some(mask) = sigmask {
+            self.task.tcb.write().sigmask = mask;
+        }
+        let _mask_guard = WaitSigmaskGuard(self.task.clone(), saved_sigmask);
         let etime = if timeout_ptr.is_valid() {
             current_time() + timeout_ptr.read().into()
         } else {
@@ -1150,14 +1554,15 @@ impl UserTaskContainer {
             if let Some(result) = self.fd_killed_result() {
                 return result;
             }
+            if !self.task.tcb.read().signal.is_empty(sigmask) {
+                return Err(Errno::EINTR);
+            }
             let mut num = 0;
             for i in 0..nfds {
-                poll_fds[i].revents = self
-                    .task
-                    .get_fd(poll_fds[i].fd as _)
-                    .map_or(PollEvent::NONE, |x| {
-                        x.poll(poll_fds[i].events.clone()).unwrap()
-                    });
+                poll_fds[i].revents = match self.task.get_fd(poll_fds[i].fd as _) {
+                    Some(file) => file.poll(poll_fds[i].events.clone())?,
+                    None => PollEvent::NVAL,
+                };
                 if poll_fds[i].revents != PollEvent::NONE {
                     num += 1;
                 }
@@ -1187,6 +1592,10 @@ impl UserTaskContainer {
         let n = loop {
             if let Some(result) = self.fd_killed_result() {
                 return result;
+            }
+            // POSIX: any pending signal interrupts poll (EINTR).
+            if !self.task.tcb.read().signal.is_empty(None) {
+                return Err(Errno::EINTR);
             }
             let mut num = 0;
             for i in 0..nfds {
@@ -1393,6 +1802,17 @@ impl UserTaskContainer {
             return Err(Errno::EFBIG);
         }
         file.truncate(len)?;
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log(
+                crate::diag::K_TRUNC,
+                self.task.process_id,
+                fields,
+                len,
+                0,
+                0,
+            );
+        }
         Ok(0)
     }
 
@@ -1401,6 +1821,21 @@ impl UserTaskContainer {
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         if file.file_type()? != FileType::File {
             return Err(Errno::EINVAL);
+        }
+        #[cfg(feature = "c11diag")]
+        if crate::diag::process_tag(self.task.process_id) != 0 {
+            crate::diag::log(crate::diag::K_SYNC, self.task.process_id, fd, 0, 0, 0);
+        }
+        // Real flush (block cache -> device -> device write cache); no fake
+        // success (C11). fdatasync routes here too (same flush semantics).
+        file.inner.flush()?;
+        Ok(0)
+    }
+
+    /// sync(): flush every registered block device (full-mount sync).
+    pub fn sys_sync(&self) -> SysResult {
+        for dev in devices::get_blk_devices() {
+            dev.flush().map_err(|_| Errno::EIO)?;
         }
         Ok(0)
     }
@@ -1491,7 +1926,10 @@ impl UserTaskContainer {
         timeout: usize,
         sigmask: usize,
     ) -> SysResult {
-        debug!("[task {}]sys_epoll_wait @ epfd: {:#x}, events: {:#x?}, max events: {:#x}, timeout: {:#x}, sigmask: {:#x}", self.tid, epfd, events, max_events, timeout, sigmask);
+        debug!(
+            "[task {}]sys_epoll_wait @ epfd: {:#x}, events: {:#x?}, max events: {:#x}, timeout: {:#x}, sigmask: {:#x}",
+            self.tid, epfd, events, max_events, timeout, sigmask
+        );
         let timeout = if timeout == usize::MAX {
             Duration::MAX
         } else {
@@ -1616,27 +2054,40 @@ impl UserTaskContainer {
         );
         let in_file = self.task.get_fd(fd_in).ok_or(Errno::EBADF)?;
         let out_file = self.task.get_fd(fd_out).ok_or(Errno::EBADF)?;
-        let mut buffer = vec![0u8; len];
-        let rsize = if off_in.is_valid() {
-            let rsize = in_file.readat(off_in.read(), &mut buffer)?;
-            off_in.with_mut(|off| *off += rsize);
-            rsize
-        } else {
-            in_file.read(&mut buffer)?
-        };
+        let mut buffer = vec![0u8; cmp::min(len, FILE_COPY_CHUNK)];
+        let mut copied = 0usize;
+        while copied < len && !buffer.is_empty() {
+            let chunk_len = cmp::min(buffer.len(), len - copied);
+            let rsize = if off_in.is_valid() {
+                let offset = off_in.read();
+                let rsize = in_file.readat(offset, &mut buffer[..chunk_len])?;
+                off_in.with_mut(|off| *off += rsize);
+                rsize
+            } else {
+                in_file.read(&mut buffer[..chunk_len])?
+            };
+            if rsize == 0 {
+                break;
+            }
 
-        if rsize == 0 {
-            return Ok(0);
+            let wsize = if off_out.is_valid() {
+                let offset = off_out.read();
+                let wsize = out_file.writeat(offset, &mut buffer[..rsize])?;
+                off_out.with_mut(|off| *off += wsize);
+                wsize
+            } else {
+                out_file.write(&buffer[..rsize])?
+            };
+            if wsize != rsize {
+                return Err(Errno::EIO);
+            }
+            copied += rsize;
+            if rsize < chunk_len {
+                break;
+            }
         }
 
-        if off_out.is_valid() {
-            let wsize = out_file.writeat(off_out.read(), &mut buffer[..rsize])?;
-            off_out.with_mut(|off| *off += wsize);
-        } else {
-            out_file.write(&buffer[..rsize])?;
-        }
-
-        Ok(rsize)
+        Ok(copied)
     }
 
     pub fn sys_symlinkat(

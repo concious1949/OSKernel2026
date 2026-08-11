@@ -160,7 +160,7 @@ impl INodeInterface for FatFile {
         stat.blksize = 512;
         stat.blocks = self.metadata().unwrap().size as u64 / 512;
         stat.rdev = 0; // TODO: add device id
-                       // TODO: add A/M/C time
+        // TODO: add A/M/C time
         stat.atime.nsec = 0;
         stat.atime.sec = 0;
         stat.ctime.nsec = 0;

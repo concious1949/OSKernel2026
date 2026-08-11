@@ -7,10 +7,11 @@ use crate::{
     syscall::types::time::ProcessTimer,
     tasks::{
         futex_wake,
-        memset::{MapTrack, MemArea},
+        memset::{FileAreaMeta, MapTrack, MemArea},
     },
 };
 use alloc::{
+    boxed::Box,
     collections::BTreeMap,
     string::String,
     sync::{Arc, Weak},
@@ -19,7 +20,7 @@ use alloc::{
 use core::{
     cmp::{max, min},
     mem::size_of,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use devices::PAGE_SIZE;
 use executor::{release_task, task::TaskType, task_id_alloc, AsyncTask, TaskId};
@@ -27,19 +28,25 @@ use fs::{file::File, pathbuf::PathBuf, INodeInterface};
 use libc_types::{
     fcntl::{OpenFlags, AT_FDCWD},
     internal::SigAction,
-    signal::{SignalNum, REAL_TIME_SIGNAL_NUM},
+    signal::{PendingSignalInfo, SignalNum, REAL_TIME_SIGNAL_NUM},
     times::TMS,
-    types::SigSet,
+    types::{SigSet, Stat},
 };
 use log::{debug, warn};
 use polyhal::{va, MappingFlags, MappingSize, PageTableWrapper, PhysAddr, VirtAddr};
 use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
-use runtime::frame::{alignup, frame_alloc_much};
+use runtime::frame::{FrameReleaseClass, alignup, frame_alloc, frame_alloc_much};
 use sync::{Mutex, MutexGuard, RwLock};
 use syscalls::Errno;
 use vfscore::VfsResult;
 
-pub type FutexTable = BTreeMap<usize, Vec<usize>>;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FutexWaiter {
+    pub task_id: usize,
+    pub bitset: u32,
+}
+
+pub type FutexTable = BTreeMap<usize, Vec<FutexWaiter>>;
 
 #[derive(Clone, Copy)]
 pub struct Credentials {
@@ -91,6 +98,11 @@ pub struct ThreadControlBlock {
     pub set_child_tid: usize,
     pub signal: SigSet,
     pub signal_queue: [usize; REAL_TIME_SIGNAL_NUM], // a queue for real time signals
+    /// siginfo payload for the next delivered signal (si_code/si_addr or
+    /// sender pid/uid), written at the trap/syscall site and consumed (and
+    /// cleared) by `handle_signal`. Last-writer-wins; only one trap can be
+    /// pending at a time, which this single slot covers.
+    pub pending_siginfo: Option<PendingSignalInfo>,
     /// 低 7 位：终止信号编号（如 SIGKILL 为 9）
     /// 第 8 位（bit 7）：是否生成 core dump（core 被生成则为 1）
     /// 高 8 位：如果是正常退出（如 exit(3)），则 exit_code = 3 << 8
@@ -105,7 +117,12 @@ pub struct UserTask {
     pub pcb: Arc<Mutex<ProcessControlBlock>>,
     pub parent: RwLock<Weak<UserTask>>,
     pub tcb: RwLock<ThreadControlBlock>,
+    execution_token: Arc<AtomicBool>,
     wall_deadline_ns: AtomicU64,
+    /// Stall probe: in-flight syscall packed as [call_id:16][arg0:24][arg1:24];
+    /// `u64::MAX` when idle. Written lock-free at the syscall boundary.
+    #[cfg(feature = "stallprobe")]
+    pub cur_syscall: AtomicU64,
 }
 
 impl UserTask {
@@ -252,6 +269,7 @@ impl UserTask {
             set_child_tid: 0,
             signal: SigSet::empty(),
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
+            pending_siginfo: None,
             exit_signal: 0,
             thread_exit_code: Option::None,
         });
@@ -263,7 +281,10 @@ impl UserTask {
             parent: RwLock::new(parent),
             pcb: Arc::new(Mutex::new(inner)),
             tcb,
+            execution_token: Arc::new(AtomicBool::new(false)),
             wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns(task_id)),
+            #[cfg(feature = "stallprobe")]
+            cur_syscall: AtomicU64::new(crate::stallprobe::SYS_NONE),
         });
         task.pcb.lock().threads.push(Arc::downgrade(&task));
         crate::watchdog::register_user_task(Arc::downgrade(&task));
@@ -274,6 +295,10 @@ impl UserTask {
         f(&mut self.pcb.lock())
     }
 
+    pub fn execution_owned(&self) -> bool {
+        self.execution_token.load(Ordering::Acquire)
+    }
+
     #[inline]
     pub fn map(&self, paddr: PhysAddr, vaddr: VirtAddr, flags: MappingFlags) {
         assert_eq!(paddr.raw() % PAGE_SIZE, 0);
@@ -281,11 +306,27 @@ impl UserTask {
         // self.page_table.map(ppn, vpn, flags, 3);
         self.page_table
             .map_page(vaddr, paddr, flags, MappingSize::Page4KB);
+        executor::tlb_epoch_bump();
     }
 
     #[inline]
-    pub fn frame_alloc(&self, vaddr: VirtAddr, mtype: MemType, count: usize) -> Option<PhysAddr> {
-        self.map_frames(vaddr, mtype, count, None, 0, vaddr.raw(), count * PAGE_SIZE)
+    pub fn frame_alloc(
+        &self,
+        vaddr: VirtAddr,
+        mtype: MemType,
+        count: usize,
+        flags: MappingFlags,
+    ) -> Option<PhysAddr> {
+        self.map_frames(
+            vaddr,
+            mtype,
+            count,
+            None,
+            0,
+            vaddr.raw(),
+            count * PAGE_SIZE,
+            flags,
+        )
     }
 
     pub fn map_frames(
@@ -297,6 +338,7 @@ impl UserTask {
         offset: usize,
         start: usize,
         len: usize,
+        flags: MappingFlags,
     ) -> Option<PhysAddr> {
         assert!(count > 0, "can't alloc count = 0 in user_task frame_alloc");
         // alloc trackers and map vpn
@@ -310,48 +352,64 @@ impl UserTask {
                 };
                 MapTrack {
                     vaddr,
-                    tracker: Arc::new(x),
-                    rwx: 0,
+                    tracker: Arc::new(x.with_release_class(FrameReleaseClass::UserMap)),
                 }
             })
             .collect();
+        trackers.iter().for_each(|tracker| tracker.tracker.clear());
         if vaddr.raw() != 0 {
             debug!(
                 "map {:?} @ {:#x} size: {:#x} flags: {:?}",
                 vaddr,
                 trackers[0].tracker.raw(),
                 count * PAGE_SIZE,
-                MappingFlags::URWX
+                flags
             );
             // map vpn to ppn
             trackers
                 .clone()
                 .iter()
                 .filter(|x| x.vaddr.raw() != 0)
-                .for_each(|x| self.map(x.tracker.0, x.vaddr, MappingFlags::URWX));
+                .for_each(|x| self.map(x.tracker.0, x.vaddr, flags));
         }
         let mut inner = self.pcb.lock();
         let ppn = trackers[0].tracker.0;
-        if mtype == MemType::Stack {
-            let finded_area = inner.memset.iter_mut().find(|x| x.mtype == mtype);
+            if mtype == MemType::Stack {
+            let finded_area = inner.memset.iter_mut().find(|x| x.mtype() == mtype);
             if let Some(area) = finded_area {
-                area.mtrackers.extend(trackers);
+                // The tracker map is keyed by page-aligned vaddr, so the
+                // extension run inserts in key order — no sort needed.
+                for tracker in trackers {
+                    area.tracker_insert(tracker);
+                }
             } else if mtype == MemType::Stack {
                 inner.memset.push(MemArea {
-                    mtype,
-                    mtrackers: trackers.clone(),
-                    file: None,
-                    offset: 0,
+                    mtrackers: MemArea::tracker_map(trackers),
+                    file_meta: None,
+                    flags_mtype: MemArea::packed(mtype, flags),
                     start: 0x7000_0000,
                     len: 0x1000_0000,
                 });
             }
         } else {
             inner.memset.push(MemArea {
-                mtype,
-                mtrackers: trackers.clone(),
-                file,
-                offset,
+                mtrackers: MemArea::tracker_map(trackers),
+                file_meta: file.map(|f| {
+                    // The mapping's original file range end (the file size
+                    // at mmap time, capped at the mapping end): writeback
+                    // never extends the file past it — the MAP_SHARED last
+                    // page only writes the requested range, no
+                    // page-boundary growth (C11).
+                    let mut st = Stat::default();
+                    let size = f.stat(&mut st).ok().map(|_| st.size as usize);
+                    let file_end = core::cmp::min(offset.saturating_add(len), size.unwrap_or(usize::MAX));
+                    Box::new(FileAreaMeta {
+                        file: f,
+                        offset,
+                        file_end,
+                    })
+                }),
+                flags_mtype: MemArea::packed(mtype, flags),
                 start,
                 len,
             });
@@ -366,12 +424,28 @@ impl UserTask {
     }
 
     pub fn sbrk(&self, addr: usize) -> usize {
-        let curr_page = self.pcb.lock().heap.div_ceil(PAGE_SIZE);
+        let heap = self.pcb.lock().heap;
+        let curr_page = heap.div_ceil(PAGE_SIZE);
         let after_page = addr.div_ceil(PAGE_SIZE);
-        // 如果需要申请内存
-        (curr_page..after_page).for_each(|i| {
-            self.frame_alloc(va!(i * PAGE_SIZE), MemType::CodeSection, 1);
-        });
+
+        if after_page < curr_page {
+            self.inner_map(|pcb| {
+                pcb.memset.sub_area(
+                    after_page * PAGE_SIZE,
+                    curr_page * PAGE_SIZE,
+                    &self.page_table,
+                );
+            });
+        } else {
+            (curr_page..after_page).for_each(|i| {
+                self.frame_alloc(
+                    va!(i * PAGE_SIZE),
+                    MemType::Mmap,
+                    1,
+                    MappingFlags::URW,
+                );
+            });
+        }
         self.pcb.lock().heap = addr;
         addr
     }
@@ -485,6 +559,10 @@ impl UserTask {
             .store(crate::watchdog::deadline_after(duration), Ordering::Relaxed);
     }
 
+    pub fn clear_wall_deadline(&self) {
+        self.wall_deadline_ns.store(0, Ordering::Relaxed);
+    }
+
     pub fn check_wall_deadline(&self) {
         self.check_wall_deadline_from_timer();
     }
@@ -517,11 +595,12 @@ impl UserTask {
         // cow fork
         pcb.memset.iter().for_each(|x| {
             let map_area = x.clone();
-            let flags = match x.mtype {
-                MemType::Shared | MemType::ShareFile => MappingFlags::URWX,
-                _ => MappingFlags::URX,
+            let flags = match x.mtype() {
+                MemType::Shared | MemType::ShareFile => x.flags(),
+                _ if x.flags().contains(MappingFlags::W) => x.flags() & !MappingFlags::W,
+                _ => x.flags(),
             };
-            map_area.mtrackers.iter().for_each(|x| {
+            map_area.mtrackers.values().for_each(|x| {
                 new_task.map(x.tracker.0, x.vaddr, flags);
                 self.map(x.tracker.0, x.vaddr, flags);
             });
@@ -535,6 +614,152 @@ impl UserTask {
             });
         });
         new_task
+    }
+
+    /// Make a user-accessible VMA page resident and return its physical page.
+    ///
+    /// Demand-paged file mappings may be valid while their PTE is absent.
+    /// Kernel copy-from-user paths must resolve those pages just like a user
+    /// load fault instead of reporting EFAULT solely because no PTE exists yet.
+    pub fn resolve_user_read(&self, vaddr: VirtAddr) -> Result<PhysAddr, Errno> {
+        let page = vaddr.floor();
+        let (paddr, flags) = {
+            let mut pcb = self.pcb.lock();
+            // C10c: binary-search the areas with a linear fallback (the
+            // areas are not strictly sorted — the stack area is created at
+            // task creation ahead of the lower exec mappings).
+            let first = {
+                let pp = pcb
+                    .memset
+                    .partition_point(|area| area.start + area.len <= page.raw());
+                if pcb
+                    .memset
+                    .get(pp)
+                    .is_some_and(|a| a.contains(page.raw()))
+                {
+                    pp
+                } else {
+                    pcb.memset
+                        .iter()
+                        .position(|a| a.contains(page.raw()))
+                        .ok_or(Errno::EFAULT)?
+                }
+            };
+            let area = &mut pcb.memset[first];
+
+            if !area.flags().contains(MappingFlags::U) {
+                return Err(Errno::EFAULT);
+            }
+
+            let paddr = if let Some(tracker) = area.mtrackers.get(&page.raw()) {
+                tracker.tracker.0
+            } else {
+                let frame = Arc::new(
+                    frame_alloc()
+                        .ok_or(Errno::ENOMEM)?
+                        .with_release_class(FrameReleaseClass::UserFault),
+                );
+                frame.clear();
+                if let Some(file) = area.file() {
+                    let offset = page.raw() + area.file_offset() - area.start;
+                    file.readat(offset, frame.0.slice_mut_with_len(PAGE_SIZE))?;
+                }
+                let paddr = frame.0;
+                area.tracker_insert(MapTrack {
+                    vaddr: page,
+                    tracker: frame,
+                });
+                paddr
+            };
+            (paddr, area.flags())
+        };
+
+        self.map(paddr, page, flags);
+        Ok(paddr)
+    }
+
+    /// Make a private, originally writable user page writable in this address space.
+    /// This is shared by user store faults and kernel copy-to-user paths.
+    pub fn resolve_cow_write(&self, vaddr: VirtAddr) -> Result<PhysAddr, Errno> {
+        // No alloc_stats() here: the heap lock is a plain spin lock and this
+        // runs in the trap path — a timer interrupt on the same hart can
+        // re-enter and deadlock (run36zb/36zc).
+        let page = vaddr.floor();
+        let (paddr, flags) = {
+            let mut pcb = self.pcb.lock();
+            // C10c: binary-search the areas (the linear find scanned ~254K
+            // areas per fault once the fragment munmaps split them). The
+            // areas are usually sorted by start, but the stack area is
+            // created at task creation ahead of the lower exec mappings, so
+            // the partition can miss — fall back to the linear find.
+            let first = {
+                let pp = pcb
+                    .memset
+                    .partition_point(|area| area.start + area.len <= page.raw());
+                if pcb
+                    .memset
+                    .get(pp)
+                    .is_some_and(|a| a.contains(page.raw()))
+                {
+                    pp
+                } else {
+                    pcb.memset
+                        .iter()
+                        .position(|a| a.contains(page.raw()))
+                        .ok_or(Errno::EFAULT)?
+                }
+            };
+            let area = &mut pcb.memset[first];
+
+            if !area.flags().contains(MappingFlags::U | MappingFlags::W)
+                || matches!(area.mtype(), MemType::Shared | MemType::ShareFile)
+            {
+                return Err(Errno::EFAULT);
+            }
+
+            // C10 liveness fix: the tracker lookup is an O(log n) BTreeMap
+            // get. The old linear find made a 4 GB mmap fault storm (1M
+            // pages faulted in order) O(K) per fault and O(K^2) overall,
+            // holding the pcb Mutex across the entire search — the exec
+            // hang and the ax-io freeze (executor exit_code spin) share
+            // this root. C10b: COW replacement is in-place via get_mut;
+            // the storm inserts land at their key position.
+            let paddr = if let Some(track) = area.mtrackers.get_mut(&page.raw()) {
+                if Arc::strong_count(&track.tracker) > 1 {
+                    let new_frame = frame_alloc()
+                        .ok_or(Errno::ENOMEM)?
+                        .with_release_class(FrameReleaseClass::UserFault);
+                    unsafe {
+                        new_frame
+                            .0
+                            .get_mut_ptr::<u8>()
+                            .copy_from_nonoverlapping(track.tracker.0.get_ptr(), PAGE_SIZE);
+                    }
+                    track.tracker = Arc::new(new_frame);
+                }
+                track.tracker.0
+            } else {
+                let frame = Arc::new(
+                    frame_alloc()
+                        .ok_or(Errno::ENOMEM)?
+                        .with_release_class(FrameReleaseClass::UserFault),
+                );
+                frame.clear();
+                if let Some(file) = area.file() {
+                    let offset = page.raw() + area.file_offset() - area.start;
+                    file.readat(offset, frame.0.slice_mut_with_len(PAGE_SIZE))?;
+                }
+                let paddr = frame.0;
+                area.tracker_insert(MapTrack {
+                    vaddr: page,
+                    tracker: frame,
+                });
+                paddr
+            };
+            (paddr, area.flags())
+        };
+        self.map(paddr, page, flags);
+        Ok(paddr)
     }
 
     #[inline]
@@ -554,6 +779,7 @@ impl UserTask {
             set_child_tid: 0,
             signal: SigSet::empty(),
             signal_queue: [0; REAL_TIME_SIGNAL_NUM],
+            pending_siginfo: None,
             exit_signal: 0,
             thread_exit_code: Option::None,
         });
@@ -564,11 +790,14 @@ impl UserTask {
         let new_task = Arc::new(Self {
             page_table: self.page_table.clone(),
             task_id,
-            process_id: self.task_id,
+            process_id: self.process_id,
             parent: RwLock::new(self.parent.read().clone()),
             pcb: self.pcb.clone(),
             tcb,
+            execution_token: self.execution_token.clone(),
             wall_deadline_ns: AtomicU64::new(crate::watchdog::new_child_task_deadline_ns(task_id)),
+            #[cfg(feature = "stallprobe")]
+            cur_syscall: AtomicU64::new(crate::stallprobe::SYS_NONE),
         });
         pcb.threads.push(Arc::downgrade(&new_task));
         crate::watchdog::register_user_task(Arc::downgrade(&new_task));
@@ -604,7 +833,7 @@ impl UserTask {
             .lock()
             .memset
             .iter()
-            .filter(|x| x.mtype != MemType::Stack)
+            .filter(|x| x.mtype() != MemType::Stack)
             .fold(0, |acc, x| max(acc, x.start + x.len));
         let shm_last = self
             .pcb
@@ -668,7 +897,15 @@ impl UserTask {
 
     pub fn fd_open(&self, fd: isize, filename: &str, flags: OpenFlags) -> VfsResult<File> {
         let path = self.fd_resolve(fd, filename)?;
-        File::open(path, flags)
+        // Use File::open (which handles O_CREAT and O_NOFOLLOW) when
+        // either flag is set.  File::open_link does not implement
+        // O_CREAT, so without this the BuildStorm /work/.build.rc
+        // creation fails with ENOENT.
+        if flags.contains(OpenFlags::CREAT) || flags.contains(OpenFlags::NOFOLLOW) {
+            File::open(path, flags)
+        } else {
+            File::open_link(path, flags)
+        }
     }
 
     #[inline]
@@ -721,5 +958,15 @@ impl AsyncTask for UserTask {
     #[inline]
     fn exit_code(&self) -> Option<usize> {
         self.pcb.lock().exit_code
+    }
+
+    fn try_acquire_execution(&self) -> bool {
+        self.execution_token
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    fn release_execution(&self) {
+        self.execution_token.store(false, Ordering::Release);
     }
 }

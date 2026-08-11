@@ -16,10 +16,15 @@ disk-la.img
 target/
 build/
 
+# Official final-round disk archives are local/cslab assets, never Git inputs.
+/2026OSImage-Pub/
+
 # Logs and temporary outputs
 *.log
 *.tmp
 qemu-output.txt
+__pycache__/
+*.pyc
 
 # M0 baseline diligence clones (kept out of the contest repository)
 .m0-baselines/

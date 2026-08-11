@@ -6,3 +6,8 @@ pub fn ebreak() {
         core::arch::asm!("int 3");
     }
 }
+
+#[inline]
+pub fn hlt() {
+    ::x86_64::instructions::hlt();
+}

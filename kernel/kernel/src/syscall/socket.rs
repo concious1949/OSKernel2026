@@ -1,6 +1,6 @@
 use super::SysResult;
 use crate::socket::{self, NetType};
-use crate::user::socket_pair::create_socket_pair;
+use crate::user::socket_pair::{SocketPair, create_socket_pair};
 use crate::user::UserTaskContainer;
 use crate::utils::useref::UserRef;
 use alloc::sync::Arc;
@@ -29,6 +29,8 @@ const SO_REUSEADDR: usize = 0x2;
 const SO_ERROR: usize = 0x4;
 const SO_SNDBUF: usize = 0x7;
 const SO_RCVBUF: usize = 0x8;
+const SOCK_NONBLOCK: usize = OpenFlags::NONBLOCK.bits();
+const SOCK_CLOEXEC: usize = OpenFlags::CLOEXEC.bits();
 
 #[derive(Debug)]
 pub struct NetMod;
@@ -122,13 +124,27 @@ impl UserTaskContainer {
         );
         let fds = socket_vector.slice_mut_with_len(2);
 
-        let socket = create_socket_pair();
+        let (left, right) = create_socket_pair();
         let rx_fd = self.task.alloc_fd().ok_or(Errno::ENFILE)?;
-        self.task.set_fd(rx_fd, File::new_dev(socket.clone()));
+        let rx_file = File::new_dev(left);
+        if net_type & SOCK_NONBLOCK != 0 {
+            *rx_file.flags.lock() |= OpenFlags::NONBLOCK;
+        }
+        if net_type & SOCK_CLOEXEC != 0 {
+            *rx_file.flags.lock() |= OpenFlags::CLOEXEC;
+        }
+        self.task.set_fd(rx_fd, rx_file);
         fds[0] = rx_fd as u32;
 
         let tx_fd = self.task.alloc_fd().ok_or(Errno::ENFILE)?;
-        self.task.set_fd(tx_fd, File::new_dev(socket.clone()));
+        let tx_file = File::new_dev(right);
+        if net_type & SOCK_NONBLOCK != 0 {
+            *tx_file.flags.lock() |= OpenFlags::NONBLOCK;
+        }
+        if net_type & SOCK_CLOEXEC != 0 {
+            *tx_file.flags.lock() |= OpenFlags::CLOEXEC;
+        }
+        self.task.set_fd(tx_fd, tx_file);
         fds[1] = tx_fd as u32;
 
         Ok(0)
@@ -248,10 +264,6 @@ impl UserTaskContainer {
         socket_addr: UserRef<SocketAddrIn>,
         len: usize,
     ) -> SysResult {
-        warn!(
-            "[task {}] sys_connect @ socket_fd: {:#x}, socket_addr: {:#x?}, len: {:#x}",
-            self.tid, socket_fd, socket_addr, len
-        );
         let socket = self
             .task
             .get_fd(socket_fd)
@@ -297,26 +309,46 @@ impl UserTaskContainer {
         addr: UserRef<SocketAddrIn>,
         addr_len: UserRef<usize>,
     ) -> SysResult {
-        debug!(
-            "[task {}] sys_recvfrom @ socket_fd: {:#x}, buffer_ptr: {}, len: {:#x}, flags: {:#x}, addr: {:#x?}, addr_len: {:#x?}", 
-            self.tid, socket_fd, buffer_ptr, len, flags, addr, addr_len
-        );
         let buffer = buffer_ptr.slice_mut_with_len(cmp::min(len, SOCKET_IO_CHUNK));
         let file = self.task.get_fd(socket_fd).ok_or(Errno::EINVAL)?;
+        if file
+            .get_bare_file()
+            .downcast_arc::<SocketPair>()
+            .is_ok()
+        {
+            return file.async_read(buffer).await;
+        }
         let socket = file
             .get_bare_file()
             .downcast_arc::<Socket>()
             .map_err(|_| Errno::EINVAL)?;
 
+        // TCP EOF is driven by the TCP state machine, not by yield counts.
+        // TcpConnection::recv_from() returns:
+        //   Ok((non_empty_data, remote)) — data available, deliver it
+        //   Ok((Vec::new(), remote))     — queue drained AND remote_closed
+        //                                  (peer sent FIN) → real EOF
+        //   Err(EmptyData)               — queue empty, peer still open,
+        //                                  keep polling
+        // The syscall layer only polls; it does not invent EOF from
+        // timeouts, retry counts, or agent_lite special cases.
         let (data, remote) = loop {
             if let Some(result) = self.socket_killed_result() {
                 return result;
             }
-            let res = socket.recv_from();
-
-            match res {
-                Ok(r) => break r,
+            match socket.recv_from() {
+                Ok((data, remote)) => {
+                    // Empty vec from recv_from means: queue is drained AND
+                    // the peer has sent FIN.  This is the only real EOF.
+                    if data.is_empty() {
+                        return Ok(0);
+                    }
+                    break (data, remote);
+                }
                 Err(_) => {
+                    if socket.inner.is_closed().unwrap_or(false) {
+                        return Ok(0);
+                    }
                     if file.flags.lock().contains(OpenFlags::NONBLOCK) {
                         return Err(Errno::EAGAIN);
                     }
@@ -327,6 +359,7 @@ impl UserTaskContainer {
         let rlen = cmp::min(data.len(), buffer.len());
         buffer[..rlen].copy_from_slice(&data[..rlen]);
         socket::note_socket_dequeue(data.len());
+        socket.options.lock().rsize += rlen;
 
         if addr.is_valid() {
             addr.with_mut(|socket_addr| {

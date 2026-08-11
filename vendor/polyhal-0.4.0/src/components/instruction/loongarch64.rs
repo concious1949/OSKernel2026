@@ -8,6 +8,11 @@ pub fn ebreak() {
 }
 
 #[inline]
+pub fn hlt() {
+    unsafe { loongArch64::asm::idle() };
+}
+
+#[inline]
 pub fn shutdown() -> ! {
     let ged_addr = va!(0x100E001C | VIRT_ADDR_START);
     log::info!("Shutting down...");

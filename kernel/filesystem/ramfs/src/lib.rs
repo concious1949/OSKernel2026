@@ -9,7 +9,7 @@ use core::ops::Add;
 use libc_types::consts::UTIME_OMIT;
 use libc_types::types::{Stat, StatMode, TimeSpec};
 use polyhal::pagetable::PAGE_SIZE;
-use runtime::frame::{frame_alloc, FrameTracker};
+use runtime::frame::{FrameReleaseClass, FrameTracker, frame_alloc};
 use sync::Mutex;
 use syscalls::Errno;
 use vfscore::{DirEntry, FileSystem, FileType, INodeInterface, VfsResult};
@@ -446,7 +446,9 @@ impl INodeInterface for RamFile {
 
         let original_pages = inner.len();
         for _ in original_pages..pages {
-            let Some(frame) = frame_alloc() else {
+            let Some(frame) =
+                frame_alloc().map(|frame| frame.with_release_class(FrameReleaseClass::Ramfs))
+            else {
                 inner.truncate(original_pages);
                 return Err(Errno::ENOSPC);
             };
@@ -499,7 +501,9 @@ impl INodeInterface for RamFile {
         }
 
         for _ in page_cont.len()..target_pages {
-            let Some(frame) = frame_alloc() else {
+            let Some(frame) =
+                frame_alloc().map(|frame| frame.with_release_class(FrameReleaseClass::Ramfs))
+            else {
                 page_cont.truncate(original_pages);
                 return Err(Errno::ENOSPC);
             };

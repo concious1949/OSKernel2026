@@ -6,6 +6,12 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [features]
 net = []
+# Diagnostic only: BuildStorm stall probe. Never enabled in an official
+# candidate build.
+stallprobe = []
+# C11 diagnostic instrumentation (short-repro runs). NEVER enabled in an
+# official candidate build; probes are behavior-invariant and rate-bounded.
+c11diag = []
 
 [build-dependencies]
 toml = "0.5.2"

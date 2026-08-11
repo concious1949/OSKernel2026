@@ -5,9 +5,12 @@ mod unaligned;
 use super::{EscapeReason, TrapType};
 use crate::trapframe::TrapFrame;
 use core::arch::naked_asm;
+use log::error;
 use loongArch64::register::estat::{self, Exception, Trap};
 use loongArch64::register::{
-    badv, ecfg, eentry, prmd, pwch, pwcl, stlbps, ticlr, tlbidx, tlbrehi, tlbrentry,
+    badv,
+    ecfg::{self, LineBasedInterrupt},
+    eentry, euen, prmd, pwch, pwcl, stlbps, ticlr, tlbidx, tlbrehi, tlbrentry,
 };
 use polyhal::irq::TIMER_IRQ;
 use unaligned::emulate_load_store_insn;
@@ -131,6 +134,26 @@ pub unsafe extern "C" fn tlb_fill() {
         "
         .balign 4096
             csrwr   $t0, LA_CSR_TLBRSAVE
+            # Kernel direct-map addresses have bits 63:62 == 0b10. They are
+            # not represented by the user PGD, so fill an identity mapping
+            # directly from TLBRERA's refill page number.
+            csrrd   $t0, LA_CSR_TLBRBADV
+            bstrpick.d $t0, $t0, 63, 62
+            xori    $t0, $t0, 2
+            bnez    $t0, 1f
+            csrrd   $t0, LA_CSR_TLBREHI
+            bstrpick.d $t0, $t0, 47, 13
+            slli.d  $t0, $t0, 13
+            ori     $t0, $t0, 0x73
+            csrwr   $t0, LA_CSR_TLBRELO0
+            addi.d  $t0, $t0, 2047
+            addi.d  $t0, $t0, 2047
+            addi.d  $t0, $t0, 2
+            csrwr   $t0, LA_CSR_TLBRELO1
+            tlbfill
+            csrrd   $t0, LA_CSR_TLBRSAVE
+            ertn
+        1:
             csrrd   $t0, LA_CSR_PGD
             lddir   $t0, $t0, 3
             lddir   $t0, $t0, 1
@@ -188,8 +211,33 @@ pub fn init() {
     eentry::set_eentry(trap_vector_base as usize);
 }
 
+/// Initialize the per-hart trap state omitted by polyhal-boot's LoongArch
+/// secondary entry.  Secondary harts initially accept only their local timer;
+/// external device interrupts remain routed to the boot hart.
+pub fn init_secondary() {
+    init();
+    ecfg::set_lie(LineBasedInterrupt::TIMER);
+}
+
 fn loongarch64_trap_handler(tf: &mut TrapFrame) -> TrapType {
     let estat = estat::read();
+
+    // Handle SXD (SIMD Extension Disable, Ecode 0x10).
+    // glibc 2.38/2.41 ld.so uses LSX vld/vst instructions.  When
+    // EUEN.SXE=0 the CPU raises SXD.  Enable SXE and retry the
+    // faulting instruction in-place.
+    if estat.ecode() == 0x10 {
+        euen::set_sxe(true);
+        return TrapType::Unknown;
+    }
+
+    // Enable scalar floating point on first use and retry the faulting
+    // instruction. Treating FPD as SIGILL skips valid user instructions.
+    if matches!(estat.cause(), Trap::Exception(Exception::FloatingPointUnavailable)) {
+        euen::set_fpe(true);
+        return TrapType::Unknown;
+    }
+
     let trap_type = match estat.cause() {
         Trap::Exception(Exception::Breakpoint) => {
             tf.era += 4;
@@ -220,10 +268,15 @@ fn loongarch64_trap_handler(tf: &mut TrapFrame) -> TrapType {
         | Trap::Exception(Exception::FetchPageFault) => {
             TrapType::InstructionPageFault(badv::read().vaddr())
         }
-        Trap::Exception(Exception::FetchInstructionAddressError)
-        | Trap::Exception(Exception::InstructionNotExist)
-        | Trap::Exception(Exception::InstructionPrivilegeIllegal)
-        | Trap::Exception(Exception::FloatingPointUnavailable) => TrapType::IllegalInstruction(tf.era),
+        Trap::Exception(Exception::FetchInstructionAddressError) => {
+            TrapType::IllegalInstruction(tf.era)
+        }
+        Trap::Exception(Exception::InstructionNotExist) => {
+            TrapType::IllegalInstruction(tf.era)
+        }
+        Trap::Exception(Exception::InstructionPrivilegeIllegal) => {
+            TrapType::IllegalInstruction(tf.era)
+        }
         // Load Fault
         Trap::Exception(Exception::LoadPageFault)
         | Trap::Exception(Exception::PageNonReadableFault)

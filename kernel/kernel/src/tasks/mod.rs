@@ -16,7 +16,8 @@ use alloc::{
     {sync::Arc, vec::Vec},
 };
 pub use async_ops::{
-    futex_requeue, futex_wake, WaitFutex, WaitHandleAbleSignal, WaitPid, WaitSignal,
+    futex_requeue, futex_wake, futex_wake_bitset, WaitFutex, WaitHandleAbleSignal, WaitPid,
+    WaitSignal,
 };
 use devices::get_net_device;
 use exec::exec_with_process;
@@ -24,14 +25,18 @@ use executor::{
     current_task, set_current_task, thread, yield_now, AsyncTask, TaskId, DEFAULT_EXECUTOR,
 };
 use fs::pathbuf::PathBuf;
-pub use memset::{MapTrack, MemArea, MemType};
+pub use memset::{FileAreaMeta, MapTrack, MemArea, MemType, TrackerMap};
 use polyhal::common::get_cpu_num;
 pub use shm::{MapedSharedMemory, SharedMemory, SHARED_MEMORY};
-pub use task::UserTask;
+pub use task::{FutexWaiter, UserTask};
 
 pub enum UserTaskControlFlow {
     Continue,
     Break,
+    /// The in-flight syscall was interrupted by a pending unmasked signal:
+    /// the syscall future is dropped and its return value is set to -EINTR;
+    /// the entry loop's check_signal then installs the handler.
+    Interrupted,
 }
 
 #[allow(dead_code)]
@@ -56,6 +61,11 @@ pub fn init() {
 
 pub fn run_tasks() {
     DEFAULT_EXECUTOR.run()
+}
+
+#[inline]
+pub fn executor_inited() -> bool {
+    DEFAULT_EXECUTOR.is_inited()
 }
 
 pub async fn add_user_task_with_cwd(

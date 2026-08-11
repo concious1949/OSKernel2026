@@ -58,6 +58,14 @@ unsafe extern "C" fn _secondary_start() -> ! {
         "# Load Stack Pointer From Message Buffer
         li.w         $t0, {MBUF1}
         iocsrrd.d    $sp, $t0
+        lu52i.d      $sp, $sp, -1792           # cached DMW alias
+
+        # Match the primary entry before Rust touches the secondary stack.
+        li.w         $t0, 0xb0                  # PLV=0, IE=0, DA=0, PG=1
+        csrwr        $t0, 0x0                   # LOONGARCH_CSR_CRMD
+        li.w         $t0, 0x00
+        csrwr        $t0, 0x1                   # LOONGARCH_CSR_PRMD
+        csrwr        $t0, 0x2                   # LOONGARCH_CSR_EUEN
 
         csrrd        $a0, 0x20                  # cpuid
         la.global    $t0, {entry}

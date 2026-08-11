@@ -1,0 +1,6 @@
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/fp-context-repro-la
+write /workspace/harness/final-2026/fp-context-repro.sh /glibc/buildstorm_testcode.sh
+write /artifacts/fp-context-repro-la /glibc/fp-context-repro-la
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/fp-context-repro-la mode 0100755

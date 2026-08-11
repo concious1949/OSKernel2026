@@ -111,6 +111,7 @@ version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "43f9365b6b0c9e1663ca4ca9440c00eda46bc85a3407070be8b5e0d8d1f29629"
 dependencies = [
+ "log",
  "spin 0.9.8",
 ]
 
@@ -216,6 +217,7 @@ dependencies = [
  "libc-types",
  "log",
  "lwext4_rust",
+ "polyhal",
  "sync",
  "syscalls",
  "vfscore",
@@ -373,6 +375,7 @@ version = "0.1.0"
 dependencies = [
  "devices",
  "log",
+ "polyhal",
  "virtio-drivers",
 ]
 
@@ -552,8 +555,6 @@ checksum = "e0a7ae3ac2f1173085d398531c705756c94a4c56843785df85a60c1a0afac116"
 [[package]]
 name = "polyhal"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "385f80f996f5341d96d5833d456f452480f90ad5e208efe9325b965e5785bc7f"
 dependencies = [
  "aarch64-cpu",
  "acpi",
@@ -584,8 +585,6 @@ dependencies = [
 [[package]]
 name = "polyhal-boot"
 version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc167008a7396cb78e43ea644e9cd300dde6a456bb8ac941fb459bf2cb82c669"
 dependencies = [
  "aarch64-cpu",
  "cfg-if",
@@ -653,6 +652,7 @@ version = "0.1.0"
 dependencies = [
  "libc-types",
  "log",
+ "polyhal",
  "sync",
  "syscalls",
  "vfscore",
