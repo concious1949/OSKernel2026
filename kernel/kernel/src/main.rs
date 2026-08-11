@@ -28,6 +28,8 @@ mod syscall;
 mod stallprobe;
 #[cfg(feature = "c11diag")]
 pub mod diag;
+#[cfg(feature = "execslotdiag")]
+mod execslot;
 mod tasks;
 mod user;
 mod utils;
@@ -224,6 +226,17 @@ fn supervisor_fault_fatal(cx_ref: &TrapFrame, trap_type: TrapType) -> ! {
 #[export_name = "_interrupt_for_arch"]
 /// Handle kernel interrupt
 fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
+    #[cfg(feature = "execslotdiag")]
+    match trap_type {
+        TrapType::StorePageFault(_)
+        | TrapType::LoadPageFault(_)
+        | TrapType::InstructionPageFault(_)
+        | TrapType::IllegalInstruction(_)
+        | TrapType::SysCall => {
+            crate::execslot::trap_diag(cx_ref, trap_type);
+        }
+        _ => {}
+    }
     match trap_type {
         TrapType::StorePageFault(addr) => {
             // A trap from user mode (sstatus.SPP == User) goes through the

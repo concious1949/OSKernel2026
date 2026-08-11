@@ -12,6 +12,10 @@ stallprobe = []
 # C11 diagnostic instrumentation (short-repro runs). NEVER enabled in an
 # official candidate build; probes are behavior-invariant and rate-bounded.
 c11diag = []
+# Executor-slot trap diagnostics (post-C11 investigation). NEVER enabled in
+# an official candidate build; rate-limited 16-line [EXEC-SLOT-TRAP] /
+# [EXEC-SLOT-MISS] output, no allocation in the trap path.
+execslotdiag = []
 
 [build-dependencies]
 toml = "0.5.2"

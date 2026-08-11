@@ -283,6 +283,41 @@ pub fn diagnostic_snapshot() -> (bool, Vec<TaskId>, Vec<Option<TaskId>>) {
     (queue_available, queue_ids, core_ids)
 }
 
+/// Diagnostic-only, allocation-free classification of the current hart's
+/// executor slot, so trap-path diagnostics can distinguish why
+/// `current_task()` would fail WITHOUT calling it. Never changes
+/// `current_task()` semantics; no locks beyond a slot `try_lock`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskSlotSnapshot {
+    /// Executor cores not initialized yet (boot window).
+    Uninitialized,
+    /// `hart_id()` beyond the slot array (init/CPU-count/hart-mapping bug).
+    OutOfRange,
+    /// Slot mutex held by another context right now (try_lock failed).
+    Busy,
+    /// Slot is empty (`None`): no task runs on this hart.
+    Empty,
+    /// Slot holds a task (id shown).
+    Task(usize),
+}
+
+pub fn current_task_slot_snapshot() -> TaskSlotSnapshot {
+    let Some(cores) = DEFAULT_EXECUTOR.cores.try_get() else {
+        return TaskSlotSnapshot::Uninitialized;
+    };
+    let hart = hart_id();
+    let Some(slot) = cores.get(hart) else {
+        return TaskSlotSnapshot::OutOfRange;
+    };
+    match slot.try_lock() {
+        None => TaskSlotSnapshot::Busy,
+        Some(guard) => match guard.as_ref() {
+            None => TaskSlotSnapshot::Empty,
+            Some(task) => TaskSlotSnapshot::Task(task.get_task_id()),
+        },
+    }
+}
+
 #[inline]
 pub fn current_task() -> Arc<dyn AsyncTask> {
     // CURRENT_TASK.lock().as_ref().map(|x| x.clone()).unwrap()

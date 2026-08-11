@@ -1,0 +1,6 @@
+# C240 focused SIGILL test injection (rv, disposable image only).
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/sigill-testcode-rv.sh /glibc/buildstorm_testcode.sh
+write /artifacts/sigill-test-rv /glibc/sigill-test-rv
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/sigill-test-rv mode 0100755
