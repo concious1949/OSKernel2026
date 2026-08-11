@@ -57,7 +57,17 @@ fn kernel_callback(context: &mut TrapFrame) -> TrapType {
             TrapType::StorePageFault(stval)
         }
         Trap::Exception(Exception::InstructionPageFault) => TrapType::InstructionPageFault(stval),
-        Trap::Exception(Exception::IllegalInstruction) => TrapType::IllegalInstruction(stval),
+        // Post-C11: for scause=2 (illegal instruction) RISC-V stval holds the
+        // faulting INSTRUCTION BITS, not an address — the faulting PC is
+        // sepc. Dispatching stval as the "addr" made the kernel translate
+        // and deliver a garbage address (0xffffffff for .word 0xffffffff)
+        // and, when the bits were below VIRT_ADDR_START, misroute a
+        // kernel-mode illegal instruction into the USER SIGILL path (where
+        // current_user_task() panics on an empty executor slot). LoongArch
+        // already uses era (its sepc). Unified to sepc here.
+        Trap::Exception(Exception::IllegalInstruction) => {
+            TrapType::IllegalInstruction(context.sepc)
+        }
         Trap::Exception(Exception::LoadPageFault) => TrapType::LoadPageFault(stval),
         Trap::Interrupt(Interrupt::SupervisorExternal) => TrapType::SupervisorExternal,
         _ => {
