@@ -1,0 +1,13 @@
+# C13 variant 2/3: EMPTY cagent group (START/END only, no workload).
+# Disposable image only.
+write /artifacts/c13-zero-fill-test-la /glibc/c13-zero-fill-test-la
+rm /glibc/cagent_testcode.sh
+rm /musl/cagent.sh
+write /workspace/harness/final-2026/c13-empty-cagent-testcode.sh /glibc/cagent_testcode.sh
+write /workspace/harness/final-2026/c13-empty-cagent-testcode.sh /musl/cagent.sh
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/c13-zero-fill-testcode-la.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/cagent_testcode.sh mode 0100755
+set_inode_field /musl/cagent.sh mode 0100755
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/c13-zero-fill-test-la mode 0100755

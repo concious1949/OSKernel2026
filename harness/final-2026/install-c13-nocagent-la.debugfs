@@ -1,0 +1,10 @@
+# C13 variant 1/3: NO cagent group (control — mirrors C11 where cagent
+# never ran).  Disposable image only.
+write /artifacts/c13-zero-fill-test-la /glibc/c13-zero-fill-test-la
+rm /glibc/cagent_testcode.sh
+rm /musl/cagent.sh
+write /workspace/harness/final-2026/c13-skip-cagent /c13_skip_cagent
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/c13-zero-fill-testcode-la.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/c13-zero-fill-test-la mode 0100755

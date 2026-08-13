@@ -1,0 +1,8 @@
+# C13 variant 3/3: OFFICIAL cagent group untouched (full workload: server +
+# ten parallel agent_lite tests).  Only the buildstorm group script is
+# replaced by the zero-fill test.  Disposable image only.
+write /artifacts/c13-zero-fill-test-la /glibc/c13-zero-fill-test-la
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/c13-zero-fill-testcode-la.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/c13-zero-fill-test-la mode 0100755
