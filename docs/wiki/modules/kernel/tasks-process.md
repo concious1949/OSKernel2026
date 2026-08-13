@@ -86,6 +86,13 @@ exit/wait 链与 initproc 组流程。修改生命周期语义时先读
 - `sys_exit`/`sys_exit_group` → `thread_exit`/`finish_process_exit`/
   `exit_with_signal`；退出码经 executor 的 `exit_code` 流程先退出再丢弃 future
   （[executor](../packages/executor.md) 的 `run_ready_task`）。
+- C13 teardown 竞态（2026-08-12）：`kill_all_tasks` 曾对另一核正在轮询（
+  mid-poll）的任务直接走完整退出路径释放帧，导致复用帧的 allocator 元数据
+  损坏（RV buddy `clear_used` panic、读回垃圾）。修复：`kill_all_tasks` 对
+  持有 execution token 的任务跳过 `exit`（`try_acquire_execution` 失败 →
+  continue，drain 下一轮在任务空闲后再安全退出；`exit` 本身保持 C245 完整
+  清理语义，期间持有 token）。两阶段 exit 方案（exit 请求 + finalize 清理）
+  曾实现后因与 cagent-sh wedge 相关而被回退。
 - `sys_wait4` 用 `WaitPid` Future（[async_ops.rs](../../../../kernel/kernel/src/tasks/async_ops.rs)），
   `sys_waitid` 相关语义在 `syscall/task.rs`。
 - 信号导致的退出经 [user-signal](user-signal.md) 的默认动作路径。

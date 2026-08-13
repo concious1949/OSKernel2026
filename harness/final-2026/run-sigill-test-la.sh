@@ -18,7 +18,9 @@ set -euo pipefail
 
 KERNEL="${KERNEL:?set KERNEL to the diagnostic kernel-la}"
 TEST_IMAGE="${TEST_IMAGE:?set TEST_IMAGE to the modified disposable LA image}"
-QEMU_ROOT="${QEMU_ROOT:-/home/yxzhang/qemu-9.2.1-final-2026}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+LOCAL="$ROOT/2026OSImage-Pub/.local"
+QEMU_ROOT="${QEMU_ROOT:-$LOCAL/qemu-9.2.1}"
 CONTEST_IMAGE="${CONTEST_IMAGE:-zhouzhouyi/os-contest:20260510}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-240}"
 ARTIFACT_DIR="${ARTIFACT_DIR:?set ARTIFACT_DIR to a new evidence directory}"

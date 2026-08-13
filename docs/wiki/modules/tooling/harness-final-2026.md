@@ -73,6 +73,13 @@
 - [run-cagent-smoke-rv.sh](../../../../harness/final-2026/run-cagent-smoke-rv.sh) /
   [run-cagent-smoke-la.sh](../../../../harness/final-2026/run-cagent-smoke-la.sh)：
   聚焦 CAgent 冒烟（不能替代官方 10/10）。
+- [run-c12-cagent-first.sh rv|la](../../../../harness/final-2026/run-c12-cagent-first.sh)：
+  C12 OJ-shape 诊断（DIAGNOSTIC，绝不等于官方）——官方镜像独立副本直写
+  （无 `-snapshot`），OJ 命令形态（RV `-m 16G -smp 8` virtio-mmio、LA
+  `-m 36G -smp 12` virtio-pci）、QEMU 9.2.1、3,000 秒平台上限；CAgent
+  END/code 0 + toolchain/minibuild OK 后提前终止（RV 再观察 timed build
+  窗口，LA 短宽限避免已知 SIGSEGV 洪泛）；本地镜像与 OJ 镜像 marker 已被
+  证明不完全一致，结果只标 oj-shape-diagnostic。
 - 诊断复现脚本（`run-*-repro.sh`/`*-repro.sh`、`*-testcode.sh`）与
   `install-*.debugfs`：单一故障签名的确定性复现。
 
@@ -81,11 +88,18 @@
 - [validate-buildstorm-evidence.py](../../../../harness/final-2026/validate-buildstorm-evidence.py)：
   校验 `BUILDSTORM_TOOLCHAIN ok`/`MINIBUILD ok`/`COMPILE mode=multi ok=true`、
   架构、8 核、elapsed time、产物大小、fatal 签名、组完成顺序与关机。
+- [validate-c12-cagent-first.py](../../../../harness/final-2026/validate-c12-cagent-first.py)：
+  校验 CAgent-first（START 顺序、END、code 0、十 testcase 恰各一次全 pass、
+  官方 judge 10/10、toolchain/minibuild 仍过、OJ 内存/核数形态、无 panic/
+  EXEC-SLOT、0/143 终止）。
 - [verify-official-assets.sh](../../../../harness/final-2026/verify-official-assets.sh)、
   [qemu-921-rv-wrapper.sh](../../../../harness/final-2026/qemu-921-rv-wrapper.sh)/
   la-wrapper：资产与 QEMU 身份核验。
 - 自测：[test-run-official-final-paths.sh](../../../../harness/final-2026/test-run-official-final-paths.sh)、
-  [test-validate-buildstorm-evidence.sh](../../../../harness/final-2026/test-validate-buildstorm-evidence.sh)。
+  [test-validate-buildstorm-evidence.sh](../../../../harness/final-2026/test-validate-buildstorm-evidence.sh)、
+  [test-c12-validator-negative.sh](../../../../harness/final-2026/test-c12-validator-negative.sh)
+  （C12 validator 负向：顺序颠倒/缺重复 testcase/reject/缺 END/错内存核数/
+  snapshot/panic/124/分类等 16 项必须 RED）。
 
 ## 官方与聚焦运行边界
 

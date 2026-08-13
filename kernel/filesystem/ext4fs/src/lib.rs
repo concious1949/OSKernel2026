@@ -572,7 +572,7 @@ impl INodeInterface for Ext4FileWrapper {
 /// FS is exonerated and the fault is inside the archive bytes or above).
 #[cfg(feature = "c11diag")]
 mod c11diag {
-    use polyhal::println;
+    use polyhal::{print, println};
     use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
     use devices::utils::fnv1a32;
 
@@ -612,6 +612,13 @@ mod c11diag {
             || path.contains(".rlib")
             || path.contains("target/riscv64gc-unknown-linux-musl")
             || path.contains("target/loongarch64-unknown-linux-musl")
+            // C13: the zero-fill regression test paths (/tmp/c13zf-* and
+            // the storage-contract /tmp/c11sc-*).  The hole reads are
+            // never-written regions, so the write-compare below cannot
+            // fire for them; the first-16-bytes content print in on_read
+            // shows what the FS actually returns at the boundary.
+            || path.contains("c13zf")
+            || path.contains("c11sc")
     }
 
     pub fn on_write(path: &str, offset: usize, buf: &[u8]) {
@@ -648,6 +655,16 @@ mod c11diag {
                 buf.len(),
                 fnv1a32(buf)
             );
+            // C13: bounded content sample for the zero-fill paths (first
+            // 16 bytes) — distinguishes "FS returned garbage" (device/
+            // cache provenance) from "FS returned zeros, corruption below".
+            if path.contains("c13zf") || path.contains("c11sc") {
+                print!("[C11F]  b=");
+                for b in &buf[..core::cmp::min(16, buf.len())] {
+                    print!("{:02x}", b);
+                }
+                println!();
+            }
         }
         // Compare against the last matching write record.
         let path_h = fnv1a32(path.as_bytes()) as u64;

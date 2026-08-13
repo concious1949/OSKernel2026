@@ -1,88 +1,88 @@
 # Acceptance Criteria
 
-This project treats machine-checkable results as the source of truth.
+Updated 2026-08-11. Machine-checkable evidence is the source of truth.
 
-## Global Acceptance
+## Change Acceptance
 
-A task is accepted only when all applicable conditions are true:
+A development change is accepted only when all applicable conditions hold:
 
-1. The task's own acceptance criteria in `TASK_QUEUE.md` are satisfied.
-2. The required harness command passes, or the task is explicitly marked blocked.
-3. Previously passing regression checks still pass.
-4. The diff is limited to the files allowed by the task.
-5. No existing tests or checks were deleted, bypassed, weakened, or reworded to
-   hide failure.
-6. AI usage and decisions are recorded in `AGENT_LOG.md` and, when relevant,
-   `DECISION_LOG.md`.
-7. The completed task is committed with a meaningful message and trailers.
+1. It starts from a recorded deterministic failure or explicit contract gap.
+2. The diff is limited to the intended source, test, and documentation scope.
+3. A focused test proves red-before/green-after, or the packet explains why a
+   red baseline cannot be obtained.
+4. Relevant previously green RV and LA regressions remain green.
+5. Official tests, markers, clocks, CPU counts, and timeouts are unchanged.
+6. Diagnostic probes are feature-gated and absent from production outputs.
+7. `PLAN.md` records the verdict and routes detailed evidence to one packet.
+8. Commit and push happen only with the authorization required by `AGENTS.md`.
 
-## Contest Build Acceptance
+## Build Acceptance
 
-The contest build path must eventually satisfy:
+- Repository-root `make all` runs offline in the pinned contest container.
+- It emits real ELF files `kernel-rv` and `kernel-la`.
+- Dependencies are source-vendored; no evaluation-time network is required.
+- lwext4 is rebuilt from vendored C source rather than trusting tracked `.a`.
+- The production configuration uses the intended 256 MiB heap and no resident
+  diagnostic feature or probe string.
+- The exact source manifest, output hashes, sizes, command, and log are recorded.
 
-- `make all` runs inside the official contest environment or an equivalent
-  pinned Dockerfile.
-- The build emits `kernel-rv`.
-- After RISC-V is stable, the build emits `kernel-la`.
-- Generated outputs are ELF kernels, not placeholder files.
+## Focused Guest Acceptance
 
-## Harness Acceptance
+- The test uses QEMU 9.2.1 and the final-round architecture command shape.
+- Official images are never modified in place; writable tests use disposable
+  copies or snapshot mode.
+- The target group emits its required start/end markers and validator result.
+- A group followed by a later panic is reported as target-group GREEN plus the
+  later failure, not as a clean whole-run pass.
+- Exit 124, host timeout, or a missing completion marker is TIME-RED regardless
+  of progress beyond an earlier failure point.
 
-The local harness must eventually verify:
+## Official Final-Round Acceptance
 
-- The official QEMU command can boot the produced kernel.
-- The RISC-V harness reproduces the OJ-shaped fixed image path:
-  `qemu-system-riscv64 -machine virt -kernel kernel-rv -m 1G -nographic -smp 1 -bios default -drive file=sdcard-rv.img,if=none,format=raw,id=x0 -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device,netdev=net -netdev user,id=net -rtc base=utc`.
-- The LoongArch harness reproduces the OJ-shaped fixed image path:
-  `qemu-system-loongarch64 -kernel kernel-la -m 1G -nographic -smp 1 -drive file=sdcard-la.img,if=none,format=raw,id=x0 -device virtio-blk-pci,drive=x0 -no-reboot -device virtio-net-pci,netdev=net0 -netdev user,id=net0 -rtc base=utc`.
-- Test output contains required group markers:
-  `#### OS COMP TEST GROUP START <name> ####`
-  and
-  `#### OS COMP TEST GROUP END <name> ####`.
-- QEMU exits cleanly before timeout.
-- Regression groups already marked green continue to pass.
+An official run uses the unmodified `final-2026` suite at source
+`b5ec6ef8497e1818cbdec3b54bb722f036e57972`, official images, 8 vCPUs, 8 GiB,
+QEMU 9.2.1, snapshot mode, and the exact 3,000-second total limit.
 
-The scaffold harness is allowed to fail until a real baseline/kernel exists.
-False green placeholder kernels are not acceptable.
+Pre-board acceptance requires:
 
-## Test Group Acceptance
+- RV validator PASS;
+- LoongArch LA1 and LA2 PASS;
+- `BUILDSTORM_TOOLCHAIN ok`;
+- `BUILDSTORM_MINIBUILD ok`;
+- `BUILDSTORM_COMPILE mode=multi ok=true` with the correct architecture and
+  artifact-size validation;
+- CAgent 10/10 glibc cases on RV and LA;
+- required completion markers and clean shutdown or a precisely classified
+  fatal result;
+- a clean exported snapshot that reproduces the tested production kernels.
 
-| Group | Harness evidence required | Current status |
-|---|---|---|
-| basic | QEMU exits 0; output contains exact `basic` or judge-style `basic-glibc`/`basic-musl` START/END markers; output contains every `Testing <case> :` line from `basic/run-all.sh` (`brk`, `chdir`, `clone`, `close`, `dup2`, `dup`, `execve`, `exit`, `fork`, `fstat`, `getcwd`, `getdents`, `getpid`, `getppid`, `gettimeofday`, `mkdir_`, `mmap`, `mount`, `munmap`, `openat`, `open`, `pipe`, `read`, `times`, `umount`, `uname`, `unlink`, `wait`, `waitpid`, `write`, `yield`); every printed case prologue is followed by a complete real test-binary START/END output block; output has no failure signal. | Green for RISC-V and LoongArch in the official image, including captured `basic-glibc`/`basic-musl` sdcard layout, as of TASK-020. |
-| busybox | START/END `busybox`; each command in `busybox_cmd.txt` emits its success line and no fail line. | Pending. |
-| libctest | START/END `libctest`; static and dynamic libc test scripts both run to completion without failure output. | Pending. |
-| lua | START/END `lua`; each Lua script emits a success line and no fail line. | Pending. |
-| libcbench | START/END `libcbench`; `libc-bench` runs to completion without failure output. | Pending. |
-| lmbench | START/END `lmbench`; benchmark subcommands complete and print their result lines without failure output. | Pending. |
-| unixbench | START/END `unixbench`; each UnixBench subtest prints a result line without failure output. | Pending. |
-| iozone | START/END `iozone`; each iozone mode prints result output without failure output. | Pending. |
-| iperf | START/END `iperf`; UDP/TCP loopback cases emit success lines and no fail line. | Pending. |
-| netperf | START/END `netperf`; loopback cases emit success lines and no fail line. | Pending. |
-| cyclictest | START/END `cyclictest`; no-stress and stress runs emit success lines and no fail line. | Pending. |
-| ltp | START/END `ltp`; each executed LTP case reports an acceptable exit status and no failure output. | Pending. |
+## OJ Acceptance
 
-## Current Minimum Acceptance
+- Submit only a remotely verified GitLab `main` SHA.
+- Record the exact SHA and submit once unless another attempt is explicitly
+  authorized.
+- Archive corruption, panic, missing group completion, checkout failure, and
+  timeout are distinct failure classes.
+- BuildStorm COMPILE plus CAgent success makes an OJ-GREEN candidate; it does
+  not replace the remaining local official matrix or physical-board gates.
 
-Before M0 locks the exact baseline repository and commit, the workflow scaffold
-is accepted if:
+## Physical Acceptance
 
-- Workflow documents exist.
-- `review_packets/` exists.
-- `harness/run-rv.sh` exists and fails clearly when no real `kernel-rv` exists.
-- The remote execution strategy is documented.
+VisionFive 2 and LoongArch 2K1000LA support remains unaccepted until official
+cases and hardware are available and real boot/test evidence is recorded.
 
-## M0 Baseline Diligence Acceptance
+## C11 Gate Snapshot
 
-M0 is accepted only when:
+| Gate | Current verdict |
+| --- | --- |
+| Offline production `make -B all` | PASS, RV `5528790d…`, LA `e3004499…` |
+| Kernel source manifest | PASS, 177/177 |
+| Storage-contract target group | GREEN once per architecture; RV next group hit known executor panic |
+| RV short-core | PROGRESS-GREEN/TIME-RED, no completion marker |
+| Official BuildStorm COMPILE | 0/3 complete |
+| Official CAgent RV/LA | Pending |
+| OJ C11 trial | Submitted at `c3c8c4da`, result pending |
+| Physical boards | Pending |
 
-- Candidate testing happens inside `zhouzhouyi/os-contest:20260510`, or a
-  documented equivalent ground-truth environment approved by the user.
-- RISC-V and LoongArch build/boot/test evidence is recorded for each tested
-  candidate.
-- The chosen baseline repository and exact commit hash are recorded in
-  `DECISION_LOG.md`.
-- The license is recorded and confirmed contest-compliant.
-- The first baseline attribution commit plan is written.
-- The implementation task queue is updated from real pass/fail data, not memory
-  or reputation.
+Current evidence and limitations are authoritative in `PLAN.md` and
+`review_packets/2026-08-10-c11-libcore-integrity/README.md`.

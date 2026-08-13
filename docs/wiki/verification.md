@@ -41,6 +41,14 @@ CAgent gate 要求两个架构各自通过全部十个 glibc cases，并保留�
 不得伪造时钟、`/proc/uptime`、CPU 数或 benchmark 输出。聚焦 smoke 可帮助定位，
 但不能替代官方形态的 10/10 结果。
 
+C12 起内核组序为 CAgent-first（…ltp → cagent → buildstorm），保证 CAgent
+score 在 BuildStorm 之前产生。OJ-shape 诊断 runner
+[run-c12-cagent-first.sh](../../harness/final-2026/run-c12-cagent-first.sh) 使用
+官方镜像独立副本与 OJ 命令形态（RV 16G/8vCPU、LA 36G/12vCPU、无 -snapshot、
+3,000 秒上限）；由于本地固定镜像与 OJ 镜像 marker 已证明不完全一致，其结果
+只能标为 **oj-shape-diagnostic**，不得称为 OJ 等价官方证据。官方 10/10 只能由
+OJ 输出本身确认。
+
 CAgent judge 输出由官方 runner 捕获；当前是否达到 10/10 只看
 [PLAN.md](../../PLAN.md) 和相应 evidence，不在本页登记。
 

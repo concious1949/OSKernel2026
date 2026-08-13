@@ -151,8 +151,15 @@ pub fn freeze_check(now_s: u64) {
     if FREEZE_DUMPED.load(Ordering::Relaxed) {
         return;
     }
+    // C13: a wedge can strike before the first initproc heartbeat (the
+    // cagent-sh exit wedge spins the poll inside the first 30 s of the
+    // first group), leaving `last == 0` forever.  Treat that as frozen
+    // too once the kernel has been up >= 60 s.
     let last = LAST_HEARTBEAT_S.load(Ordering::Relaxed);
-    if last == 0 || now_s.saturating_sub(last) < 60 {
+    if now_s < 60 {
+        return;
+    }
+    if last != 0 && now_s.saturating_sub(last) < 60 {
         return;
     }
     FREEZE_DUMPED.store(true, Ordering::Relaxed);

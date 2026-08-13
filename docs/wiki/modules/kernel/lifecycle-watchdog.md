@@ -42,10 +42,17 @@ init 到全部组完成再到关机。核心源码
 
 - `initproc()` 发现测试脚本（`/glibc/buildstorm_testcode.sh` 组脚本等）、按组
   运行用户程序、输出组标记。
-- 组预算 `group_budget`（basic 180s、ltp=全局、buildstorm=全局…）、单任务
-  预算 `task_budget`（ltp 15s）、30s heartbeat。
+- 组预算 `group_budget`（basic 180s、ltp=全局、buildstorm=全局、cagent
+  600s…）、单任务预算 `task_budget`（ltp 15s、cagent 90s）、30s heartbeat。
+- C12 起组序为 …ltp → cagent → buildstorm（CAgent-first）：官方 cagent 脚本
+  十个用例并行、脚本内单用例超时上限 35s，600s/90s 预算覆盖整批 + 慢 QEMU
+  余量；OJ 镜像上 cagent 曾因不在 `GROUP_ORDER` 中而排在永不完成的 buildstorm
+  之后（CAgent NOT REACHED，见 C12 packet）。
 - 超时 → `kill_all_tasks(WATCHDOG_EXIT_CODE=124)`；每 LTP case 前
   `kill_all_tasks(REAPER_EXIT_CODE=137,16)` 清理。
+- C13（2026-08-12）：`kill_all_tasks` 对持有 execution token（另一核正在
+  轮询）的任务跳过 `exit` —— 绝不释放运行中任务的帧（否则 buddy
+  `clear_used` panic / 读回垃圾）；drain 下一轮在任务空闲后安全退出。
 - LTP 隔离名单 `ltp_case_quarantined` + `zero_yield_budget_burner`（历史问题
   用例，见 [history.md](../../history.md) 的 C 阶段）。
 - 完成或明确 fatal 条件后 `kill_all_tasks` + `shutdown()`。
@@ -100,6 +107,11 @@ init 到全部组完成再到关机。核心源码
   [run-buildstorm-watchdog-rv.sh](../../../../harness/final-2026/run-buildstorm-watchdog-rv.sh)；
   官方形态 [run-official-final.sh](../../../../harness/final-2026/run-official-final.sh)
   （3,000 秒平台限制下的完整组流程）。
+- C12 OJ-shape 诊断：
+  [run-c12-cagent-first.sh](../../../../harness/final-2026/run-c12-cagent-first.sh) +
+  [validate-c12-cagent-first.py](../../../../harness/final-2026/validate-c12-cagent-first.py)
+  （RV 16G/8vCPU、LA 36G/12vCPU、无 -snapshot、CAgent 先于 BuildStorm、
+  参考 judge 10/10；结果仅标 oj-shape-diagnostic）。
 
 ## 已知限制与证据
 

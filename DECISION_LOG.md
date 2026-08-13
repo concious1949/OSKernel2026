@@ -139,7 +139,8 @@ diagnostic MBR/GPT images failed at EXT4 mount instead of reaching the
 
 ### DECISION-005: Keep Hermes as the execution rail; add a sentinel layer; move the watch to local Codex
 
-Status: DECIDED 2026-06-12 by the user after the TASK-023 experience.
+Status: SUPERSEDED 2026-08-11 by DECISION-006. Preserved as preliminary-round
+workflow history.
 
 Decision:
 1. Hermes is KEPT, not abandoned. It remains the execution rail:
@@ -177,3 +178,73 @@ latency without touching what works. Semi-automatic relay (sentinel
 prepares, human/local Codex confirms) is chosen over full automation
 because 18 days before the deadline, a wrong automatic dispatch chain
 costs more than a 5-minute confirmation.
+
+### DECISION-006: Sirgroup Is the Sole Source and Git Authority
+
+Status: DECIDED and implemented 2026-08-11 after publishing and submitting the
+C11 OJ trial.
+
+Decision:
+
+1. The canonical sirgroup path
+   `/data/users/yxzhang/projects/oskernel-final-2026` is the only source-edit,
+   Git, trusted-build, QEMU, and push endpoint.
+2. Its Git metadata is external at
+   `/data/users/yxzhang/.local/share/gitdirs/oskernel-final-2026.git`, allowing
+   the canonical source path and local evidence assets to remain in place.
+3. Development uses frequent coherent checkpoint commits on `dev/*`; GitLab
+   `main` remains the currently judged candidate until explicit promotion.
+4. The old `oskernel-final-2026--{mypc,sirgroup,cslab}` Mutagen Two Way Safe
+   sessions are retired. `oskernel-final-2026--mac-backup` is One Way Safe from
+   sirgroup alpha to Mac beta. Mac is a read-only source backup/OJ interface and
+   cannot propagate edits back.
+5. mypc, cslab, and the separate sirgroup clone
+   `/data/users/yxzhang/oskernel2025-x` are read-only archive/bootstrap paths,
+   not development or trusted-build locations.
+6. Generated lwext4 archives and known endpoint-excluded historical files use
+   explicit local skip-worktree entries. They are audited before integrating a
+   remote update and are never silently committed.
+
+Reason:
+
+Two independent Git indexes attached to a Mutagen-synchronized source tree made
+staging and publication diverge from the source that was actually built. A
+single Git authority ties every test to a local commit while retaining a Mac
+source backup. One-way-safe synchronization prevents a stale Mac checkout from
+overwriting active development, and development-branch pushes provide durable
+history without moving the judged `main` candidate.
+
+### DECISION-007: C11 Accepted — C12 Scope Is Scoring Order Only (CAgent-first)
+
+Status: DECIDED 2026-08-12 after the user reported the C11 OJ result (ACCEPTED,
+40 pts) and issued the C12 plan.
+
+Decision:
+
+1. C11 (`c3c8c4da`, kernel tree `767ad4ce`) is the judged `main` candidate:
+   ACCEPTED/40. Both OJ outputs prove toolchain/minibuild OK on RV and LA and
+   BuildStorm compile RED (RV executor.rs:293 slot panic at 363 s; LA rustc
+   fixed-PC SIGSEGV pc=0x200ab7e20), with zero CAgent testcase records:
+   CAgent NOT REACHED on both architectures.
+2. C12 changes ONLY the initproc group order (add "cagent" between "ltp" and
+   "buildstorm" + cagent-only group/task budgets) on top of the verified RV
+   fix1 (IllegalInstruction arg = sepc). The BuildStorm root cause is NOT in
+   this round; no LA SIGSEGV-flood full runs; no automatic OJ resubmit.
+3. C12 local evidence uses a new OJ-shape DIAGNOSTIC runner (official-image
+   copies, OJ memory/vCPU shape, no -snapshot, 3,000 s cap). Local-image vs
+   OJ-image marker divergence is proven, so these results are never called
+   official-equivalent.
+4. All C12 changes stay on `dev/post-c11-20260811`; no push, no `main` change.
+   OJ submission waits for a separate explicit authorization after the local
+   loop closes.
+5. Fixed post-C12 priority: (1) OJ confirms the CAgent score; (2) LA rustc
+   fixed-PC SIGSEGV (deterministic repro); (3) RV/C11 intermittent libcore
+   archive corruption.
+
+Reason:
+
+C11's 40 points are the toolchain/minibuild baseline, not a CAgent score — the
+CAgent group never ran because it sorted after the never-completing buildstorm
+group. Reordering the group execution is the cheapest verified way to secure
+the CAgent points on the next OJ submission without touching the BuildStorm
+root cause.

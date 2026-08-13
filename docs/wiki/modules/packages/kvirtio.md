@@ -27,8 +27,10 @@ transport；x86_64/LoongArch 走 PCI（ECAM）transport。QEMU rv/la 平台的�
 - [virtio_blk.rs](../../../../kernel/driver/kvirtio/src/virtio_blk.rs)：
   `VirtIOBlock<T: Transport>`（`inner: Mutex<VirtIOBlk<HalImpl,T>>`，
   `unsafe impl Sync/Send`），`BlkDriver::read_blocks/write_blocks/capacity/flush`；
-  `dma_safe_slice(ptr,len)` 逐页校验物理连续（C11 修复：每页边界都要查，不能
-  只看首尾）；`C239Bounce { frames: Vec<FrameTracker> }` 私有物理连续 bounce
+  `dma_safe_slice(ptr,len)` 按字节区间**实际跨越**的虚拟页逐边界校验物理连续
+  （C13 修复：`len <= PAGE_SIZE` 并不代表单页——起始页内偏移 + len 可能跨页；
+  每个跨过的页边界必须满足 `phys(boundary) == start_phys + (boundary - ptr)`）；
+  `C239Bounce { frames: Vec<FrameTracker> }` 私有物理连续 bounce
   （`frame_alloc_much` + `FrameReleaseClass::Virtio`）；`fallback_chunk`（≤1 页、
   扇区对齐 512）；feature `c11diag` 的写序 hash 环（`WREC`/`WHEAD`，
   `record_slice/record_write/check_read/check_slice`）。
@@ -59,13 +61,15 @@ transport；x86_64/LoongArch 走 PCI（ECAM）transport。QEMU rv/la 平台的�
 - transport 发现（FDT MMIO vs PCI ECAM 枚举）→ `virtio_blk::init`。
 - 读写：先判 `dma_safe_slice`（物理连续则直 DMA），否则 `C239Bounce` 单块
   bounce，再不行按页扇区对齐分块；读一律走 bounce 后 `tlb_flush_all()` 再拷回；
-  每次 `self.inner.lock()` 串行化 VirtIOBlk。
+  每次 `self.inner.lock()` 串行化 VirtIOBlk。非页对齐 slice（起始页内偏移 +
+  长度跨页）在 C13 起由实际跨越页判定，不连续则自动转入 bounce。
 
 ## 不变量与并发
 
 - 所有设备共享 `Mutex<VirtIOBlk>`；`unsafe impl Send+Sync`（内部 Mutex 保护）。
-- DMA 要求物理连续：`dma_safe_slice` 逐页检查、`C239Bounce` 保证 bounce 连续；
-  分块时**禁止**对调用方非连续 buffer 直 DMA（`panic!` 而非降级，C239 语义）。
+- DMA 要求物理连续：`dma_safe_slice` 按实际跨越的页边界检查、`C239Bounce`
+  保证 bounce 连续；分块时**禁止**对调用方非连续 buffer 直 DMA（`panic!`
+  而非降级，C239 语义）。空 slice 安全；地址加法溢出视为不连续。
 - `share` 用 `virt_to_phys`；LA 直映射窗口 `paddr|VIRT_ADDR_START` 直接返回
   （C244 注释说明低 39 位别名陷阱）。
 - 无中断驱动，纯同步轮询。
@@ -95,14 +99,22 @@ transport；x86_64/LoongArch 走 PCI（ECAM）transport。QEMU rv/la 平台的�
 
 ## 已知限制与证据
 
-- C11 diag1 在插桩范围内未发现 DMA 连续性误判、bounce buffer mutation 或设备
-  readback mismatch，DMA/device 层在已插桩范围内被排除（
-  [incidents.md](../../incidents.md) 的 Libcore corruption 条目）。
+- C13（2026-08-13）在 kvirtio 自身发现并修复了一类 DMA 连续性**误判**：
+  `dma_safe_slice` 旧实现把 `len <= PAGE_SIZE` 视为单页，未计入起始页内偏移；
+  start_off=504 + len=4096 实际跨两页，直 DMA 使末 512 字节来自相邻物理帧
+  （C13 dma-bounce `first_bad=3592` = 4096−504）。已按实际跨越页重写谓词，
+  c11diag `check_slice` 独立精确遍历并输出有界 `SPAN-MISCLASSIFIED`。C11 diag1
+  的"未发现连续性误判"结论因此被 C13 修订（当时的 `check_slice` 用
+  `div_ceil(len/PAGE_SIZE)` 页数遍历，对 len<=PAGE_SIZE 的跨页 slice 也漏报）；
+  其余 C11 结论（bounce buffer mutation 未发现）维持。C11 archive corruption
+  根因仍 OPEN，见 [incidents.md](../../incidents.md)。
 - `VirtIONet::get_id()` 误返回 `"virtio-blk"`、`VirtIOInput` 未实现：已知技术债。
 - 当前候选与 gate 状态始终以 [PLAN.md](../../../../PLAN.md) 为准。
 
 ## 维护检查
 
 - 修改 DMA/bounce/flush 后运行 dma-bounce 与 storage-contract 双架构聚焦，并把
-  结果回链到 [PLAN.md](../../../../PLAN.md)。
+  结果回链到 [PLAN.md](../../../../PLAN.md)。DMA 谓词语义变化时以 dma-bounce
+  的 `read-known-content`/`cross-page-unaligned` 与 storage-contract 作为回归
+  入口（非页对齐 slice 必须继续 bounce 而非直 DMA）。
 - C11 诊断结论变化时先改 packet，再更新本页与 [ext4fs](ext4fs.md)。

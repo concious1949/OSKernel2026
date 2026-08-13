@@ -41,7 +41,11 @@ file/dir/symlink/hard-link/FIFO。源码在
 
 - 目录 = `Mutex<Vec<FileContainer>>` 线性查找；文件 = `Mutex<Vec<FrameTracker>>`
   页列表 + `len`。
-- `truncate` 释放多余页并对尾部部分页 `clear_len`。
+- `truncate` 释放多余页并对尾部部分页 `clear_len`；扩展路径与 `writeat` 的
+  新分配页调用 `frame.clear()` 清零（C13：`frame_alloc` 复用的帧携带任意旧
+  内容，不清零会使 ftruncate/pwrite 扩展区读回垃圾——QEMU 启动 RAM 全零时
+  首轮运行全绿，帧被活动复用后同一代码读回非零，即 C12/C13 观察到的
+  nondeterministic `zero_hole FAIL zeros=0`）。
 - `utimes` 按 UTIME_OMIT 选择性更新 atime/mtime。
 
 ## 不变量与并发
@@ -73,8 +77,10 @@ file/dir/symlink/hard-link/FIFO。源码在
 
 ## 已知限制与证据
 
-- 不适用：该包无独立故障条目；目录读问题曾以 ramfs-readdir 复现程序定位（
-  harness 脚本即证据）。
+- C13 故障条目（2026-08-12）：post-CAgent 零填充损坏（ftruncate_extend /
+  zero_hole / pwrite_past_eof 读回垃圾）根因 = 扩展路径新帧未清零，与 CAgent
+  无关（nocagent 控制同样 RED；round-4 全层 diag 显示测试 I/O 不经过 lwext4）。
+  证据 packet `review_packets/2026-08-12-c13-post-cagent-corruption/`。
 - 当前候选与 gate 状态始终以 [PLAN.md](../../../../PLAN.md) 为准。
 
 ## 维护检查

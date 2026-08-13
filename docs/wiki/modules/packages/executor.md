@@ -27,9 +27,13 @@
   `tlb_epoch_bump`/`tlb_epoch_check`。
 - [task.rs](../../../../kernel/crates/executor/src/task.rs)：`AsyncTask` trait
   （`get_task_id`/`before_run`/`get_task_type`/`exit`/`exit_code`/
-  `try_acquire_execution`/`release_execution`）、`TaskType`（BlankKernel/Monolithic/
-  Micro/Unikernel/RTOS/UserDefined）、`PinedFuture`、`AsyncTaskItem`、
-  `BlankKernelTask`。
+  `try_acquire_execution`/`release_execution`）、`TaskType`
+  （BlankKernel/Monolithic/Micro/Unikernel/RTOS/UserDefined）、`PinedFuture`、
+  `AsyncTaskItem`、`BlankKernelTask`。C13 结论（2026-08-12）：`exit` 保持
+  C245 完整清理语义；teardown 竞态由调用方解决——`kill_all_tasks` 对持有
+  execution token（另一核正在轮询）的任务跳过 `exit`（见
+  [lifecycle-watchdog](../kernel/lifecycle-watchdog.md)），绝不释放运行中
+  任务的帧。
 - [ops.rs](../../../../kernel/crates/executor/src/ops.rs)：`Yield` future 与
   `yield_now`。
 - [thread.rs](../../../../kernel/crates/executor/src/thread.rs)：`spawn(task, future)`
@@ -51,9 +55,12 @@
 - `run()`：无限循环 `run_ready_task` + `hlt_if_idle`（队空时
   `polyhal::instruction::hlt()`）。纯轮询、无事件唤醒。
 - `run_ready_task`：先 `tlb_epoch_check`；弹队首；`BlankKernel` 任务只在
-  `boot_hart` 上运行；若有 `exit_code` 先 `task.exit(exit_code)`（先完成退出再
-  丢弃 future）并移出 `TASK_MAP`；`try_acquire_execution` 失败放回队尾；运行期间
-  `cores[hart_id()]` 持有任务；用户任务结束时 `BOOT_PAGE.change()` 恢复内核页表。
+  `boot_hart` 上运行；若有 `exit_code` 先 `task.exit(exit_code)`（C245：
+  先完成退出再丢弃 future）并移出 `TASK_MAP`；`try_acquire_execution` 失败
+  放回队尾；运行期间 `cores[hart_id()]` 持有任务；用户任务结束时
+  `BOOT_PAGE.change()` 恢复内核页表。
+- `purge_exited_user_tasks`：移除队列中 `exit_code` 已设置的任务（队中任务
+  不处于执行中）。
 - `tlb_epoch_bump`：本核立即 `TLB::flush_all` 并递增全局世代；其他核在调度边界
   `tlb_epoch_check` 时补刷。用户页表切换依赖此机制，见
   [memory](../kernel/memory.md)。

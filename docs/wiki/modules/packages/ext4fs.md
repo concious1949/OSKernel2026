@@ -88,6 +88,10 @@
 
 ## 已知限制与证据
 
+- C13 dma-bounce 末扇区写损坏（2026-08-12 曾归因于 lwext4 cache 写回）已被
+  exonerate：2026-08-13 根因定位到 kvirtio `dma_safe_slice` 的 span 误判
+  （非页对齐 slice 直 DMA 写错物理帧，见 [kvirtio](kvirtio.md)）。lwext4 侧
+  无改动，`EXT4_GLOBAL` 保留（无 "fixed corruption" 归因）。
 - Libcore archive corruption：C11 diag 已排除 DMA/device 层在插桩范围内的嫌疑，
   FS 写侧到工具链之间仍未完成归因，状态 `unresolved`，见
   [incidents.md](../../incidents.md)。
