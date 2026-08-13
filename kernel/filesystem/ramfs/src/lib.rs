@@ -452,6 +452,12 @@ impl INodeInterface for RamFile {
                 inner.truncate(original_pages);
                 return Err(Errno::ENOSPC);
             };
+            // C13: a newly extended page must read as zeros.  frame_alloc
+            // reuses frames whose previous content is arbitrary; without
+            // this clear, ftruncate/pwrite gaps and unwritten tails read
+            // back stale junk (post-activity frame reuse made this
+            // observable: zero_hole FAIL zeros=0).
+            frame.clear();
             inner.push(frame);
         }
 
@@ -507,6 +513,11 @@ impl INodeInterface for RamFile {
                 page_cont.truncate(original_pages);
                 return Err(Errno::ENOSPC);
             };
+            // C13: ftruncate extension allocates whole pages beyond the
+            // old EOF (the tail-clear below covers only the last page).
+            // Zero them here so the extended region reads as zeros
+            // regardless of the reused frame's previous content.
+            frame.clear();
             page_cont.push(frame);
         }
 

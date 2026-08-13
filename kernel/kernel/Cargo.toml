@@ -16,6 +16,10 @@ c11diag = []
 # an official candidate build; rate-limited 16-line [EXEC-SLOT-TRAP] /
 # [EXEC-SLOT-MISS] output, no allocation in the trap path.
 execslotdiag = []
+# C13 group-boundary snapshot diagnostics (post-CAgent corruption
+# investigation). NEVER enabled in an official candidate build; bounded
+# serial output from initproc context only, no trap/IRQ allocation.
+c13diag = []
 
 [build-dependencies]
 toml = "0.5.2"

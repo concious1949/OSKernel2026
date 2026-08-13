@@ -30,6 +30,8 @@ mod stallprobe;
 pub mod diag;
 #[cfg(feature = "execslotdiag")]
 mod execslot;
+#[cfg(feature = "c13diag")]
+mod c13diag;
 mod tasks;
 mod user;
 mod utils;

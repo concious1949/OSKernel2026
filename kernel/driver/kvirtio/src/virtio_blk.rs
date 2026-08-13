@@ -38,32 +38,49 @@ impl<T: Transport + 'static> Driver for VirtIOBlock<T> {
 /// Return whether one virtio descriptor can safely cover this virtual slice
 /// as a single physically contiguous DMA range.
 ///
-/// C11: verify EVERY page boundary, not just the first/last bytes. The
-/// first/last-only check accepts a middle-page discontinuity when the last
-/// page's phys happens to equal first_phys + len - 1; a single descriptor
-/// then spans unrelated physical frames and the device reads/writes the
-/// wrong memory (content corruption inside a file region — the libcore
-/// rlib st_name signature). Single-page slices are trivially contiguous.
+/// C13: contiguity is decided by the pages the byte range ACTUALLY SPANS,
+/// not by its length. A slice starting inside a page crosses a page boundary
+/// whenever `start_offset + len` runs past it — `len <= PAGE_SIZE` proves
+/// nothing (a 4096-byte slice at offset 512 spans two pages; a single
+/// descriptor then takes the last 512 bytes from the adjacent physical frame
+/// whatever it holds — the C13 first_bad=3592 write corruption signature).
+/// The start page must translate, and every boundary the range actually
+/// crosses must continue the start page's physical run: `phys(boundary) ==
+/// start_phys + (boundary - ptr)`. Any missing page, overflowing byte range,
+/// or discontinuity rejects the slice to the C239 bounce.
 fn dma_safe_slice(ptr: usize, len: usize) -> bool {
+    // Empty slices need no DMA; accept them.
     if len == 0 {
         return true;
     }
-    if len <= PAGE_SIZE {
-        return virt_to_phys(ptr).is_some() && virt_to_phys(ptr + len - 1).is_some();
-    }
-    let pages = len.div_ceil(PAGE_SIZE);
-    let mut prev_phys: Option<usize> = None;
-    for i in 0..pages {
-        let p = ptr + i * PAGE_SIZE;
-        let Some(phys) = virt_to_phys(p) else {
+    // The byte range must not overflow the address space.
+    let Some(end) = ptr.checked_add(len) else {
+        return false;
+    };
+    // The start page must translate.
+    let Some(start_phys) = virt_to_phys(ptr) else {
+        return false;
+    };
+    // Walk every page boundary the range actually crosses; the first one is
+    // the end of the start page. Overflow while rounding up rejects too.
+    let Some(first_boundary) = ptr
+        .checked_add(PAGE_SIZE - 1)
+        .map(|p| p & !(PAGE_SIZE - 1))
+    else {
+        return false;
+    };
+    let mut boundary = first_boundary;
+    while boundary < end {
+        let Some(phys) = virt_to_phys(boundary) else {
             return false;
         };
-        if let Some(prev) = prev_phys {
-            if phys != prev + PAGE_SIZE {
-                return false;
-            }
+        if phys != start_phys + (boundary - ptr) {
+            return false;
         }
-        prev_phys = Some(phys);
+        let Some(next) = boundary.checked_add(PAGE_SIZE) else {
+            return false;
+        };
+        boundary = next;
     }
     true
 }
@@ -88,8 +105,10 @@ mod c11diag {
     static WREC: [AtomicU64; WRING] = [const { AtomicU64::new(0) }; WRING];
     static WHEAD: AtomicUsize = AtomicUsize::new(0);
     static N_NOREC: AtomicUsize = AtomicUsize::new(0);
+    // Bounded counter for the SPAN-MISCLASSIFIED report (16 prints).
+    static SPAN_MISCLASS: AtomicUsize = AtomicUsize::new(0);
 
-    /// Per-page continuity check + full-buffer commit hash of a write slice.
+    /// Actual-span continuity walk + full-buffer commit hash of a write slice.
     pub fn record_slice(block_id: usize, buf: &[u8]) -> u32 {
         check_slice(block_id, buf, true);
         fnv1a32(buf)
@@ -154,63 +173,92 @@ mod c11diag {
         }
     }
 
-    /// Per-page physical continuity walk of a slice. Prints every gap and
-    /// the "first/last look contiguous but middle page is not" case that
-    /// dma_safe_slice would wrongly accept. Returns whether the slice is
-    /// fully contiguous.
+    /// Precise physical-continuity walk of a slice over the pages the byte
+    /// range ACTUALLY spans (a slice starting inside a page crosses a page
+    /// boundary whenever `start_offset + len` runs past it — `len <=
+    /// PAGE_SIZE` alone proves nothing). Independent implementation of the
+    /// same "actually covered pages" definition as `dma_safe_slice`; prints
+    /// the span geometry and the first discontinuity per slice (bounded to
+    /// one line per slice), and — for writes — flags the span-misjudgment
+    /// class: the DMA safety predicate ACCEPTS a slice the precise walk
+    /// REJECTS (a single descriptor then transfers the tail bytes to/from
+    /// the wrong physical frame — the C13 first_bad=3592 signature).
     pub fn check_slice(block_id: usize, buf: &[u8], is_write: bool) -> bool {
         let ptr = buf.as_ptr() as usize;
-        let n = buf.len().div_ceil(PAGE_SIZE);
+        let len = buf.len();
+        if len == 0 {
+            return true;
+        }
+        let dir = if is_write { "W" } else { "R" };
+        let start_off = ptr & (PAGE_SIZE - 1);
+        let Some(end) = ptr.checked_add(len) else {
+            println!("[C11V] {} block={} SPAN-OVERFLOW start={:#x} len={}", dir, block_id, ptr, len);
+            return false;
+        };
+        let spanned = (end - 1) / PAGE_SIZE - ptr / PAGE_SIZE + 1;
+        let Some(start_phys) = virt_to_phys(ptr) else {
+            println!("[C11V] {} block={} UNTRANSLATABLE start={:#x} len={}", dir, block_id, ptr, len);
+            return false;
+        };
+        // Walk every page boundary the range actually crosses (the first one
+        // is the end of the start page). Each boundary must continue the
+        // start page's physical run.
+        let Some(first_boundary) = ptr
+            .checked_add(PAGE_SIZE - 1)
+            .map(|p| p & !(PAGE_SIZE - 1))
+        else {
+            println!("[C11V] {} block={} SPAN-OVERFLOW start={:#x} len={}", dir, block_id, ptr, len);
+            return false;
+        };
+        let mut boundary = first_boundary;
         let mut all_ok = true;
-        let mut gap_logged = 0u32;
-        let mut first_phys: Option<usize> = None;
-        let mut last_phys: Option<usize> = None;
-        for i in 0..n {
-            let p = ptr + i * PAGE_SIZE;
-            let Some(phys) = virt_to_phys(p) else {
-                println!("[C11V] {} block={} UNTRANSLATABLE page={} va={:#x}", if is_write { "W" } else { "R" }, block_id, i, p);
-                all_ok = false;
-                continue;
-            };
-            if i == 0 {
-                first_phys = Some(phys);
-            }
-            last_phys = Some(phys);
-            if i > 0 {
-                let prev = ptr + (i - 1) * PAGE_SIZE;
-                if let Some(prev_phys) = virt_to_phys(prev) {
-                    if phys != prev_phys + PAGE_SIZE {
+        let mut first_bad: Option<usize> = None;
+        while boundary < end {
+            let expect = start_phys + (boundary - ptr);
+            match virt_to_phys(boundary) {
+                Some(phys) if phys == expect => {}
+                Some(phys) => {
+                    all_ok = false;
+                    if first_bad.is_none() {
+                        first_bad = Some(boundary);
                         println!(
-                            "[C11V] {} block={} DISCONTIGUOUS page={} phys={:#x} prev_phys={:#x} (len={})",
-                            if is_write { "W" } else { "R" },
-                            block_id,
-                            i,
-                            phys,
-                            prev_phys,
-                            buf.len()
+                            "[C11V] {} block={} DISCONTIGUOUS boundary={:#x} start_off={} spanned_pages={} phys={:#x} expect={:#x} (len={})",
+                            dir, block_id, boundary, start_off, spanned, phys, expect, len
                         );
-                        all_ok = false;
-                        gap_logged += 1;
+                    }
+                }
+                None => {
+                    all_ok = false;
+                    if first_bad.is_none() {
+                        first_bad = Some(boundary);
+                        println!(
+                            "[C11V] {} block={} UNTRANSLATABLE boundary={:#x} start_off={} spanned_pages={} (len={})",
+                            dir, block_id, boundary, start_off, spanned, len
+                        );
                     }
                 }
             }
+            let Some(next) = boundary.checked_add(PAGE_SIZE) else {
+                break;
+            };
+            boundary = next;
         }
-        // First/last heuristic vs true continuity (the dma_safe_slice case).
-        if let (Some(f), Some(l)) = (first_phys, last_phys) {
-            let heuristic_ok = l == f + buf.len() - 1;
-            if heuristic_ok && !all_ok && n > 1 {
+        // Span-misjudgment check (writes only; the read path never uses the
+        // predicate): predicate says one descriptor is safe, precise walk
+        // says not. Bounded to 16 events.
+        if is_write && !all_ok && super::dma_safe_slice(ptr, len) {
+            let n = SPAN_MISCLASS.fetch_add(1, Ordering::Relaxed);
+            if n < 16 {
                 println!(
-                    "[C11V] {} block={} FIRST-LAST-CONTIG-BUT-MIDDLE-GAP len={} n_pages={} first={:#x} last={:#x}",
-                    if is_write { "W" } else { "R" },
+                    "[C11V] SPAN-MISCLASSIFIED block={} len={} start_off={} spanned_pages={} first_bad_boundary={:#x} (predicate=ACCEPT precise=REJECT)",
                     block_id,
-                    buf.len(),
-                    n,
-                    f,
-                    l
+                    len,
+                    start_off,
+                    spanned,
+                    first_bad.unwrap_or(0)
                 );
             }
         }
-        let _ = gap_logged;
         all_ok
     }
 }

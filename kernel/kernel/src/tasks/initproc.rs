@@ -31,7 +31,7 @@ const REAPER_EXIT_CODE: usize = 137;
 const WATCHDOG_EXIT_CODE: usize = 124;
 const LTP_CASE_LIMIT_OVERRIDE: &str = "/.ltp_case_limit";
 
-const GROUP_ORDER: [&str; 13] = [
+const GROUP_ORDER: [&str; 14] = [
     "basic",
     "busybox",
     "lua",
@@ -44,10 +44,13 @@ const GROUP_ORDER: [&str; 13] = [
     "iperf",
     "netperf",
     "ltp",
+    "cagent",
     "buildstorm",
 ];
 
 const LOCAL_DEADLINE_OVERRIDE: &str = "/.watchdog_global_deadline_secs";
+#[cfg(feature = "c13diag")]
+const C13_SKIP_CAGENT: &str = "/.c13_skip_cagent";
 const BUSYBOX_APPLETS: [&str; 58] = [
     "[", "ash", "awk", "basename", "cal", "cat", "chmod", "chown", "clear", "cmp", "cp", "cut",
     "date", "df", "diff", "dirname", "dmesg", "du", "echo", "egrep", "env", "expr", "false",
@@ -66,6 +69,11 @@ fn read_u64_file(path: &str) -> Option<u64> {
     let read_size = file.readat(0, &mut buffer).ok()?;
     let text = String::from_utf8_lossy(&buffer[..read_size]);
     text.trim().parse().ok()
+}
+
+#[cfg(feature = "c13diag")]
+fn c13_skip_cagent() -> bool {
+    File::open(C13_SKIP_CAGENT, OpenFlags::RDONLY).is_ok()
 }
 
 fn global_deadline_secs() -> u64 {
@@ -98,7 +106,21 @@ async fn kill_all_tasks(exit_code: usize, wait_rounds: usize) {
 
         for (_, task) in targets.iter() {
             if task.exit_code().is_none() {
+                // C13 narrow teardown fix: never run the full exit path on
+                // a task that is mid-poll on another hart — freeing a
+                // running task's frames corrupts whatever reuses them and
+                // the allocator metadata itself (buddy `clear_used` panics
+                // right after the cagent teardown).  `exit` runs the C245
+                // full cleanup (clear_child_tid, parent SIGCHLD, frame
+                // release), so it must hold the execution token — a task
+                // being polled right now fails try_acquire_execution and is
+                // skipped; the drain re-collects it next round once it is
+                // idle, and it exits safely then.
+                if !task.try_acquire_execution() {
+                    continue;
+                }
                 task.exit(exit_code);
+                task.release_execution();
             }
         }
 
@@ -202,6 +224,8 @@ async fn command_in_dir(
             let mut next_heartbeat = current_time() + Duration::from_secs(30);
             #[cfg(feature = "stallprobe")]
             let mut heartbeat_count: u64 = 0;
+            #[cfg(feature = "c13diag")]
+            let mut pcb_busy_count: u32 = 0;
             let result = loop {
                 if user_task
                     .as_ref()
@@ -210,6 +234,8 @@ async fn command_in_dir(
                     release_task(task_id);
                     break CommandResult::TimedOut;
                 }
+                #[cfg(feature = "c13diag")]
+                crate::c13diag::command_pcb_busy(user_task.as_deref(), 3, &mut pcb_busy_count);
                 if task.exit_code().is_some() {
                     let exit_code = task.exit_code().unwrap_or(0);
                     release_task(task_id);
@@ -814,6 +840,11 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
         "iperf-musl" => 180,
         "netperf-glibc" => 60,
         "netperf-musl" => 240,
+        // CAgent runs ten official tests in parallel, each with a script-side
+        // timeout up to 35 s; the group budget must comfortably cover the
+        // whole batch plus server startup (marker is cagent-glibc on the
+        // pinned local images, cagent on the OJ image).
+        "cagent" | "cagent-glibc" | "cagent-musl" => 600,
         "ltp-glibc" | "ltp-musl" => global_deadline_secs(),
         "buildstorm" | "buildstorm-glibc" => global_deadline_secs(),
         _ => match group {
@@ -828,6 +859,7 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
             "unixbench" => 900,
             "iperf" => 240,
             "netperf" => 240,
+            "cagent" => 600,
             "ltp" => global_deadline_secs(),
             "buildstorm" => global_deadline_secs(),
             _ => 60,
@@ -839,6 +871,10 @@ fn group_budget(group: &str, marker_group: &str) -> Duration {
 fn task_budget(group: &str, marker_group: &str) -> Duration {
     let secs = match group {
         "ltp" => 15,
+        // Per-agent_lite wall deadline: the official script's own per-test
+        // timeout reaches 35 s, so 90 s gives slow-QEMU margin without
+        // letting a wedged run hang the group.
+        "cagent" => 90,
         "buildstorm" => global_deadline_secs(),
         "libctest" => 20,
         "busybox" => 60,
@@ -918,7 +954,11 @@ async fn run_test_script(script: &TestScript) {
                 status
             );
         }
+        #[cfg(feature = "c13diag")]
+        crate::c13diag::group_boundary(&alloc::format!("{}:before-kill-all", script.marker_group));
         kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+        #[cfg(feature = "c13diag")]
+        crate::c13diag::group_boundary(&alloc::format!("{}:after-kill-all", script.marker_group));
         return;
     }
 
@@ -984,7 +1024,11 @@ async fn run_test_script(script: &TestScript) {
         );
     }
 
+    #[cfg(feature = "c13diag")]
+    crate::c13diag::group_boundary(&alloc::format!("{}:before-kill-all", script.marker_group));
     kill_all_tasks(REAPER_EXIT_CODE, 16).await;
+    #[cfg(feature = "c13diag")]
+    crate::c13diag::group_boundary(&alloc::format!("{}:after-kill-all", script.marker_group));
 }
 
 pub async fn initproc() {
@@ -1117,6 +1161,16 @@ pub async fn initproc() {
                 );
                 break;
             }
+            #[cfg(feature = "c13diag")]
+            if c13_skip_cagent() && script.marker_group.starts_with("cagent") {
+                println!(
+                    "[C13S] skipped group {} via {}",
+                    script.marker_group, C13_SKIP_CAGENT
+                );
+                continue;
+            }
+            #[cfg(feature = "c13diag")]
+            crate::c13diag::group_boundary(&alloc::format!("before-{}", script.marker_group));
             run_test_script(script).await;
         }
         disarm_global_deadline();
