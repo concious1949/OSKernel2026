@@ -46,12 +46,21 @@
 ## 地址空间结构（memset.rs）
 
 - `MemSet`：`Vec<Vec<MemArea>>` 分块（`CHUNK_CAP`=256 KiB 每块、
-  `CHUNK_SPINE_RESERVE`=65536），`alloc_chunk` 减半回退，抗 256 MiB 堆碎片。
+  `CHUNK_SPINE_RESERVE`=65536），`alloc_chunk` 减半回退，抗 256 MiB 堆碎片；
+  `unsorted: bool` 排序标记（C14：tail rule 置位，`sort_rebuild`/`new`/`clear`
+  清位）。
 - `MemArea { flags_mtype: u64（flags 0..10 | MemType 10..14）, mtrackers:
   TrackerMap, file_meta: Option<Box<FileAreaMeta>>, start, len }`。
 - `MemType`：CodeSection/Stack/Mmap/Shared/ShareFile；`TrackerMap`：Empty/One/
   Many(BTreeMap) 内联小表。
-- `sub_area`/`MemArea::sub`：munmap 分裂；ShareFile 写回 `write_page`；TLB
+- `sub_area`/`MemArea::sub`：munmap 分裂；**按 start 排序不变量**：探针
+  （`partition_point`）与 walk 的提前 break 仅当列表按 start 有序时正确。C14
+  起 `push` 用 tail rule 维护 `unsorted` 标记（append 起点低于旧尾即置位；
+  已置位保持到重排），`sub_area` 入口先 `sort_rebuild` 再探针：
+  逐块 `sort_unstable_by_key` + k-way merge 进 `alloc_chunk` 新固定容量块
+  （`swap_remove` 移动不克隆、输出块永不为空、绝不构建单个巨 Vec）。
+  LA OJ rustc SIGSEGV storm 根因即 walk 在 in-order 区提前 break 未访问
+  append 到列表尾的陈旧 PROT_NONE VMA。ShareFile 写回 `write_page`；TLB
   epoch bump（[executor](../packages/executor.md) 的 `tlb_epoch_bump`）。
 - `Drop` 写回 MAP_SHARED 脏页。
 
@@ -115,7 +124,10 @@
 - mmap/COW/页故障修复改动影响全部用户程序：先 mmap/msync 聚焦用例与
   thread-tlb，再双架构累计。
 - `MemSet` 分块策略（CHUNK_CAP/SPINE_RESERVE）与 256 MiB 堆碎片相关，改动前
-  读 [history.md](../../history.md) 的 C10 结论。
+  读 [history.md](../../history.md) 的 C10 结论；C14 `sort_rebuild` 同样只用
+  `alloc_chunk` 固定容量块，仅在不排序 append 后触发（C10 fragment storm
+  全为升序 append，tail rule 不置位，快速路径零开销），开销 O(K) 每 area
+  （K=块数，实际触发场景列表远小于 C10 storm 规模）。
 
 ## 验证入口
 

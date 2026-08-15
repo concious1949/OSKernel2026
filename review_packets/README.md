@@ -7,6 +7,9 @@ Do not scan this directory during normal startup. Read `AGENTS.md` and
 
 | Subject | Evidence |
 | --- | --- |
+| C14 libcore archive first-boundary diagnosis (inode-identity c11diag; R1/R2 TIME-RED, R3 LOAD-CONTENDED reached archive boundary + first 8 KiB read-back CLEAN but cap cut the rest — attribution-insufficient, route CLOSED 2026-08-14) | `2026-08-13-c14-archive-boundary/README.md` |
+| LA rustc fixed-PC SIGSEGV capture (2026-08-14: decisive [first-fault] record — arena chunk released via mmap(PROT_NONE,MAP_FIXED) then written → vma-permission-denied; kernel fault-point behavior == Linux; divergence is earlier mmap/munmap/MAP_FIXED semantics) | `2026-08-14-la-sigsegv-capture/README.md` |
+| MemSet sub_area MAP_FIXED-overlap stale-VMA fix (C14 pivot: root cause verified end-to-end, deterministic repro RED→GREEN dual-arch, cumulative gates 11/12 + storage-contract ALL-GREEN, final build byte-identical, LA OJ-shape closing run RED-diagnostic — C11 storm eliminated, new legit-denial handler-loop storm recorded) | `2026-08-14-mmap-fixed-overlap/README.md` |
 | C13 post-CAgent state corruption (zero-fill/storage dual-arch RED + RV allocator/executor/DMA RED after cagent; baseline freeze + shortest-repro plan) | `2026-08-12-c13-post-cagent-corruption/README.md` |
 | C12 CAgent-first scoring order (C11 ACCEPTED/40 classification + single initproc ordering change + OJ-shape diagnostic runner) | `2026-08-12-c12-cagent-first/README.md` |
 | C11 libcore archive integrity, storage contracts, frozen production candidate, and submitted OJ trial | `2026-08-10-c11-libcore-integrity/README.md` |

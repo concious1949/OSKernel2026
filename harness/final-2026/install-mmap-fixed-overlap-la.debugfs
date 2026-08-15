@@ -1,0 +1,10 @@
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/mmap-fixed-overlap-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/mmap-fixed-overlap-la /glibc/mmap-fixed-overlap-la
+# OJ-shaped evidence: the official local image lacks the /.loader_trace
+# marker the OJ image carries; inject it so the serial records the
+# [first-fault] / [mmap-trace] lines (serial-identical to the OJ capture).
+write /artifacts/loader_trace_marker /.loader_trace
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/mmap-fixed-overlap-la mode 0100755
+set_inode_field /.loader_trace mode 0100644

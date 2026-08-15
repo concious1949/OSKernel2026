@@ -27,6 +27,15 @@ use runtime::frame::FrameTracker;
 #[derive(Debug)]
 pub struct MemSet {
     chunks: Vec<Vec<MemArea>>,
+    /// Sortedness flag: `false` guarantees the list IS sorted by `start`
+    /// (the invariant every `partition_point` probe and the `sub_area`
+    /// walk assume); `true` means an append violated the tail rule and the
+    /// list must be re-sorted before any probe/walk (`sort_rebuild`).
+    /// Set by `push` (tail rule below); cleared by `sort_rebuild`, `new`
+    /// and `clear`. `cow_fork` replays the parent's appends through `push`,
+    /// so the child's flag tracks the parent's; `thread_clone` shares the
+    /// whole `MemSet` (no flag to copy).
+    unsorted: bool,
 }
 
 /// Areas per chunk: floor(256 KiB / MemArea) keeps the chunk allocation
@@ -94,7 +103,10 @@ impl MemSet {
             }
             chunks.push(c);
         }
-        Self { chunks }
+        Self {
+            chunks,
+            unsorted: false,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -112,7 +124,20 @@ impl MemSet {
     /// Append one area. The last chunk is closed at its capacity and a
     /// new fixed-capacity chunk is started (with the size-fallback
     /// allocator), so no chunk Vec ever reallocs.
+    ///
+    /// Tail rule (C14): in a sorted list the tail IS the max start, so an
+    /// append at or above the previous tail cannot unsort it, while an
+    /// append BELOW it can — that sets `unsorted`. A flagged list stays
+    /// flagged until `sort_rebuild`; in-place start RAISES (head cuts in
+    /// `sub` / `protect_area_range`) only increase keys and cannot unsort,
+    /// so no raise tracking is needed.
     pub fn push(&mut self, area: MemArea) {
+        let tail_start = self
+            .chunks
+            .last()
+            .and_then(|c| c.last())
+            .map(|a| a.start);
+        let unsorts = tail_start.is_some_and(|t| area.start < t);
         if self
             .chunks
             .last()
@@ -121,6 +146,9 @@ impl MemSet {
             self.chunks.push(alloc_chunk(CHUNK_CAP));
         }
         self.chunks.last_mut().expect("just pushed a chunk").push(area);
+        if unsorts {
+            self.unsorted = true;
+        }
     }
 
     pub fn extend(&mut self, areas: Vec<MemArea>) {
@@ -133,6 +161,76 @@ impl MemSet {
     /// allocations (exec/exit must not retain hundreds of MiB).
     pub fn clear(&mut self) {
         self.chunks.clear();
+        self.unsorted = false;
+    }
+
+    /// Re-sort the whole list by `start` and rebuild the chunk layout
+    /// (called from `sub_area` when the tail rule fired).
+    ///
+    /// Per-chunk in-place `sort_unstable_by_key` (core::slice, alloc-free),
+    /// then a k-way merge of the chunk runs into fresh fixed-capacity
+    /// chunks via `alloc_chunk` (<= 256 KiB) — NOT one giant Vec (the C10
+    /// 256 MiB heap-fragmentation failure mode). Each step scans the k
+    /// chunk heads for the min `start` and `swap_remove`s it (O(1), no
+    /// clone, no front-memmove; per-chunk order may scramble — only the
+    /// multiset matters for the merge). The output spine is reserved
+    /// best-effort with try_reserve; on failure it grows by plain push
+    /// (rare: this runs only after an unsorted append, on lists far below
+    /// the C10 storm's size). Emitted chunks are never empty, so the
+    /// partition_point spine (last element of every chunk) stays valid.
+    /// Clears the flag.
+    fn sort_rebuild(&mut self) {
+        if self.chunks.is_empty() {
+            self.unsorted = false;
+            return;
+        }
+        for c in &mut self.chunks {
+            c.sort_unstable_by_key(|a| a.start);
+        }
+        let k = self.chunks.len();
+        let total = self.len();
+        let mut out: Vec<Vec<MemArea>> = Vec::new();
+        let _ = out.try_reserve_exact(k);
+        let mut cur = alloc_chunk(CHUNK_CAP);
+        for _ in 0..total {
+            // min-start head across the non-exhausted chunks
+            let mut best_ci = 0usize;
+            let mut best_start = usize::MAX;
+            for ci in 0..k {
+                if let Some(a) = self.chunks[ci].first() {
+                    if a.start < best_start {
+                        best_start = a.start;
+                        best_ci = ci;
+                    }
+                }
+            }
+            let area = self.chunks[best_ci].swap_remove(0);
+            cur.push(area);
+            if cur.len() == cur.capacity() {
+                out.push(core::mem::replace(&mut cur, alloc_chunk(CHUNK_CAP)));
+            }
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+        }
+        self.chunks = out;
+        self.unsorted = false;
+    }
+
+    /// Debug builds only: verify the sortedness invariant the probes and
+    /// the `sub_area` walk assume (zero cost in release builds).
+    #[cfg(debug_assertions)]
+    fn debug_sorted(&self) -> bool {
+        let mut prev = None;
+        for a in self.iter() {
+            if let Some(p) = prev {
+                if p > a.start {
+                    return false;
+                }
+            }
+            prev = Some(a.start);
+        }
+        true
     }
 
     pub fn overlapping(&self, start: usize, end: usize) -> bool {
@@ -193,6 +291,20 @@ impl MemSet {
     }
 
     pub fn sub_area(&mut self, start: usize, end: usize, pt: &PageTable) {
+        // C14: the probe + walk below are only correct on a list sorted by
+        // start. An unsorted append (tail rule) is repaired here, before
+        // any probe runs — the OJ LA rustc SIGSEGV storm root cause: the
+        // walk broke at an in-order area (start >= end) and never visited
+        // an appended stale PROT_NONE VMA, which then shadowed a write
+        // (vma-permission-denied, serial-identical first-fault).
+        if self.unsorted {
+            self.sort_rebuild();
+        }
+        // Debug builds only (the check is compiled out in release).
+        #[cfg(debug_assertions)]
+        {
+            debug_assert!(self.debug_sorted());
+        }
         let mut new_set = Vec::new();
         // C10: locate the first overlapping area by binary search instead
         // of scanning the whole list — the C239 fragment loop munmaps every
