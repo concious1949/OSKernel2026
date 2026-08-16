@@ -58,9 +58,13 @@
   起 `push` 用 tail rule 维护 `unsorted` 标记（append 起点低于旧尾即置位；
   已置位保持到重排），`sub_area` 入口先 `sort_rebuild` 再探针：
   逐块 `sort_unstable_by_key` + k-way merge 进 `alloc_chunk` 新固定容量块
-  （`swap_remove` 移动不克隆、输出块永不为空、绝不构建单个巨 Vec）。
+  （输出块永不为空、绝不构建单个巨 Vec）。C14b（2026-08-15）修正 merge：
+  原 min-head `swap_remove(0)` 会把块头换成块末元素，打乱块序导致输出带
+  数千 inversion 却清 `unsorted` 标记（LA OJ-shape 第二 storm 根因，
+  `[first-fault] vma-permission-denied` 命中陈旧 PROT_NONE VMA）；现改为
+  取 max-tail `pop()`（O(1)、保序），末尾逆序块内与块序恢复升序。
   LA OJ rustc SIGSEGV storm 根因即 walk 在 in-order 区提前 break 未访问
-  append 到列表尾的陈旧 PROT_NONE VMA。ShareFile 写回 `write_page`；TLB
+  陈旧 PROT_NONE VMA。ShareFile 写回 `write_page`；TLB
   epoch bump（[executor](../packages/executor.md) 的 `tlb_epoch_bump`）。
 - `Drop` 写回 MAP_SHARED 脏页。
 

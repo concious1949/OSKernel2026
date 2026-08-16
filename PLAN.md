@@ -1,12 +1,11 @@
 # PLAN — OSKernel 2026 Final
 
-Updated 2026-08-15 (C14-pivot mmap-fixed-overlap fix: cumulative gates
-done — matrix 11/12, storage-contract dual-arch ALL-GREEN, final build
-byte-identical, wiki 26/26; LA OJ-shape closing run RED-diagnostic:
-C11-class storm eliminated, new legit-denial handler-loop storm
-recorded; Gate 2 = diff + commit message awaiting authorization).  Read
-`AGENTS.md`, this file, and the packet routed below only; other history
-is routed by `review_packets/README.md`.
+Updated 2026-08-16 (C14b sort_rebuild-scramble fix: RED/GREEN dual-arch +
+matrix 12/12 + storage-contract ALL-GREEN + SIGILL 8/8 + byte-identical +
+wiki 26/26; OJ-shape ONE-SHOTs pending host load < 10; Gate 2 = combined
+checkpoint commit awaiting authorization).  Read `AGENTS.md`, this file,
+and the packet routed below only; other history is routed by
+`review_packets/README.md`.
 
 ## C11 OJ verdict (2026-08-12, user-reported)
 
@@ -23,93 +22,94 @@ which never completes).  Classification: C12.
 
 ## C13 — post-CAgent state corruption (CLOSED 2026-08-13)
 
-Packet: `review_packets/2026-08-12-c13-post-cagent-corruption/`.
-Three fixes on the C12 base: ramfs zero-fill; narrow teardown guard
-(two-phase split tried then REVERTED); kvirtio `dma_safe_slice` walks
-every spanned page boundary.  Gates: post-CAgent storage-contract
-RV/LA 2/2 ALL-GREEN, focused matrix 12/12, SIGILL 8/8, OJ-shape
-cagent-first validator all-green, zero cfg-gated diag markers.
-Residual OPEN (out of scope): executor.rs:328 unwrap, C11 libcore
-archive corruption.  Wiki synced; checkpoints await authorization.
+Packet: `review_packets/2026-08-12-c13-post-cagent-corruption/`.  Three
+fixes (ramfs zero-fill; narrow teardown guard; kvirtio `dma_safe_slice`
+span walk) — gates all GREEN.  Residual OPEN (out of scope): executor.rs:328
+unwrap, C11 libcore archive corruption.
 
-## C14 — archive corruption first-boundary diagnosis (CLOSED 2026-08-14)
+## C14 — archive corruption first-boundary (CLOSED 2026-08-14)
 
-Round-3 reached the archive boundary (`SHADOW-BOUND`; first 8 KiB
-read-back CLEAN) but the 3,000 s cap cut the read-back — TIME-RED /
-attribution-insufficient; CLOSED per user directive (probes stay
-cfg-gated; evidence `…/2026-08-13-c14-archive-boundary/round3-20260814/`).
-Pivot: deterministic BuildStorm/executor work (below).
+Round-3 hit the archive boundary but the 3,000 s cap cut the read-back —
+TIME-RED / attribution-insufficient; CLOSED per user directive.  Pivot to
+deterministic BuildStorm/executor work.
 
 ## Pivot history: executor-slot + LA rustc SIGSEGV captures (2026-08-14)
 
-RV executor-slot (`executor.rs:328` unwrap, C11 OJ 363 s): 8+ capture
-attempts with ZERO abnormal-slot fires — timing-sensitive race, diag
-infra stays armed.  LA rustc storm: decisive `[first-fault]` capture
-(`execslot-la-ojshape-…1205Z`, serial 52676-52684) established the
-user-VM-address-space root cause (stale PROT_NONE MAP_FIXED VMA →
-vma-permission-denied) — fixed in the next section.
+RV executor-slot (`executor.rs:328` unwrap): 8+ capture attempts, ZERO
+abnormal-slot fires — timing-sensitive race, diag infra stays armed.  LA
+rustc storm: `[first-fault]` capture (`execslot-la-ojshape-…1205Z`)
+established the stale-VMA root cause — fixed in the C14 section.
 
-## Pivot task: MemSet::sub_area MAP_FIXED-overlap stale-VMA fix (2026-08-14/15)
+## Pivot task: MemSet::sub_area MAP_FIXED-overlap stale-VMA fix (C14, CLOSED)
 
-Packet: `review_packets/2026-08-14-mmap-fixed-overlap/`.  Plan approved
-(Gate 1; ECC route orch-fix-defect, mask 0,2,4,5,6).  Root cause of the
-LA rustc SIGSEGV storm verified end-to-end: `sub_area`'s walk breaks at
-the first area with `start >= end`, which is correct only on a list
-sorted by start — an appended stale PROT_NONE MAP_FIXED VMA (OJ serial
-52676-52684) was never visited, and the fault-time first-match lookup
-faulted `vma-permission-denied`.  Fix (ONE file, memset.rs +113/-1):
-`unsorted: bool` + push tail rule (append below the list tail sets the
-flag; C10 storm appends ascend → never fires) + `sub_area` entry
-`sort_rebuild` (per-chunk sort + k-way merge into `alloc_chunk` chunks,
-swap_remove moves, never empty) + `new`/`clear` reset; debug-only
-sortedness assert.
+Packet: `review_packets/2026-08-14-mmap-fixed-overlap/`.  Root cause of
+the FIRST LA rustc storm: `sub_area`'s walk breaks at the first in-order
+area and never visited an appended stale PROT_NONE MAP_FIXED VMA.  Fix:
+`unsorted: bool` tail rule + `sub_area` entry `sort_rebuild`.  Gates
+verified (RED→GREEN dual-arch, matrix 11/12, storage-contract ALL-GREEN,
+wiki 26/26).  The C14b section below is this fix's own regression
+(sort_rebuild's swap_remove merge) plus the closing-run storm.
 
-- **RED verified dual-arch** (pre-fix kernels `a4e2e639…`/`616f7543…`):
-  new deterministic repro `harness/final-2026/mmap-fixed-overlap-test.c`
-  (5 subtests; subtest 1 = the L52679 shape with the breaker OUTSIDE the
-  PROT_NONE range — the plan's original in-range blocker self-heals on
-  the pre-fix kernel, corrected in the packet) → subtest 1+5 FAIL with
-  serial-identical `[first-fault] reason=vma-permission-denied … vma=
-  [0x200001000,0x200385000) vma_flags=MappingFlags(0x0)` (same 0x384000
-  length as OJ); subtests 2/3/4 OK.
-- **GREEN verified**: fixed kernels `efeb9a98…`/`2d148645…` — repro RV
-  6/6 + LA 2/2 completed runs `MMOVL status=OK failures=0`, zero
-  unexpected SIGSEGV; only the intended negative controls fault.
-- **Known pre-existing transition wedge** (NOT caused by the fix): 4/15
-  repro runs + dma attempts wedged at the cagent→buildstorm transition
-  (executor.rs:328 unwrap / cagent-script-exit / exec stall); RED kernel
-  wedges identically (kernel-independent, C12/C13-recorded class).
-- **Perf guard (dma-fallback): ENVIRONMENT-INCONCLUSIVE (user decision
-  2026-08-15, no further retries)** — 35-stall matrix + decisive RED
-  comparison (`dma-decisive-red-rv-2-…044144Z`, watchdog 872 s, cap 900
-  s) show RED and GREEN stalling identically at the fragment phase:
-  storm inherent ~787 s at low load (C10 run37zf) × load ~25 > any
-  practical cap; the fix's storm-path cost is one exec-triggered
-  sort_rebuild (split tails append ascending → tail rule never
-  re-fires; fault path untouched).
-- Cumulative gates DONE (2026-08-15): focused matrix 11/12 GREEN
-  (wait4-chain-rv RED ×2 = pre-existing executor.rs:328 transition
-  wedge, test never ran, kernel-independent); post-CAgent
-  storage-contract dual-arch ALL-GREEN with cagent 10/10 bonus on both
-  arches; feature-off `make -B all` byte-identical to the GREEN kernels
-  (build determinism confirmed; the 21:39 memset.rs delta is a comment
-  line); wiki-check 26/26; `git diff --check` clean; zero cfg-gated
-  diag markers (runtime-gated `[first-fault]`/`[mmap-trace]` strings =
-  C12/C13 production baseline; inert without `/.loader_trace`, which
-  OJ images do not carry).
-- LA OJ-shape closing run ONE-SHOT (13:04-13:41Z,
-  `c14-la-ojshape-close-20260815T1304Z`): **RED (diagnostic)**.
-  C11-class stale-VMA storm ELIMINATED (zero faults at the old
-  addresses; build crossed the ~541 s storm point into HIR lowering).
-  New fixed-PC storm at 0x223e04000 = rustc writes into memory it
-  itself released via `mmap(PROT_NONE, MAP_FIXED)` (no RW re-map; the
-  kernel's denial is Linux-consistent); 8286× handler-resume loop
-  (`resuming signal`, SA_RESETHAND semantics — separate class, out of
-  this fix's scope, recorded for follow-up).  Validator testcase 7/10
-  = injected-loader_trace serial-interleaving artifact (C11 OJ has
-  zero mmap noise; guest ran all 10, group exit 0).
-- Next: Gate 2 — diff + checkpoint commit message for explicit
-  authorization.  No commit / push / OJ / main without authorization.
+## C14b — sort_rebuild swap_remove scramble (2026-08-15, IN PROGRESS)
+
+Packet: `review_packets/2026-08-15-la-ojshape-sortrebuild-scramble/`.
+The closing-run storm is NOT an allocator-state divergence: the fault-time
+kernel VMA state was stale.  Root cause verified deterministically (verbatim
+Python model of MemSet + syscall/mm over the real task=339 stream;
+`harness/final-2026/model-memset-replay.py`, `analyze-mm-replay.py`): the
+C14 fix's `sort_rebuild` k-way merge uses `swap_remove(0)` on the min-start
+chunk head — the rebuilt list holds 5567-6224 inversions of ~5571-6228
+areas while `unsorted=false`; `sub_area` walks break at an in-order area
+and miss overlapping VMAs; the fault-path `partition_point` first-matches
+the stale PROT_NONE VMA.  Fix applied (ONE file, memset.rs sort_rebuild:
+pop-from-max-tail + reverse, O(1), order-preserving).  Fixed kernels
+feature-off: RV `2ee3a8f3…` / LA `5e3c5cff…`.  Repro =
+`sortrebuild-scramble-test.c` GENERATED from the closing-run serial
+(task=339 L17500-L54079, 7240 ops replay table; write 0x223e04000).
+**RED/GREEN dual-arch VERIFIED 2026-08-15**: RED (buggy `efeb9a98…` RV /
+`2d148645…` LA) `storm-write FAIL rc=1 va=0x223e04000` with the
+byte-identical `vma=[0x223e04000,0x223e0c000) PROT_NONE` first-fault;
+GREEN (fixed) `SRSB status=OK failures=0` both arches.
+Ladder (all GREEN on the feature-off fixed kernels, 2026-08-15/16):
+focused matrix **12/12** (LA 6/6 + RV 6/6 after wedge retries —
+`focused-matrix-srsbfix-…2140Z` LA side + `focused-matrix-srsbfix-rv2-…
+0045Z` + retries `rv3-…0115Z`; the RV transition wedge fired ~50% of runs
+at host load ~40, every retry GREEN — same kernel-independent class as
+the C14 matrix 11/12); storage-contract dual-arch ALL-GREEN (RV retried
+twice through the wedge); SIGILL RV 8/8 + LA 8/8.  NOTE: the first RV
+pass + the first storage-RV + first SIGILL-RV runs used the execslotdiag
+kernel by accident (`srsb-fixed-kernels-…/kernel-rv` copied after the diag
+build overwrote the target; diag feature is behavior-invariant but NOT the
+feature-off candidate) — all RV gates REDONE on feature-off `2ee3a8f3…`
+and re-verified GREEN.  execslotdiag v2 capture (`execslot-capture-…
+2200Z`): wait4-chain-rv GREEN, zero abnormal-slot fires (9th attempt) —
+per the decision table no executor fix without an abnormal-slot capture.
+Wedge-class analysis (2026-08-16): the cagent→buildstorm wedge has 3
+pre-existing sub-classes — (a) stall (testcode never prints past the
+group-start echo; watchdog still-running), (b) `executor.rs:328` unwrap
+(C11/C12/C13-recorded), (c) buddy-allocator garbage-pointer dealloc panic
+(`index out of bounds: len 1048576` — 7 prior occurrences in C10/C12/C13
+logs, all RV, cagent-start window; the C11 libcore-corruption family,
+root cause OPEN).  Wedge rate across rounds ~17-29%, unchanged by C14b.
+Byte-identical rebuild (`build-srsb-byteidentical-…0040Z`): RV/LA match
+the verified fixed kernels; wiki-check 26/26; `git diff --check` clean.
+OJ-shape ONE-SHOTs (user decision 2026-08-16: no load-wait, immediate,
+RV-first serial, load-contended diagnostic) — **BOTH DONE**:
+- **RV** (`c14b-rv-ojshape-20260816T0510Z`, `2ee3a8f3…`, load ~54 tagged):
+  TOOLCHAIN ok + MINIBUILD ok + **BUILDSTORM_BEGIN mode=multi (RV
+  COMPILE started — FIRST EVER)**; zero panic/EXEC-SLOT/first-fault in the
+  timed window (C11 OJ's 363-s executor panic did NOT recur); none of the
+  three wedge classes; validator RED only on the known serial-interleaving
+  testcase artifact (8/10).
+- **LA** (`c14b-la-ojshape-close-20260816T0545Z`, `5e3c5cff…`, LA_GRACE
+  2400, load ~57 tagged): **validator GREEN 11/11 (testcases 10/10,
+  judge 10/10)**; **zero first-fault/SIGSEGV over the whole 42-min run —
+  the closing-run storm point (~36-40 min) CROSSED cleanly**; COMPILE
+  started (BUILDSTORM_BEGIN) but the build aborted at the first crate
+  (compiler_builtins) on a rustc stdout-write assertion (user-space
+  EPIPE-class output failure, image 5.9 GiB free — NOT ENOSPC, NOT a
+  kernel memory issue; C11-adjacent open class).  No auto re-run.
+Then Gate 2 (combined checkpoint 503cd7b + this fix).
 
 ## C12 status (experiment base; BLOCKED as candidate)
 

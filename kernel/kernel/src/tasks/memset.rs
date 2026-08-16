@@ -171,9 +171,12 @@ impl MemSet {
     /// then a k-way merge of the chunk runs into fresh fixed-capacity
     /// chunks via `alloc_chunk` (<= 256 KiB) — NOT one giant Vec (the C10
     /// 256 MiB heap-fragmentation failure mode). Each step scans the k
-    /// chunk heads for the min `start` and `swap_remove`s it (O(1), no
-    /// clone, no front-memmove; per-chunk order may scramble — only the
-    /// multiset matters for the merge). The output spine is reserved
+    /// chunk TAILS for the max `start` and `pop()`s it (O(1), no clone, no
+    /// front-memmove, order-preserving), emitting descending; the emitted
+    /// chunks and the chunk order are then reversed to restore ascending.
+    /// (The pre-C14b version used `swap_remove(0)` on the min head, which
+    /// scrambled the chunk and produced an unsorted "sorted" list — the
+    /// LA OJ-shape storm root cause.) The output spine is reserved
     /// best-effort with try_reserve; on failure it grows by plain push
     /// (rare: this runs only after an unsorted append, on lists far below
     /// the C10 storm's size). Emitted chunks are never empty, so the
@@ -193,18 +196,27 @@ impl MemSet {
         let _ = out.try_reserve_exact(k);
         let mut cur = alloc_chunk(CHUNK_CAP);
         for _ in 0..total {
-            // min-start head across the non-exhausted chunks
+            // C14b: pick the MAX-start chunk tail and `pop()` it (O(1), no
+            // front-memmove) instead of `swap_remove(0)` — swap_remove
+            // replaced the head with the chunk's LAST element, scrambling
+            // the chunk so the min-head merge emitted out of order (LA
+            // OJ-shape storm: 6224 inversions on 6228 areas after rebuild;
+            // sub_area walks then broke at an in-order area and missed
+            // overlapping VMAs — vma-permission-denied storms).
             let mut best_ci = 0usize;
-            let mut best_start = usize::MAX;
+            let mut best_start = None;
             for ci in 0..k {
-                if let Some(a) = self.chunks[ci].first() {
-                    if a.start < best_start {
-                        best_start = a.start;
+                if let Some(a) = self.chunks[ci].last() {
+                    if best_start.is_none_or(|b| a.start > b) {
+                        best_start = Some(a.start);
                         best_ci = ci;
                     }
                 }
             }
-            let area = self.chunks[best_ci].swap_remove(0);
+            let area = self
+                .chunks[best_ci]
+                .pop()
+                .expect("non-exhausted chunk in sort_rebuild");
             cur.push(area);
             if cur.len() == cur.capacity() {
                 out.push(core::mem::replace(&mut cur, alloc_chunk(CHUNK_CAP)));
@@ -213,6 +225,13 @@ impl MemSet {
         if !cur.is_empty() {
             out.push(cur);
         }
+        // `pop` emitted descending (largest start first); reverse every
+        // chunk and the chunk order to restore the ascending layout the
+        // sub_area walk and the partition_point spine assume.
+        for c in &mut out {
+            c.reverse();
+        }
+        out.reverse();
         self.chunks = out;
         self.unsorted = false;
     }
