@@ -1,0 +1,5 @@
+116:BUILDSTORM_TOOLCHAIN ok
+130:BUILDSTORM_MINIBUILD ok
+148:BUILDSTORM_BEGIN mode=multi
+221:   Compiling core v0.0.0 (/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+224:   Compiling thiserror v2.0.18

@@ -7393,3 +7393,36 @@ in the C8 packet; do not treat as active:
   `scause=13 sepc=memcpy stval=0x24c001000` (raw physical address) and the
   trap-classification / C239-sector-fallback fixes:
   `review_packets/2026-08-07-c9-kernel-fault/README.md`.
+
+---
+
+## Appendix 2026-08-16 — C15 + C14b sections archived from PLAN.md at the freeze-RED update
+
+Superseded PLAN.md detail from the C15 active section (2026-08-16,
+pre-freeze-RED) and the C14b section (2026-08-15/16); both packets keep
+the durable evidence.  Do not treat as active:
+
+- C15 (2026-08-16, pre-freeze): official 436.2 evaluation at `503cd7b`
+  (CAgent 20/20 RV/LA, toolchain/minibuild ok both, LA storm onset 872 s
+  `reserve_rehash`/BindingKey NameResolution, RV killed 3542 s
+  mid-`ax-posix-api` with 456 s compile silence); candidate `e572f6c`
+  pushed (origin tip), main untouched, kernels RV `2ee3a8f3…` / LA
+  `5e3c5cff…`; OJ-shape runs `e572f6c-rv-ojshape-20260816T065102Z`
+  (4500 s DIAGNOSTIC-NON3000: validator GREEN 11/11, BEGIN ~360 s,
+  timed build quiet 4000 s, timeout/slow class at load 35-52) and
+  `e572f6c-la-ojshape-20260816T080655Z` (validator GREEN 11/11, VMA
+  storm family ELIMINATED, abort ~1051 s on the rustc stdout-write EPIPE
+  assertion, group HUNG ~1500 s); branch 4 focused results (exec-pipe-eof
+  RV+LA GREEN, jobserver-token RV 2/2 TEST BUG + fixed-rerun GREEN, pipe-red
+  wedge noise); 4 source divergences (CLOEXEC shared open-file description
+  incl. dup_fd mutation + exec sweep; no EPIPE/SIGPIPE); LA abort stallprobe
+  capture ~1141 s with ZERO Fifo-write errors; v2 probe kernel `b19775aa…`
+  and la-timed-build-testcode.sh built.  Full text: the C15 packet
+  `review_packets/2026-08-16-buildstorm-e572f6c/README.md`.
+- C14b (2026-08-15/16): full ladder detail (matrix 12/12 incl. wedge
+  retries at load ~40; execslotdiag v2 zero abnormal-slot fires 9th
+  capture; OJ-shape ONE-SHOTs RV `c14b-rv-ojshape-…0510Z` TOOLCHAIN/
+  MINIBUILD ok + COMPILE started FIRST EVER + validator RED only on the
+  serial-interleaving artifact 8/10; LA `c14b-la-ojshape-close-…0545Z`
+  validator GREEN 11/11 + closing-run storm point CROSSED).  Full text:
+  `review_packets/2026-08-15-la-ojshape-sortrebuild-scramble/`.

@@ -1,0 +1,8 @@
+# Round-2 focused install (RV64): root-dir-open abort mechanism repro
+# (designed from the LA round-2 capture — the buildstorm abort's failing
+# write was EPERM on fd 22 opened at "/" O_RDWR|O_CLOEXEC).
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/fd-root-open-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/fd-root-open-rv /glibc/fd-root-open
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/fd-root-open mode 0100755

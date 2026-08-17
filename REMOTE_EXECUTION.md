@@ -1,161 +1,87 @@
 # Remote Execution
 
-> ⚠️ **Superseded 2026-06-17 — WSL retired.** The old WSL box
-> (`lenovo@100.92.143.96`) is **retired and unreachable**. The current remote
-> build/regression target is the school server: `ssh yxzhang@10.102.35.44`
-> (Ubuntu x86_64, 80c / 251G, official image `zhouzhouyi/os-contest:20260510`).
-> Live workflow + one-time bootstrap: see `PLAN.md` §0 / §0.5. Sync is Mutagen
-> `oskernel-school-sync` (Mac ↔ `/home/yxzhang/oskernel2025-x`). Everything below
-> is the historical WSL/Hermes setup record — kept for provenance, do not follow.
+This is the active final-round remote execution contract.  It replaces the
+retired WSL/Hermes workflow; do not use historical paths or sessions for this
+candidate.
 
-## Historical: WSL setup (2026-06-08, retired)
+## Endpoint roles
 
-Primary execution target (historical):
+| Endpoint | Canonical project path | Mutagen session | Role |
+| --- | --- | --- | --- |
+| macOS | `/Users/yuxuanzhang/Desktop/内核实现赛决赛` | `oskernel-final-2026--mac-backup` beta | Read-only source backup and OJ interface |
+| mypc | `/home/yxzhang/projects/oskernel-final-2026` | Retired Mutagen beta | Read-only archive |
+| sirgroup | `/data/users/yxzhang/projects/oskernel-final-2026` | `oskernel-final-2026--mac-backup` alpha | Sole source-edit, Git, build, and QEMU endpoint |
+| cslab | `/home/yxzhang/projects/oskernel-final-2026` | Retired Mutagen beta | Read-only historical archive |
 
-```text
-ssh -p 2222 lenovo@100.92.143.96
-```
+The old `oskernel-final-2026--{mypc,sirgroup,cslab}` Two Way Safe sessions are
+retired and must not be resumed.  Terminating a session removes only Mutagen's
+session state; do not delete or clean either endpoint.  The replacement
+`oskernel-final-2026--mac-backup` session is One Way Safe with sirgroup as alpha
+and macOS as beta.  It backs up source only and can never transport Mac edits
+to sirgroup.  mypc and cslab remain read-only archives.
 
-The user's intended setup is:
+The sirgroup worktree uses external Git metadata at
+`/data/users/yxzhang/.local/share/gitdirs/oskernel-final-2026.git`.  The local
+branch `dev/post-c11-20260811` starts exactly at submitted OJ commit
+`c3c8c4da758d05fde9700f8e7bd1db7f97651372`.  Use `dev/*` branches for frequent
+checkpoint pushes and keep `main` at judged candidates.  The separate clone
+`/data/users/yxzhang/oskernel2025-x` is bootstrap/fallback only, not a build or
+development path.
 
-- Mac workspace is synced to the remote WSL/server through Mutagen.
-- The Codex executor that builds and tests kernel code should run on the remote.
-- Official contest Docker image should be used remotely:
+All source edits now happen directly on sirgroup.  Inspect `git status` before
+staging, commit coherent checkpoints to `dev/*`, and push those branches for
+backup and review.  Promote only evaluated candidates to `main`.
 
-```text
-zhouzhouyi/os-contest:20260510
-```
+The sirgroup index locally marks tracked historical `.codex-logs`, absent
+editor settings, and the two build-generated `liblwext4-*.a` files as
+`skip-worktree`.  Audit these exceptions with `git ls-files -v | rg '^S '`.  If
+a remote change intentionally touches one, clear its bit with
+`git update-index --no-skip-worktree -- <path>` before integrating it.
 
-## Why Remote Is Ground Truth
+## Endpoint commands
 
-The local Mac is Darwin/arm64 and should not be treated as the contest build
-truth. The contest environment pins Docker/QEMU/toolchain versions, including
-QEMU 9.2.1 and cross toolchains for RISC-V and LoongArch.
-
-## Required Verification
-
-Before kernel implementation tasks begin, record:
-
-- Remote workspace path.
-- `uname -a` on remote.
-- Docker availability.
-- Whether `zhouzhouyi/os-contest:20260510` is present or can be pulled.
-- Exact docker command used for the harness.
-
-## Verification: 2026-06-08
-
-Command target:
-
-```text
-ssh -p 2222 lenovo@100.92.143.96
-```
-
-Observed remote state:
-
-- Hostname: `LAPTOP-AM2436B4`
-- Remote home: `/home/lenovo`
-- Kernel: WSL2 Linux `6.6.87.2-microsoft-standard-WSL2`
-- Architecture: `x86_64`
-- `git`: `/usr/bin/git`
-- `make`: `/usr/bin/make`
-- `docker`: not found in remote PATH
-- `podman`: not found in remote PATH
-- `mutagen`: not found in remote PATH
-- `qemu-system-riscv64`: not found in remote PATH
-- Official image `zhouzhouyi/os-contest:20260510`: not present remotely
-
-Observed local Mac state:
-
-- `mutagen`: `/opt/homebrew/bin/mutagen`
-- Existing Mutagen sessions sync `/Users/yuxuanzhang/Desktop/2025-2026-2/fixture`
-  to `/home/lenovo/fixture`; this kernel workspace is not currently synced by
-  those sessions.
-- Local Docker exists at `/usr/local/bin/docker`, but local Mac/Darwin should
-  not be treated as the contest ground truth.
-
-Conclusion:
-
-Remote WSL is reachable and is the right architecture, but it currently lacks
-Docker/QEMU in PATH. Before kernel implementation starts, either install/enable
-Docker on WSL or use another remote execution path that can run the official
-contest image. A dedicated Mutagen sync session or GitLab clone/pull workflow is
-also needed for this project directory.
-
-Follow-up on 2026-06-08:
-
-- Windows Docker CLI exists at
-  `/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe`.
-- Docker daemon is not running or WSL integration is unavailable. The CLI reports:
-  `failed to connect to the docker API at npipe:////./pipe/docker_engine`.
-- Attempting to start Docker Desktop from SSH did not make the daemon available
-  within 60 seconds.
-
-Action needed:
-
-- Start Docker Desktop on the Windows host and enable WSL integration for this
-  distro, or install Docker Engine inside WSL.
-- Then verify:
+Use the canonical directory explicitly:
 
 ```sh
-ssh -p 2222 lenovo@100.92.143.96
-"/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" info
-"/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe" pull zhouzhouyi/os-contest:20260510
+ssh mypc 'cd /home/yxzhang/projects/oskernel-final-2026 && bash harness/final-2026/test-run-official-final-paths.sh'
+ssh sirgroup 'cd /data/users/yxzhang/projects/oskernel-final-2026 && bash harness/final-2026/test-run-official-final-paths.sh'
+ssh cslab 'cd /home/yxzhang/projects/oskernel-final-2026 && bash harness/final-2026/test-run-official-final-paths.sh'
 ```
 
-## Mutagen Sync: 2026-06-08
+Only sirgroup is a trusted build/run endpoint.  Build there with the pinned,
+offline contest image `zhouzhouyi/os-contest:20260510`, QEMU 9.2.1, official
+assets, `-snapshot`, 8 vCPUs, 8 GiB, and the platform's 3,000-second outer
+limit.  Do not build or run architecture images on macOS, mypc, or CSLab.
 
-Created a dedicated Mutagen session for this project:
+For non-interactive host-side Cargo commands on `mypc`, source
+`/home/yxzhang/.cargo/env` first.  The sirgroup toolchain is the pinned
+container, not its host PATH.  Do not pull images during an offline
+verification run.
 
-```text
-Name: oskernel-sync
-Identifier: sync_mDAfrwdJi2WefGQTohgHjlsCeQfAjXyx79pgiNSdDo5
-Alpha: /Users/yuxuanzhang/Desktop/2025-2026-2/操作系统/内核实现赛
-Beta:  wsl-fixture:/home/lenovo/oskernel2025-x
-Mode:  default Mutagen sync mode
-VCS:   included via --no-ignore-vcs
-Ignore:
-  .DS_Store
-  kernel-rv
-  kernel-la
-  disk.img
-  disk-la.img
-```
+## Sirgroup resource root
 
-Verification:
+All generated and large resources live beneath the source-excluded directory
+`/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local`:
 
-- Session status: `Watching for changes`
-- Remote path: `/home/lenovo/oskernel2025-x`
-- Remote git branch: `main`
-- Remote latest commit: `8f0cd24 TASK-002 record gitlab push blocker`
+- `container/`: the verified offline contest-image archive;
+- `qemu-9.2.1/`: RV/LA binaries, shared data, and build logs;
+- `official-assets/b5ec6ef8/`: pinned archives, manifests, and raw images;
+- `builds/`, `images/`, `monitors/`, and `logs/`: candidate and run artifacts.
 
-Operational rule:
+The image has Docker v2 manifest digest `8d501be54f4d...` and config digest
+`60e9bfa0ecdc...`.  CSLab's classic image store exposed the config digest as
+`.Id`; sirgroup's Docker 29 containerd store exposes the manifest digest.
+Treat the pair as the fixed image identity.  The project-local archive is the
+offline recovery source; Docker-managed unpacked layers remain under
+`/data/docker-engine`.
 
-After each local change, commit locally first. Mutagen will sync the commit and
-working tree to WSL. Push to GitLab once project permissions are fixed.
+## Compatibility and legacy paths
 
-## Draft Docker Command
+`mypc:/home/yxzhang/oskernel-final-2026` is a compatibility symlink to the
+canonical mypc path.  It may remain for old shell history, but all current
+documentation and automation must use the canonical path.
 
-This command is a starting point and should be verified on remote:
-
-```sh
-docker run --rm -it \
-  -v "$PWD:/workspace" \
-  -w /workspace \
-  zhouzhouyi/os-contest:20260510 \
-  bash
-```
-
-## Hermes Remote Codex Automation: 2026-06-08
-
-Remote Codex is available at `/usr/local/bin/codex` (`codex-cli 0.136.0`).
-Hermes dispatch now uses:
-
-```text
-scripts/hermes-create-task.sh TASK-XXX
-scripts/hermes-dispatch.sh .hermes/outbox/TASK-XXX-YYYYMMDD-HHMMSS.md
-```
-
-The dispatch script transfers the task packet to
-`/home/lenovo/oskernel2025-x/.hermes/inbox/`, runs remote `codex exec` in
-`/home/lenovo/oskernel2025-x`, and stores logs under `.hermes/runs/` on both
-machines. See `docs/HERMES_AUTOMATION.md`.
+On CSLab, preserve the synchronized final-round source and all historical
+evidence as read-only fallback data.  `/home/yxzhang/oskernel-final-2026-codex`
+is a separate historical Git repository with local modifications; it is
+neither a sync target nor a deletion candidate.

@@ -284,7 +284,10 @@ fn kernel_interrupt(cx_ref: &mut TrapFrame, trap_type: TrapType) {
             watchdog::check_global_deadline_from_timer();
             watchdog::check_user_task_deadlines_from_timer();
             #[cfg(feature = "stallprobe")]
-            crate::stallprobe::freeze_check(polyhal::timer::current_time().as_secs());
+            crate::stallprobe::freeze_check(
+                polyhal::timer::current_time().as_secs(),
+                cx_ref,
+            );
         }
         TrapType::IllegalInstruction(addr) => {
             if addr > VIRT_ADDR_START {

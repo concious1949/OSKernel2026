@@ -32,16 +32,26 @@ unsafe fn irq_restore(v: usize) {
     core::arch::asm!("csrwr {0}, 0x1", in(reg) v);
 }
 
-#[cfg(not(target_arch = "loongarch64"))]
+#[cfg(target_arch = "riscv64")]
 unsafe fn irq_save() -> usize {
     let v: usize;
     core::arch::asm!("csrrci {0}, sstatus, 2", out(reg) v); // clear SIE, return old
     v
 }
-#[cfg(not(target_arch = "loongarch64"))]
+#[cfg(target_arch = "riscv64")]
 unsafe fn irq_restore(v: usize) {
     core::arch::asm!("csrw sstatus, {0}", in(reg) v);
 }
+
+// x86_64 is a host-only target (fs unit tests); IrqSafeHeap is neither the
+// global allocator there (target_os != none) nor called by any test, so a
+// no-op pair satisfies compilation without an interrupt state to save.
+#[cfg(target_arch = "x86_64")]
+unsafe fn irq_save() -> usize {
+    0
+}
+#[cfg(target_arch = "x86_64")]
+unsafe fn irq_restore(_v: usize) {}
 
 unsafe impl GlobalAlloc for IrqSafeHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {

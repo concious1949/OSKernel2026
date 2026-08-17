@@ -1,0 +1,6 @@
+# Branch-4 focused install (RV64): exec-inherited pipe write-end EOF.
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/exec-pipe-eof-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/exec-pipe-eof-rv /glibc/exec-pipe-eof
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/exec-pipe-eof mode 0100755

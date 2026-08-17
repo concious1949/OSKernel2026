@@ -94,18 +94,25 @@
 ## 已知限制与证据
 
 - 已知 `current_task()` 对 `None` unwrap panic：RISC-V 某后续测试组触发，
-  记录位置为 `executor.rs:293`（行号可能随源码变化），见
+  记录位置为 `executor.rs:328`（行号可能随源码变化），见
   [incidents.md](../../incidents.md) 第一条。post-C11 调查（packet
   `review_packets/2026-08-11-post-c11-executor-slot/`）：已证明的触发源是
   RISC-V scause=2 分发用 `stval`（指令位）冒充地址，使内核态非法指令在
   stval 低于 `VIRT_ADDR_START` 时进入用户 SIGILL 路径，在空槽位上调
   `current_user_task()` unwrap panic（C7 packet 已证实的旧机制）。修复
   fix1 将 `IllegalInstruction` 参数统一为 `sepc`（与 LA 的 `era` 一致），
-  该路径不再产生空槽位 panic。multi-musl 边界的空槽位 panic 本身至今未再
-  复现（竞态），状态仍 open；诊断基础设施（`TaskSlotSnapshot` +
-  `current_task_slot_snapshot()`，无分配/非阻塞，`current_task()` 语义不
-  变）与 kernel feature `execslotdiag`（16 行限频 `[EXEC-SLOT-TRAP]`/
-  `[EXEC-SLOT-MISS]`）已就绪，捕获到异常槽位后按 packet 决策表续修。
+  该路径不再产生空槽位 panic。
+- C15 2026-08-16 `182906Z` 的 `executor.rs:328` 空槽位 unwrap panic 已
+  在 2026-08-17 **重新归因：探针自触发**——stallprobe 的 freeze probe 在
+  定时器 IRQ 中调用 `current_task()`，冻结时空槽位直接 unwrap panic，
+  **不是生产空槽位 panic 复现**；生产类至今未再复现（竞态），状态仍
+  open。归因修正后 freeze probe 不再从 IRQ 路径调用 `current_task()`。
+- 诊断基础设施：`TaskSlotSnapshot` + `current_task_slot_snapshot()`
+  （无分配/非阻塞，`current_task()` 语义不变）；executor crate 的
+  `execslotdiag` feature（由 kernel feature 传播）对 `current_task()`
+  启用 `track_caller`，真实 unwrap panic 将打印调用点（调用链）；kernel
+  feature `execslotdiag`（16 行限频 `[EXEC-SLOT-TRAP]`/`[EXEC-SLOT-MISS]`）
+  已就绪，捕获到异常槽位后按 packet 决策表续修。
 - 已关闭的 C10 executor 扫描/allocator liveness 工作属历史结论，见
   [history.md](../../history.md)。
 - 当前候选与 gate 状态始终以 [PLAN.md](../../../../PLAN.md) 为准。

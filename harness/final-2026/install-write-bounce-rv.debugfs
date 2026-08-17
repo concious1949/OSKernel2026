@@ -1,0 +1,6 @@
+# C15 write-bounce regression install (RV64): file-backed-mmap write repro.
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/write-bounce-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/write-bounce-rv /glibc/write-bounce-repro
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/write-bounce-repro mode 0100755

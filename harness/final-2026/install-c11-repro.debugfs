@@ -1,0 +1,9 @@
+# C11 short-repro injection (rv, DIAGNOSTIC disposable image only).
+# Precondition (proven method): run `e2fsck -fy <img>` on the PRISTINE
+# official image copy FIRST (clears the pending ext4 journal that would
+# otherwise revert debugfs writes at guest mount), then apply this script,
+# then boot. Only the buildstorm guest group script is replaced; no test
+# binary, marker, or other file is touched.
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/c11-repro-testcode.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755

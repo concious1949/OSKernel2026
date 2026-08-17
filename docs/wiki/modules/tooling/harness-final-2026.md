@@ -82,6 +82,18 @@
   证明不完全一致，结果只标 oj-shape-diagnostic。
 - 诊断复现脚本（`run-*-repro.sh`/`*-repro.sh`、`*-testcode.sh`）与
   `install-*.debugfs`：单一故障签名的确定性复现。
+- [run-e572f6c-buildstorm.sh rv|la](../../../../harness/final-2026/run-e572f6c-buildstorm.sh)：
+  C15 BuildStorm OJ-shape 诊断（DIAGNOSTIC；outer cap 可 >3,000 s，每个
+  此类运行标 `DIAGNOSTIC_NON3000`，绝不称 OJ 等价）——官方镜像副本直写
+  （无 `-snapshot`）、OJ 命令形态、QEMU 9.2.1；CAgent END/code 0 +
+  toolchain/minibuild OK 后提前终止（RV `BUILDSTORM_BEGIN + TIMED_WINDOW`，
+  LA minibuild OK + `LA_GRACE`）。`CAPTURE_MONITOR=1`（2026-08-17）附加
+  `-monitor unix:`，stallprobe 冻结 marker（`KERNEL-FREEZE-DETECTED`）出现
+  时保存 `info cpus` + 每核 `info registers` + `info virtio` 到
+  monitor-freeze.txt（[monitor-query.py](../../../../harness/final-2026/monitor-query.py)）；
+  该运行标 `MONITOR_TAGGED`——带 monitor 的 OJ 资源形态诊断，官方 OJ 命令
+  无 monitor，永不为官方。冻结 marker 本身不触发 watcher 提前终止；
+  `panic:`/`EXEC-SLOT-MISS` 仍立即停止。
 
 **辅助**
 

@@ -24,20 +24,14 @@ pub fn process_tag(pid: usize) -> u8 {
 const FIRST_N: u32 = 256;
 const EVERY_N: u32 = 1024;
 
-pub const K_WRITE: usize = 0; // sys_write(fd, off, len, hash)
-pub const K_PWRITE: usize = 1; // sys_pwrite(fd, off, len, hash)
-pub const K_WRITEV: usize = 2; // sys_writev(fd, iov_index, len, hash)
-pub const K_READ: usize = 3; // sys_read(fd, off, len, hash)
-pub const K_OPEN: usize = 4; // sys_openat(flags, fd, 0, path_hash)
-pub const K_RENAME: usize = 5; // sys_renameat2(old_hash, new_hash, 0, 0)
-pub const K_TRUNC: usize = 6; // sys_ftruncate(fd, len, 0, 0)
-pub const K_SYNC: usize = 7; // sys_fsync(fd, 0, 0, 0)
+pub const K_OPEN: usize = 0; // sys_openat(flags, fd, 0, path_hash)
+pub const K_RENAME: usize = 1; // sys_renameat2(old_hash, new_hash, 0, 0)
+pub const K_TRUNC: usize = 2; // sys_ftruncate(fd, len, 0, 0)
+pub const K_SYNC: usize = 3; // sys_fsync(fd, 0, 0, 0)
 
-const KNAMES: [&str; 8] = [
-    "write", "pwrite", "writev", "read", "open", "rename", "trunc", "fsync",
-];
+const KNAMES: [&str; 4] = ["open", "rename", "trunc", "fsync"];
 
-static KCOUNT: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
+static KCOUNT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 
 pub fn log(kind: usize, pid: usize, a: usize, b: usize, c: usize, h: u32) {
     let n = KCOUNT[kind].fetch_add(1, Ordering::Relaxed);
@@ -47,6 +41,49 @@ pub fn log(kind: usize, pid: usize, a: usize, b: usize, c: usize, h: u32) {
             KNAMES[kind], pid, a, b, c, h
         );
     }
+}
+
+// --- C14K file-I/O records (round-2, 2026-08-13) ---
+// Syscall-layer records for file reads/writes with the REAL landing offset
+// and both the pre-call and post-call user-buffer hashes, plus the path
+// hash.  The analyzer (harness/final-2026/analyze-c14-serial.py) joins
+// them to the FS-layer (C11F) records on (path_hash, offset, len) in time
+// order — never on the global (offset, len), which could cross files.
+pub const IO_WRITE: usize = 0;
+pub const IO_PWRITE: usize = 1;
+pub const IO_WRITEV: usize = 2;
+pub const IO_READ: usize = 3;
+
+const IO_NAMES: [&str; 4] = ["write", "pwrite", "writev", "read"];
+
+static IOCOUNT: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
+
+pub fn log_io(
+    kind: usize,
+    pid: usize,
+    fd: usize,
+    path_hash: u32,
+    off: usize,
+    len: usize,
+    pre: u32,
+    post: u32,
+) {
+    let n = IOCOUNT[kind].fetch_add(1, Ordering::Relaxed);
+    if n < FIRST_N || n % EVERY_N == 0 {
+        println!(
+            "[C14K] {} p={} fd={} ph={:08x} o={:#x} l={} pre={:08x} post={:08x}",
+            IO_NAMES[kind], pid, fd, path_hash, off, len, pre, post
+        );
+    }
+}
+
+/// Paths the analyzer pairs across layers (mirrors the FS-side
+/// `relevant()` filter in kernel/filesystem/ext4fs c11diag).
+pub fn relevant_path(path: &str) -> bool {
+    path.contains("libcore")
+        || path.contains(".rlib")
+        || path.contains("target/riscv64gc-unknown-linux-musl")
+        || path.contains("target/loongarch64-unknown-linux-musl")
 }
 
 pub const A_MMAP: usize = 0; // sys_mmap(len, off, flags, 0) file-backed

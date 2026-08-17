@@ -144,6 +144,10 @@ impl UserTaskContainer {
         self.copy_to_user(ptr.addr(), bytes)
     }
 
+    pub(super) fn read_user_bytes(&self, ptr: UserRef<u8>, bytes: &mut [u8]) -> Result<(), Errno> {
+        self.copy_from_user(ptr.addr(), bytes)
+    }
+
     pub(super) fn read_user_cstr_bounded(&self, ptr: UserRef<i8>) -> Result<String, Errno> {
         self.read_user_cstr_bounded_len(ptr, MAX_USER_CSTR_LEN)
     }

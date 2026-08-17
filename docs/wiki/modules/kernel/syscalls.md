@@ -52,12 +52,15 @@ ABI 类型契约在 [libc-types](../packages/libc-types.md)，文件语义在
 
 - [fd.rs](../../../../kernel/kernel/src/syscall/fd.rs)：fd 全家族——
   dup/dup3/dup2、read（`SYS_READ_BOUNCE_PAGES=64` 页物理连续 bounce 后
-  `write_user_bytes` 拷回）、write、readv/writev、close/close_range、openat
-  （O_CREAT/O_NOFOLLOW 分支）、fstatat/statx/statfs、pipe2、pread/pwrite、
-  mount/umount2、getdents64/lseek/ioctl/fcntl/flock/utimensat/readlinkat/
-  sendfile、ppoll/poll/pselect/select、truncate/ftruncate/fsync（真 flush）、
-  sync（`get_blk_devices().flush()`）、fallocate、epoll_create1/ctl/wait/
-  pwait2、copy_file_range、symlinkat。
+  `write_user_bytes` 拷回）、write（`SYS_WRITE_BOUNCE_PAGES=64` 页 bounce，C15
+  同 hart EXT4_GLOBAL 重入修复）、readv/writev、close/close_range、openat
+  （O_CREAT/O_NOFOLLOW 分支；空路径名在解析前返回 ENOENT，不落入 PathBuf 根
+  路径表示——C16 修复；目录 O_WRONLY/O_RDWR → EISDIR 在
+  [fs](../packages/fs.md) 的 `from_resolved`）、fstatat/statx/statfs、pipe2、
+  pread/pwrite、mount/umount2、getdents64/lseek/ioctl/fcntl/flock/utimensat/
+  readlinkat/sendfile、ppoll/poll/pselect/select、truncate/ftruncate/fsync
+  （真 flush）、sync（`get_blk_devices().flush()`）、fallocate、
+  epoll_create1/ctl/wait/pwait2、copy_file_range、symlinkat。
 - [mm.rs](../../../../kernel/kernel/src/syscall/mm.rs)：brk、mmap、munmap、
   mprotect、msync（ShareFile 写回 + 全 blk flush）、mincore（[memory](memory.md)）。
 - [task.rs](../../../../kernel/kernel/src/syscall/task.rs)：chdir/fchdir/chroot/

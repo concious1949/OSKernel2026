@@ -24,6 +24,7 @@ pub enum FrameReleaseClass {
     UserFault,
     ExecStaging,
     ReadBounce,
+    WriteBounce,
     Ramfs,
     SharedMemory,
     Virtio,

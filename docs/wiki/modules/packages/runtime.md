@@ -20,8 +20,8 @@
   `HEAP_ALLOCATOR`（`#[cfg_attr(target_os = "none", global_allocator)]`）、`init()`、
   `irq_save`/`irq_restore`；feature `c11diag` 下另有诊断模块。
 - [frame.rs](../../../../kernel/crates/runtime/src/frame.rs)：`alignup`/`aligndown`、
-  `FrameReleaseClass`（Unknown/UserMap/UserFault/ExecStaging/ReadBounce/Ramfs/
-  SharedMemory/Virtio）、`FrameTracker`、`FrameRegionMap`（位图 + `next_free_word` +
+  `FrameReleaseClass`（Unknown/UserMap/UserFault/ExecStaging/ReadBounce/
+  WriteBounce/Ramfs/SharedMemory/Virtio）、`FrameTracker`、`FrameRegionMap`（位图 + `next_free_word` +
   65536 槽 `quarantine: VecDeque`）、`FrameAllocator`、`FRAME_ALLOCATOR`、
   `add_frame_map`、`init`、`frame_alloc`/`frame_alloc_much`/`frame_alloc_persist`
   (unsafe)/`frame_unalloc` (unsafe)/`get_free_pages`。

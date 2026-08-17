@@ -51,13 +51,15 @@ pub fn trap_diag(cx: &TrapFrame, trap_type: TrapType) {
     // task (slot=Task) are expected and uninteresting — they would exhaust
     // the 16-line budget before any group boundary. Print only the
     // panic-prone cases: an abnormal slot (current_task() would unwrap
-    // None), an IllegalInstruction (the addr-classification suspect), or a
-    // SysCall (a7 printed) — a syscall that never returns is a hang, and
-    // the child that hangs in a sigaction/sigprocmask shows its last
-    // syscall here.
+    // None) or an IllegalInstruction (the addr-classification suspect).
+    // The v3 SysCall-tracing arm (a7 for hang investigation) is REMOVED for
+    // the OJ-shape capture (2026-08-14): the first 16 routine syscalls
+    // consumed the whole TRAP budget before the cagent group boundary, and
+    // the serial lines also matched the runner watcher's "panic:|EXEC-SLOT-"
+    // pattern, killing the run early.  The MISS budget (separate, 16 lines)
+    // still captures any abnormal-slot trap unconditionally.
     if !matches!(slot, TaskSlotSnapshot::Task(_))
         || matches!(trap_type, TrapType::IllegalInstruction(_))
-        || matches!(trap_type, TrapType::SysCall)
     {
         let n = TRAP_COUNT.fetch_add(1, Ordering::Relaxed);
         if n < TRAP_LINES {

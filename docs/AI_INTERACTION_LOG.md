@@ -3,6 +3,10 @@
 本文件公开可审计的交互摘要。它记录任务意图、使用的 AI、AI 采取的工程行动、
 验证证据及仍由人工决定的事项；不记录账号口令、私有令牌或其他敏感信息。
 
+> 状态说明：2026-07 月条目按当时环境原样保留，其中的 CSLab、WSL、Hermes 和
+> 多端 Git 流程均为历史记录，不是当前操作指引。当前权威流程见 `AGENTS.md`、
+> `PLAN.md` 和 `GIT_WORKFLOW.md`。
+
 ## 2026-07-17 至 2026-07-18：线上决赛接入与双架构修复
 
 - 人工任务：使用 OpenAI Codex 和 `xuan-production` 工程工作流完成
@@ -79,14 +83,16 @@
 - AI 行动：Claude（xuan-production 工作流）；分析 `getsockopt` 和 `setsockopt`
   实现，识别 `IPPROTO_UDP` 级别返回 `EOPNOTSUPP` 的问题及 `SO_REUSEADDR` 未存储
   的问题；实施代码修复并通过代码审查验证逻辑正确性。
-- 主要结果：
+- 当时工作状态中的主要结果：
   - `getsockopt` 在 `IPPROTO_UDP` 级别返回 0（之前返回 `EOPNOTSUPP`）
   - `SO_REUSEADDR` 现在被正确存储并在 bind 时检查
   - `UdpServer::close` 使用指针相等检查避免错误移除其他 socket 的 map 条目
   - `Socket::Drop` 用 `owns_binding` 保护 `close()` 调用，防止 reuse socket
     移除监听 socket 的端口
-- 验证状态：代码修改已完成并通过审查。离线双架构构建、聚焦 red/green 测试和
-  QEMU 9.2.1 回归需要 `cslab` 访问（macOS 和 mypc 均不可用）。
+- 验证状态：当时的代码修改完成了审查，但没有完成离线双架构构建、聚焦
+  red/green 和 QEMU 9.2.1 回归。2026-08-11 对 C11 源码的静态复核又确认
+  `sys_setsockopt`、`sys_getsockopt` 和复用 bind 的完整修复并未保留；网络契约仍是
+  待处理 RED，不得把本条当作当前候选已修复证据。
 - 证据：`review_packets/2026-07-19-udp-socket-fixes.md`、`PLAN.md` 和归档进度交接。
 
 ## 2026-07-21：正式资源版本同步
@@ -109,11 +115,60 @@
 - 证据：`review_packets/2026-07-21-official-resource-sync.md`、`PLAN.md`、
   归档进度交接，以及隔离 `cslab` 资产根内的固定哈希清单和日志。
 
+## 2026-08-06 至 2026-08-10：C8-C11 最终轮诊断与候选冻结
+
+- 人工任务：修复 C10 候选在 OJ 复现的 libcore 归档损坏，在不弱化官方测试的
+  前提下产出一个可提交的双架构候选。
+- AI 行动：审计 OJ/本地证据，纠正把 TIME-RED 当作 GREEN 的旧结论；设计并运行
+  feature-gated C11 诊断；实现和复核 lseek/pwrite、lwext4 稀疏扩展、块设备 flush、
+  fsync/sync、MAP_SHARED/msync 和逐页 DMA 连续性修复；整理冻结 manifest 与证据包。
+- 验证：存储契约目标组 RV/LA 各通过一次；RV 后续组触发已知 executor panic；
+  RV short-core 越过历史损坏点但因 2,400 秒外层超时结束，故只记为
+  PROGRESS-GREEN/TIME-RED。没有把它写成完整通过。
+- 结果：feature-off 生产内核 RV `5528790d9de9…`、LA `e30044996f1c…`，冻结
+  kernel manifest 177/177。完整状态见
+  `review_packets/2026-08-10-c11-libcore-integrity/README.md`。
+
+## 2026-08-11：C11 GitLab 发布、OJ 提交与权威端迁移
+
+- 在人工逐步授权下，AI 在隔离 worktree 审计并构造发布快照，创建提交
+  `c3c8c4da758d05fde9700f8e7bd1db7f97651372`，以非 force push 发布到 GitLab
+  `main`，并回读远端 SHA。Git 凭据由操作者提供，只用于获授权的 Git 操作；
+  本文不记录凭据内容。
+- OJ trial 由人工触发，提交同一 GitLab SHA；截至本条记录，结果仍待返回，未自动
+  重试。
+- 后续权威模型改为 sirgroup 单一源码编辑、Git、构建和推送端；Mac 只保留 OJ
+  界面和 One Way Safe 只读源码备份。旧 Two Way Safe 会话已退役。
+
 ## 人工保留的权限与决策
 
-- AI 未提交或推送 Git 提交，未公开仓库，未提交 OJ，也未操作队伍成员或凭据。
-- 后续至少四次决赛提交、GitLab 发布和 OJ 提交须由队伍明确授权并人工复核。
+- AI 只在逐次人工授权后执行 Git 提交和推送；不得自行发布、force push 或重试
+  OJ。OJ 提交仍由人工触发。
+- Git 凭据曾由操作者提供给 AI 以完成已授权发布；凭据值不写入项目文档。账号、
+  队伍成员和 OJ 状态不由 AI 自主更改。
+- 后续 GitLab 发布和 OJ 提交仍须队伍明确授权并人工复核。
 - ByteOS 基线授权、Apache/GPL 整体授权选择、实机型号冲突和物理硬件获取需要
   队伍、权利人或组委会提供真实证据；AI 不会虚构授权或硬件验收结论。
 
 SPDX-License-Identifier: CC-BY-SA-4.0
+
+## 2026-08-16：C15 BuildStorm 冻结根因定位与 write-bounce 修复（campaign 内）
+
+- 冻结根因（focused timed-build 形状确定性冻结，~90 s、feature-off 内核
+  亦复现）：ext4 写路径持 EXT4_GLOBAL 时 lwext4 从用户 buffer memcpy，
+  非驻留 file-backed 页缺页进入 user_cow_int，其 readat 在同一 hart 重取
+  EXT4_GLOBAL → 自死锁。最小复现 `write-bounce-repro.c`（mmap 后直接
+  write FROM it）在旧内核 `write-begin` 处确定性冻结。
+- 修复（内核改动）：sys_write/sys_writev/sys_pwrite 对普通文件先拷贝用户
+  数据进 ≤64 页 kernel bounce（`SYS_WRITE_BOUNCE_PAGES`、
+  `FrameReleaseClass::WriteBounce`、`read_user_bytes`）再进入 VFS；
+  writev 合并单写（超限 POSIX 短写）、pwrite 显式偏移、pipe/device 不动。
+  构建：feature-off RV `6fcc5241…` / LA `932a0160…`；stallprobe LA
+  `cc0f2b41…`（另加 EXT4-GLOBAL owner 探针，feature-gated）。
+- 验证：回归 RED→GREEN 双架构（哈希一致、`WB status=OK failures=0`）；
+  存储契约双架构 ALL-GREEN；ext4-lock 双架构 PASS；wiki 26/26；focused
+  timed-build 首次 **`BUILDSTORM_COMPILE mode=multi ok=true rc=0`**（312 s
+  完整构建）；LA OJ 形状 41 crates 越过旧冻结点，但 rustc stdout-write
+  断言 abort 复现（C11-adjacent 类，剩余 LA 阻塞项）——探针 OJ 运行在飞
+  以记录 abort 的错误类。详细证据
+  `review_packets/2026-08-16-buildstorm-e572f6c/README.md`。

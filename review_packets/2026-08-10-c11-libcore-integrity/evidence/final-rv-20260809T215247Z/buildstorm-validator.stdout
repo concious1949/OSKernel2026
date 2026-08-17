@@ -1,0 +1,9 @@
+FAIL: BuildStorm evidence rejected
+- QEMU status is 124, expected 0
+- serial log records QEMU termination by a host signal
+- missing parseable BUILDSTORM_COMPILE marker
+- missing BuildStorm group end marker
+- missing normal BuildStorm group completion
+- missing normal guest shutdown after BuildStorm completion
+- BuildStorm judge is red for 'buildstorm compile ok'
+- BuildStorm judge is red for 'buildstorm compile time'

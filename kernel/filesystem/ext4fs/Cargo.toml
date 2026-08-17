@@ -7,6 +7,9 @@ edition = "2024"
 # C11 diagnostic instrumentation (short-repro runs). NEVER enabled in an
 # official candidate build.
 c11diag = []
+# C15 freeze-root probe: EXT4_GLOBAL owner metadata (C15 packets). NEVER
+# enabled in an official candidate build.
+stallprobe = []
 
 [dependencies]
 log = "0.4"

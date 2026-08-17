@@ -318,6 +318,11 @@ pub fn current_task_slot_snapshot() -> TaskSlotSnapshot {
     }
 }
 
+/// `track_caller` (execslotdiag feature only) makes an empty-slot unwrap
+/// panic report the CALLER's location instead of this line — the C15
+/// 2026-08-16 182906Z capture needs the panic's call path, which the
+/// feature-off panic omits.  Feature-off codegen is unchanged.
+#[cfg_attr(feature = "execslotdiag", track_caller)]
 #[inline]
 pub fn current_task() -> Arc<dyn AsyncTask> {
     // CURRENT_TASK.lock().as_ref().map(|x| x.clone()).unwrap()

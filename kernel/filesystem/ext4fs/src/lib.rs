@@ -35,6 +35,107 @@ const BLOCK_SIZE: usize = 0x200;
 /// The per-file Ext4FileWrapper Mutex cannot cover cross-file sharing.
 static EXT4_GLOBAL: Mutex<()> = Mutex::new(());
 
+/// C15 freeze-root probe (feature `stallprobe` only; NEVER in a candidate):
+/// EXT4_GLOBAL owner metadata.  The acquire path records the owner hart +
+/// op in atomics (no allocation); the release clears them.  A waiter that
+/// has spun ~2M iterations prints the wait state once (its hart/op, the
+/// owner's hart/op, and `reentry` = owner-hart == waiter-hart — the
+/// same-hart reentrant-fault signature).  The print is heap-free
+/// (core::fmt + serial only) and rate-limited; it runs as a WAITER, not
+/// inside the critical section.
+const EXT4_OP_RENAME: u64 = 0;
+const EXT4_OP_READAT: u64 = 1;
+const EXT4_OP_WRITEAT: u64 = 2;
+const EXT4_OP_FLUSH: u64 = 3;
+const EXT4_OP_MKDIR: u64 = 4;
+const EXT4_OP_SYMLINK: u64 = 5;
+const EXT4_OP_RESOLVE_LINK: u64 = 6;
+const EXT4_OP_READ_DIR: u64 = 7;
+const EXT4_OP_LOOKUP: u64 = 8;
+const EXT4_OP_CREATE: u64 = 9;
+const EXT4_OP_TRUNCATE: u64 = 10;
+const EXT4_OP_UNLINK: u64 = 11;
+const EXT4_OP_STAT: u64 = 12;
+const EXT4_OP_CHMOD: u64 = 13;
+
+#[cfg(feature = "stallprobe")]
+mod ext4_owner {
+    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use polyhal::{hart_id, println};
+
+    const OP_NAMES: [&str; 14] = [
+        "rename", "readat", "writeat", "flush", "mkdir", "symlink",
+        "resolve_link", "read_dir", "lookup", "create", "truncate",
+        "unlink", "stat", "chmod",
+    ];
+    // ~100 ms of spin at 2 GHz: far above normal contention, far below the
+    // freeze's unbounded waits — the report fires only when the lock is
+    // genuinely stuck.
+    const SPIN_REPORT_AT: u64 = 50_000_000;
+
+    static OWNER_HART: AtomicU64 = AtomicU64::new(u64::MAX);
+    static OWNER_OP: AtomicU64 = AtomicU64::new(u64::MAX);
+    static WAIT_REPORTED: AtomicBool = AtomicBool::new(false);
+
+    pub struct Ext4Guard(sync::MutexGuard<'static, ()>);
+
+    impl Drop for Ext4Guard {
+        fn drop(&mut self) {
+            OWNER_HART.store(u64::MAX, Ordering::Relaxed);
+            OWNER_OP.store(u64::MAX, Ordering::Relaxed);
+        }
+    }
+
+    pub fn lock(op: u64) -> Ext4Guard {
+        let mut spins = 0u64;
+        let guard = loop {
+            match crate::EXT4_GLOBAL.try_lock() {
+                Some(g) => break g,
+                None => {
+                    spins += 1;
+                    if spins == SPIN_REPORT_AT
+                        && WAIT_REPORTED
+                            .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                            .is_ok()
+                    {
+                        let owner_hart = OWNER_HART.load(Ordering::Relaxed);
+                        let owner_op = OWNER_OP.load(Ordering::Relaxed);
+                        println!(
+                            "[stallprobe] EXT4-WAIT hart={} op={} owner_hart={} owner_op={} reentry={}",
+                            hart_id(),
+                            OP_NAMES[op as usize],
+                            if owner_hart == u64::MAX {
+                                "-"
+                            } else {
+                                "seen"
+                            },
+                            if owner_op == u64::MAX {
+                                "-"
+                            } else {
+                                OP_NAMES[owner_op as usize]
+                            },
+                            (owner_hart == hart_id() as u64) as u64,
+                        );
+                    }
+                }
+            }
+        };
+        OWNER_HART.store(hart_id() as u64, Ordering::Relaxed);
+        OWNER_OP.store(op, Ordering::Relaxed);
+        Ext4Guard(guard)
+    }
+}
+
+#[cfg(feature = "stallprobe")]
+fn ext4_lock(op: u64) -> ext4_owner::Ext4Guard {
+    ext4_owner::lock(op)
+}
+
+#[cfg(not(feature = "stallprobe"))]
+fn ext4_lock(_op: u64) -> sync::MutexGuard<'static, ()> {
+    EXT4_GLOBAL.lock()
+}
+
 pub struct Ext4DiskWrapper {
     block_id: usize,
     offset: usize,
@@ -156,9 +257,11 @@ impl FileSystem for Ext4FileSystem {
     }
 
     fn atomic_rename(&self, source: &str, target: &str) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_RENAME);
         let mut root = Ext4File::new("/", InodeTypes::EXT4_DE_DIR);
         root.file_rename(source, target).map_err(map_ext4_err)?;
+        #[cfg(feature = "c11diag")]
+        c11diag::on_rename(source, target);
         Ok(())
     }
 }
@@ -239,32 +342,40 @@ impl Ext4FileWrapper {
 
 impl INodeInterface for Ext4FileWrapper {
     fn readat(&self, offset: usize, buffer: &mut [u8]) -> VfsResult<usize> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_READAT);
 
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
         file.file_open(path, O_RDONLY).map_err(map_ext4_err)?;
+        #[cfg(feature = "c11diag")]
+        let diag_inode = file.file_inode_get();
         file.file_seek(offset as _, 0).map_err(map_ext4_err)?;
         let rsize = file.file_read(buffer).map_err(map_ext4_err)?;
         let _ = file.file_close();
         #[cfg(feature = "c11diag")]
-        c11diag::on_read(path, offset, &buffer[..rsize]);
+        c11diag::on_open(path, diag_inode);
+        #[cfg(feature = "c11diag")]
+        c11diag::on_read(path, diag_inode, offset, &buffer[..rsize]);
         Ok(rsize)
     }
 
     fn writeat(&self, offset: usize, buffer: &[u8]) -> VfsResult<usize> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_WRITEAT);
 
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
         file.file_open(path, O_RDWR).map_err(map_ext4_err)?;
+        #[cfg(feature = "c11diag")]
+        let diag_inode = file.file_inode_get();
         file.file_seek(offset as _, 0).map_err(map_ext4_err)?;
         let wsize = file.file_write(buffer).map_err(map_ext4_err)?;
         let _ = file.file_close();
         #[cfg(feature = "c11diag")]
-        c11diag::on_write(path, offset, &buffer[..wsize]);
+        c11diag::on_open(path, diag_inode);
+        #[cfg(feature = "c11diag")]
+        c11diag::on_write(path, diag_inode, offset, &buffer[..wsize]);
         Ok(wsize)
     }
 
@@ -272,7 +383,7 @@ impl INodeInterface for Ext4FileWrapper {
     /// device, then flush the device's write cache (VIRTIO_BLK_T_FLUSH).
     /// No fake success — a flush failure surfaces to the caller.
     fn flush(&self) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_FLUSH);
         self.inner.lock().file_cache_flush().map_err(map_ext4_err)?;
         for dev in devices::get_blk_devices() {
             dev.flush().map_err(|_| Errno::EIO)?;
@@ -281,7 +392,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn mkdir(&self, name: &str) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_MKDIR);
 
         log::warn!("mkdir name: {}", name);
         let fpath = self.path_deal_with(name);
@@ -298,7 +409,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn symlink(&self, name: &str, src: &str) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_SYMLINK);
 
         let fpath = self.path_deal_with(name);
         let fpath = fpath.as_str();
@@ -318,7 +429,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn resolve_link(&self) -> VfsResult<String> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_RESOLVE_LINK);
 
         let file = self.inner.lock();
         let path = file.get_path();
@@ -338,7 +449,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn read_dir(&self) -> VfsResult<Vec<DirEntry>> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_READ_DIR);
 
         let iters = self
             .inner
@@ -361,7 +472,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn lookup(&self, name: &str) -> VfsResult<Arc<dyn INodeInterface>> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_LOOKUP);
 
         let fpath = self.path_deal_with(name);
         let fpath = fpath.as_str();
@@ -397,7 +508,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn create(&self, name: &str, ty: FileType) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_CREATE);
 
         let ext4_type = match ty {
             FileType::Directory => InodeTypes::EXT4_DE_DIR,
@@ -432,20 +543,24 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn truncate(&self, size: usize) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_TRUNCATE);
 
         let mut file = self.inner.lock();
         let path = file.get_path();
         let path = path.to_str().unwrap();
         file.file_open(path, O_RDWR).map_err(map_ext4_err)?;
+        #[cfg(feature = "c11diag")]
+        let diag_inode = file.file_inode_get();
 
         file.file_truncate(size as _).map_err(map_ext4_err)?;
         let _ = file.file_close();
+        #[cfg(feature = "c11diag")]
+        c11diag::on_truncate(path, diag_inode, size);
         Ok(())
     }
 
     fn unlink(&self, name: &str) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_UNLINK);
 
         let fpath = self.path_deal_with(name);
         let mut file = self.inner.lock();
@@ -460,7 +575,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_STAT);
 
         let mut file = self.inner.lock();
 
@@ -532,7 +647,7 @@ impl INodeInterface for Ext4FileWrapper {
     }
 
     fn chmod(&self, mode: StatMode) -> VfsResult<()> {
-        let _g = EXT4_GLOBAL.lock();
+        let _g = ext4_lock(EXT4_OP_CHMOD);
 
         let mut file = self.inner.lock();
         let type_bits = file.file_mode_get().map_err(map_ext4_err)? & 0o170000;
@@ -566,48 +681,88 @@ impl INodeInterface for Ext4FileWrapper {
 
 /// C11 diagnostic probes (feature `c11diag` only; NEVER in a candidate).
 /// Behavior-invariant: no locks added, no allocation, rate-bounded prints.
-/// Records full-range write/read hashes for libcore/rlib paths and compares
-/// read-back against the last matching write (FS-level integrity boundary:
-/// if the app reads back exactly what it wrote, the storage stack below the
-/// FS is exonerated and the fault is inside the archive bytes or above).
+///
+/// C14 round-3 (2026-08-14): file identity is the REAL ext4 inode (captured
+/// after ext4_fopen), not the path hash — rustc writes the archive under a
+/// temp name and reads it back under the final name after rename, so
+/// path-keyed records can never meet.  Rename preserves the inode, so
+/// inode-keyed matching crosses the rename boundary.
+///
+/// The round-1 exact-range ring (same (offset,length) only) could never
+/// meet a ~43 KiB archive write read back in 4 KiB chunks.  The round-2
+/// SHADOW replaces it: the raw bytes of every write to ONE inode are kept
+/// byte-for-byte, and every read on that inode is compared byte-for-byte,
+/// reporting the FIRST differing file offset with the expected/actual byte
+/// and a 32-byte window around it.  The shadow binds to the first archive
+/// candidate write. Rust's archive writer uses a path such as
+/// `.tmpXXXX.temp-archive/tmp.a`, which does not contain `libcore`; the final
+/// rename target does. Read-only toolchain copies are never written, so they
+/// cannot bind. Shadow capacity overflow (2 MiB) and
+/// writes on a second inode are reported EXPLICITLY, never silently
+/// dropped.  OPEN records bind inode <-> path; RENAME records bind the temp
+/// name <-> final name.  The syscall layer (kernel/kernel/src/diag.rs)
+/// emits [C14K] records with the path hash, the REAL landing offset, and
+/// pre/post user-buffer hashes; the analyzer joins the two layers on
+/// (path_hash, offset, len) in time order, attributing corruption to
+/// user-buffer/toolchain (both layers agree), usercopy/lifetime (syscall
+/// pre-hash != FS write hash), or FS cache/mapping (shadow write vs read
+/// disagree).
 #[cfg(feature = "c11diag")]
 mod c11diag {
     use polyhal::{print, println};
-    use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
     use devices::utils::fnv1a32;
 
-    const RING: usize = 16384;
+    /// Byte-exact readback shadow: 2 MiB of the archive inode's content.
+    const SHADOW_SIZE: usize = 2 * 1024 * 1024;
+    const SAMPLE: usize = 32;
 
-    pub struct Rec {
-        pub path: AtomicU64,
-        pub off: AtomicU64,
-        pub len: AtomicU64,
-        pub hash: AtomicU32,
-    }
+    static SHADOW: [AtomicU8; SHADOW_SIZE] = [const { AtomicU8::new(0) }; SHADOW_SIZE];
+    /// Inode the shadow is bound to; 0 = not yet bound (archive write phase
+    /// not reached). Bound by the first archive-candidate write.
+    static SHADOW_INODE: AtomicU64 = AtomicU64::new(0);
+    /// High-water mark: highest end offset applied to the shadow, so a read
+    /// compares only bytes that were actually written.
+    static SHADOW_HWM: AtomicU32 = AtomicU32::new(0);
 
-    static WR: [Rec; RING] = [const {
-        Rec {
-            path: AtomicU64::new(0),
-            off: AtomicU64::new(0),
-            len: AtomicU64::new(0),
-            hash: AtomicU32::new(0),
-        }
-    }; RING];
-
-    static HEAD: AtomicU32 = AtomicU32::new(0);
     static N_WRITE: AtomicU32 = AtomicU32::new(0);
     static N_READ: AtomicU32 = AtomicU32::new(0);
-    static N_MISMATCH: AtomicU32 = AtomicU32::new(0);
     static N_TRUNC: AtomicU32 = AtomicU32::new(0);
+    static N_OPEN: AtomicU32 = AtomicU32::new(0);
+    static N_RENAME: AtomicU32 = AtomicU32::new(0);
+    static N_SHADOW_OTHER: AtomicU32 = AtomicU32::new(0);
+    static N_SHADOW_OVERFLOW: AtomicU32 = AtomicU32::new(0);
+    static N_SHADOW_CHECK: AtomicU32 = AtomicU32::new(0);
+    static N_SHADOW_MISMATCH: AtomicU32 = AtomicU32::new(0);
+    static N_ARCHIVE_OPEN: AtomicU32 = AtomicU32::new(0);
+    static N_ARCHIVE_WRITE: AtomicU32 = AtomicU32::new(0);
+    static N_ARCHIVE_READ: AtomicU32 = AtomicU32::new(0);
+
+    const GENERAL_EVENT_CAP: u32 = 1024;
+    const ARCHIVE_EVENT_CAP: u32 = 4096;
+
+    #[inline]
+    fn archive_path(path: &str) -> bool {
+        // The temporary archive directory is deliberately matched with a
+        // slash: this excludes `libc.a.temp-archive-*.a` prebuilt renames.
+        path.contains("libcore") || path.contains(".temp-archive/")
+    }
+
+    #[inline]
+    fn emit_event(general_n: u32, archive_n: u32, is_archive: bool) -> bool {
+        if is_archive {
+            archive_n < ARCHIVE_EVENT_CAP
+        } else {
+            general_n < GENERAL_EVENT_CAP
+        }
+    }
 
     #[inline]
     fn relevant(path: &str) -> bool {
-        // Final name, the crate filter, rustc's temp naming
-        // ("libcore-<hash>.rlib.tmp" / ".tmpXXXX"), and the whole build
-        // target dir: the archive content is WRITTEN under the temp name
-        // and READ back under the final name after rename — both sides
-        // must be recorded (C11 first boundary). Volume is bounded by the
-        // per-kind print caps and the 16,384-entry compare ring.
+        // Final name, archive temp directories, the crate filter, and the
+        // whole build target dir: archive content is WRITTEN under the temp
+        // name and READ back under the final name after rename. Volume is
+        // bounded by the per-kind print caps.
         path.contains("libcore")
             || path.contains(".rlib")
             || path.contains("target/riscv64gc-unknown-linux-musl")
@@ -621,86 +776,210 @@ mod c11diag {
             || path.contains("c11sc")
     }
 
-    pub fn on_write(path: &str, offset: usize, buf: &[u8]) {
+    /// Bind inode <-> path.  Fired on every successful open of a relevant
+    /// path (readat/writeat open per call), so the temp name and the final
+    /// name both appear next to the inode the write/read records use.
+    pub fn on_open(path: &str, inode: u32) {
         if !relevant(path) {
             return;
         }
-        let n = N_WRITE.fetch_add(1, Ordering::Relaxed);
-        if n < 1024 {
-            println!(
-                "[C11F] WRITE p={} o={:#x} l={} h={:08x}",
-                fnv1a32(path.as_bytes()),
-                offset,
-                buf.len(),
-                fnv1a32(buf)
-            );
+        let is_archive = archive_path(path);
+        let n = N_OPEN.fetch_add(1, Ordering::Relaxed);
+        let archive_n = if is_archive {
+            N_ARCHIVE_OPEN.fetch_add(1, Ordering::Relaxed)
+        } else {
+            0
+        };
+        if (is_archive && archive_n < ARCHIVE_EVENT_CAP)
+            || (!is_archive && (n < 4096 || n % 4096 == 0))
+        {
+            println!("[C11F] OPEN i={} p={}", inode, path);
         }
-        let idx = HEAD.fetch_add(1, Ordering::Relaxed) as usize % RING;
-        WR[idx].path.store(fnv1a32(path.as_bytes()) as u64, Ordering::Relaxed);
-        WR[idx].off.store(offset as u64, Ordering::Relaxed);
-        WR[idx].len.store(buf.len() as u64, Ordering::Relaxed);
-        WR[idx].hash.store(fnv1a32(buf), Ordering::Relaxed);
     }
 
-    pub fn on_read(path: &str, offset: usize, buf: &[u8]) {
-        if !relevant(path) {
+    /// Rename association: the temp name becomes the final name on the
+    /// same inode.  Bounded (renames are rare; the cap is a backstop).
+    pub fn on_rename(old_path: &str, new_path: &str) {
+        let n = N_RENAME.fetch_add(1, Ordering::Relaxed);
+        if n < 256 || n % 1024 == 0 {
+            println!("[C11F] RENAME old={} new={}", old_path, new_path);
+        }
+    }
+
+    pub fn on_write(path: &str, inode: u32, offset: usize, buf: &[u8]) {
+        let is_rel = relevant(path);
+        if is_rel {
+            let is_archive = archive_path(path);
+            let n = N_WRITE.fetch_add(1, Ordering::Relaxed);
+            let archive_n = if is_archive {
+                N_ARCHIVE_WRITE.fetch_add(1, Ordering::Relaxed)
+            } else {
+                0
+            };
+            if emit_event(n, archive_n, is_archive) {
+                println!(
+                    "[C11F] WRITE i={} p={} o={:#x} l={} h={:08x}",
+                    inode,
+                    fnv1a32(path.as_bytes()),
+                    offset,
+                    buf.len(),
+                    fnv1a32(buf)
+                );
+            }
+        }
+        // Bind/apply the shadow on archive-candidate paths. In particular,
+        // the temp archive directory does not contain "libcore".
+        if !archive_path(path) {
             return;
         }
-        let n = N_READ.fetch_add(1, Ordering::Relaxed);
-        if n < 1024 {
+        let ino = inode as u64;
+        if SHADOW_INODE.load(Ordering::Relaxed) == 0 {
+            if SHADOW_INODE
+                .compare_exchange(0, ino, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                println!(
+                    "[C11F] SHADOW-BOUND i={} p={} path={}",
+                    inode,
+                    fnv1a32(path.as_bytes()),
+                    path
+                );
+            }
+        }
+        if SHADOW_INODE.load(Ordering::Relaxed) != ino {
+            // A second write inode (e.g. a later archive rebuild creates a
+            // fresh temp file): reported explicitly, never silently dropped.
+            let m = N_SHADOW_OTHER.fetch_add(1, Ordering::Relaxed);
+            if m < 8 || m % 512 == 0 {
+                println!(
+                    "[C11F] SHADOW-OTHER-INODE i={} p={} #{}",
+                    inode,
+                    fnv1a32(path.as_bytes()),
+                    m
+                );
+            }
+            return;
+        }
+        // Apply the write to the shadow (only the in-capacity prefix).
+        let end = offset.saturating_add(buf.len());
+        if end > SHADOW_SIZE {
+            let m = N_SHADOW_OVERFLOW.fetch_add(1, Ordering::Relaxed);
+            if m < 8 || m % 512 == 0 {
+                println!(
+                    "[C11F] SHADOW-OVERFLOW o={:#x} l={} cap={:#x} #{}",
+                    offset, buf.len(), SHADOW_SIZE, m
+                );
+            }
+        }
+        let apply = if offset < SHADOW_SIZE {
+            core::cmp::min(end, SHADOW_SIZE) - offset
+        } else {
+            0
+        };
+        for (i, b) in buf[..apply].iter().enumerate() {
+            SHADOW[offset + i].store(*b, Ordering::Relaxed);
+        }
+        if apply > 0 {
+            let applied_end = offset + apply;
+            SHADOW_HWM.fetch_max(applied_end as u32, Ordering::Relaxed);
+        }
+    }
+
+    pub fn on_read(path: &str, inode: u32, offset: usize, buf: &[u8]) {
+        if relevant(path) {
+            let is_archive = archive_path(path);
+            let n = N_READ.fetch_add(1, Ordering::Relaxed);
+            let archive_n = if is_archive {
+                N_ARCHIVE_READ.fetch_add(1, Ordering::Relaxed)
+            } else {
+                0
+            };
+            if emit_event(n, archive_n, is_archive) {
+                println!(
+                    "[C11F] READ i={} p={} o={:#x} l={} h={:08x}",
+                    inode,
+                    fnv1a32(path.as_bytes()),
+                    offset,
+                    buf.len(),
+                    fnv1a32(buf)
+                );
+                // C13: bounded content sample for the zero-fill paths (first
+                // 16 bytes) — distinguishes "FS returned garbage" (device/
+                // cache provenance) from "FS returned zeros, corruption
+                // below".
+                if path.contains("c13zf") || path.contains("c11sc") {
+                    print!("[C11F]  b=");
+                    for b in &buf[..core::cmp::min(16, buf.len())] {
+                        print!("{:02x}", b);
+                    }
+                    println!();
+                }
+            }
+        }
+        // Byte-exact compare on the shadow inode only, so the temp-name
+        // write meets the final-name read across the rename.  Only bytes
+        // that were actually written (offset+j < HWM) are judged.
+        if SHADOW_INODE.load(Ordering::Relaxed) != inode as u64 {
+            return;
+        }
+        let hwm = SHADOW_HWM.load(Ordering::Relaxed) as usize;
+        let cmp_end = core::cmp::min(buf.len(), hwm.saturating_sub(offset));
+        let mut bad = 0usize;
+        let mut first_j: Option<usize> = None;
+        for j in 0..cmp_end {
+            if SHADOW[offset + j].load(Ordering::Relaxed) != buf[j] {
+                bad += 1;
+                if first_j.is_none() {
+                    first_j = Some(j);
+                }
+            }
+        }
+        let m = N_SHADOW_CHECK.fetch_add(1, Ordering::Relaxed);
+        if m < 512 || m % 2048 == 0 {
             println!(
-                "[C11F] READ p={} o={:#x} l={} h={:08x}",
-                fnv1a32(path.as_bytes()),
-                offset,
-                buf.len(),
-                fnv1a32(buf)
+                "[C11F] SHADOW-CHECK i={} o={:#x} l={} cmp={} bad={}",
+                inode, offset, buf.len(), cmp_end, bad
             );
-            // C13: bounded content sample for the zero-fill paths (first
-            // 16 bytes) — distinguishes "FS returned garbage" (device/
-            // cache provenance) from "FS returned zeros, corruption below".
-            if path.contains("c13zf") || path.contains("c11sc") {
-                print!("[C11F]  b=");
-                for b in &buf[..core::cmp::min(16, buf.len())] {
-                    print!("{:02x}", b);
+        }
+        if let Some(j) = first_j {
+            let mm = N_SHADOW_MISMATCH.fetch_add(1, Ordering::Relaxed);
+            if mm < 8 || mm % 512 == 0 {
+                println!(
+                    "[C11F] SHADOW-MISMATCH i={} o={:#x} l={} exp={:#04x} act={:#04x} #{}",
+                    inode,
+                    offset + j,
+                    buf.len(),
+                    SHADOW[offset + j].load(Ordering::Relaxed),
+                    buf[j],
+                    mm
+                );
+                // 32-byte window around the first error, within the compared
+                // region (bytes beyond HWM have no expected value).
+                let ws = offset + j - core::cmp::min(j, 16);
+                let we = core::cmp::min(offset + cmp_end, ws + SAMPLE);
+                print!("[C11F]  sw=");
+                for k in ws..we {
+                    print!("{:02x}", SHADOW[k].load(Ordering::Relaxed));
+                }
+                println!();
+                print!("[C11F]  aw=");
+                for k in ws..we {
+                    print!("{:02x}", buf[k - offset]);
                 }
                 println!();
             }
         }
-        // Compare against the last matching write record.
-        let path_h = fnv1a32(path.as_bytes()) as u64;
-        let hash = fnv1a32(buf);
-        let mut matched = false;
-        for i in 0..RING {
-            let rec = &WR[i];
-            let r_path = rec.path.load(Ordering::Relaxed);
-            if r_path == 0 || r_path != path_h {
-                continue;
-            }
-            let r_off = rec.off.load(Ordering::Relaxed) as usize;
-            let r_len = rec.len.load(Ordering::Relaxed) as usize;
-            if r_off == offset && r_len == buf.len() {
-                matched = true;
-                let r_hash = rec.hash.load(Ordering::Relaxed);
-                if r_hash != hash {
-                    let m = N_MISMATCH.fetch_add(1, Ordering::Relaxed);
-                    println!(
-                        "[C11F] READBACK-MISMATCH p={} o={:#x} l={} h={:08x} recorded={:08x} #{}",
-                        path_h, offset, buf.len(), hash, r_hash, m
-                    );
-                }
-            }
-        }
-        let _ = matched;
     }
 
-    pub fn on_truncate(path: &str, size: usize) {
+    pub fn on_truncate(path: &str, inode: u32, size: usize) {
         if !relevant(path) {
             return;
         }
         let n = N_TRUNC.fetch_add(1, Ordering::Relaxed);
         if n < 1024 {
             println!(
-                "[C11F] TRUNC p={} s={:#x}",
+                "[C11F] TRUNC i={} p={} s={:#x}",
+                inode,
                 fnv1a32(path.as_bytes()),
                 size
             );

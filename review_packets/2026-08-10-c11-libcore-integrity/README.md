@@ -68,18 +68,14 @@ frozen source manifest.
    flags rejected (no fake success); C239 DMA safety -> per-page physical
    continuity with chunked bounce fallback retained. NO parked-thread
    experiment, heap growth, perf tuning, or resident probes.
-5. **Gates**: new dual-arch storage contract program (truncate extend/shrink/
-   re-extend, zero holes, pwrite past EOF + offset preservation, lseek past
-   EOF, non-page-aligned MAP_SHARED, concurrent-fd visibility after msync,
-   final size not page-aligned) — deterministic RED on the current candidate,
-   then GREEN 3x per arch + one per-arch persistence test (writable disposable
-   image, boot/write/flush, reboot, verify). Then allocator 18/18, DMA bounce
-   RV/LA 3x, focused matrix 12/12, bare offline `make -B all` (real ELF, 256
-   MiB heap, no diagnostic strings), focused core build exit 0 3x on C11 RV +
-   1x LA. Finally the official 3,000 s matrix (RV validator PASS, LA1/LA2
-   PASS, CAgent 10/10); any qemu-status 124 / missing marker / archive error
-   = RED. macOS read-only Git-authority audit only after all gates and a
-   frozen source tree; commit/push/OJ need new explicit authorization.
+5. **Gate outcome**: the dual-architecture storage-contract target group
+   passed once per architecture. RV's following group hit the known executor
+   panic; RV short-core was PROGRESS-GREEN/TIME-RED, not a completed pass.
+   The feature-off source was frozen by the 177-file C11 manifest, published
+   as `c3c8c4da` after an authorized audit, and submitted to the OJ by the
+   operator on 2026-08-11. The official 3,000-second RV/LA/CAgent matrix is
+   still open; any qemu-status 124, missing marker, or archive error remains
+   RED. No automatic OJ retry is authorized.
 
 ## Frozen source fingerprint
 
@@ -270,15 +266,26 @@ the OJ-rejected `ef0eb930…`/`b979c64c…` pair and is superseded.
 
 ## Status
 
-OJ TRIAL CANDIDATE (2026-08-10) — NOT final acceptance. First diagnostic run
-complete (functional RED reproduced; DMA/device exonerated); diag2 complete
-(sequential writes, 43,277-byte anomaly unresolved, st_name silent); diag3
-aborted per operator direction; C11-3 production candidate built + FROZEN
-with dual-arch storage-contract ALL-GREEN (RV followed by the known executor
-panic in the next group) and RV short-core PROGRESS-GREEN/TIME-RED (no
-completion marker). Next: macOS read-only Git-authority audit, then
-commit/push + manual OJ trial on GitLab main ONLY on explicit authorization.
-OJ result decides: st_name recurs → functional RED, restore archive
-first-boundary diagnostics; BuildStorm COMPILE ok + CAgent ok → OJ-GREEN
-candidate. Official 3,000 s matrix, LA1/LA2, CAgent 10/10, and stability
-repeats still block FINAL acceptance, not this trial.
+OJ TRIAL SUBMITTED (2026-08-11) — NOT final acceptance. GitLab `main` and the
+submitted OJ revision are
+`c3c8c4da758d05fde9700f8e7bd1db7f97651372` (kernel tree `767ad4ce`). The
+remote SHA was read back equal after an ordinary non-force push.
+
+First diagnostic run reproduced the functional RED and exonerated DMA/device;
+diag2 found sequential writes plus an unresolved repeated 43,277-byte payload;
+diag3 was aborted per operator direction. The C11 production candidate remains
+frozen with storage-contract target-group GREEN once per architecture (RV was
+followed by the known executor panic in the next group) and RV short-core
+PROGRESS-GREEN/TIME-RED without a completion marker.
+
+The OJ result is pending and there is no automatic retry. `st_name` recurrence
+returns the task to archive first-boundary diagnostics; BuildStorm COMPILE plus
+CAgent success makes C11 an OJ-GREEN candidate; any different first failure gets
+its own focused packet. Official 3,000-second RV/LA1/LA2, CAgent 10/10,
+stability repeats, and physical-board evidence still block FINAL acceptance.
+
+Operationally, sirgroup is now the sole source/Git/build authority. Mac receives
+a One Way Safe source backup and no longer commits or pushes. See
+`../../REMOTE_EXECUTION.md`; this update supersedes the original task section's
+future-tense macOS publication instructions without altering its historical
+diagnostic record.

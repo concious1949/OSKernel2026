@@ -106,10 +106,23 @@ impl File {
             flags: Mutex::new(flags),
         };
 
+        // Linux open(2): a directory opened with a writable access mode
+        // (O_WRONLY/O_RDWR) fails EISDIR at open time; read-only directory
+        // opens stay allowed (glibc dirent/loader paths open directories
+        // with O_RDONLY).  Divergence here surfaced as the LA C15 rustc
+        // abort: open("/", O_RDWR) succeeded, then the first write failed
+        // late (EPERM) inside `output.write(&bytes).is_ok()`.  Access mode
+        // and file type are read exactly once.
         let access_mode = flags.bits() & OpenFlags::ACCMODE.bits();
+        let file_type = file.file_type()?;
+        if (access_mode == OpenFlags::WRONLY.bits() || access_mode == OpenFlags::RDWR.bits())
+            && file_type == FileType::Directory
+        {
+            return Err(Errno::EISDIR);
+        }
         if flags.contains(OpenFlags::TRUNC)
             && (access_mode == OpenFlags::WRONLY.bits() || access_mode == OpenFlags::RDWR.bits())
-            && file.file_type()? == FileType::File
+            && file_type == FileType::File
         {
             file.truncate(0)?;
         }
@@ -505,8 +518,12 @@ impl File {
         }
         // Regular-file writes are immediately ready.  Keep the shared open-file
         // offset locked through write completion so cloned descriptors cannot
-        // select and advance the same offset concurrently.
-        if self.file_type()? == FileType::File {
+        // select and advance the same offset concurrently.  A stat-less
+        // descriptor (socketpair/eventfd/epoll — vfscore's default stat is
+        // EPERM) must NOT fail the write with that stat error: it is not a
+        // regular file, so fall through to the writeat path (SocketPair and
+        // EventFd implement writeat; Linux never returns EPERM for them).
+        if self.file_type().map_or(false, |t| t == FileType::File) {
             let mut offset = self.offset.lock();
             let at = self.append_offset(*offset)?;
             let written = self.inner.writeat(at, buffer)?;
@@ -583,8 +600,46 @@ mod tests {
         }
     }
 
+    struct MockDirectoryInode;
+
+    impl INodeInterface for MockDirectoryInode {
+        fn stat(&self, stat: &mut Stat) -> VfsResult<()> {
+            stat.mode = StatMode::DIR;
+            Ok(())
+        }
+    }
+
     fn finalize(mock: Arc<MockRegularInode>, flags: OpenFlags) -> VfsResult<File> {
         File::from_resolved(mock, PathBuf::from("/candidate-224"), flags)
+    }
+
+    fn finalize_dir(flags: OpenFlags) -> VfsResult<File> {
+        File::from_resolved(
+            Arc::new(MockDirectoryInode),
+            PathBuf::from("/candidate-224"),
+            flags,
+        )
+    }
+
+    #[test]
+    fn directory_rdonly_open_succeeds() {
+        finalize_dir(OpenFlags::RDONLY).unwrap();
+    }
+
+    #[test]
+    fn directory_wronly_open_returns_eisdir() {
+        match finalize_dir(OpenFlags::WRONLY) {
+            Err(err) => assert_eq!(err, Errno::EISDIR),
+            Ok(_) => panic!("writable directory open unexpectedly produced a File"),
+        }
+    }
+
+    #[test]
+    fn directory_rdwr_open_returns_eisdir() {
+        match finalize_dir(OpenFlags::RDWR) {
+            Err(err) => assert_eq!(err, Errno::EISDIR),
+            Ok(_) => panic!("writable directory open unexpectedly produced a File"),
+        }
     }
 
     #[test]

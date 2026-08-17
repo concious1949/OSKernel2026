@@ -1,98 +1,123 @@
 # Git Workflow
 
-This project must keep a real commit history because the contest requires
-traceable development, meaningful commit notes, and AI usage disclosure.
+Updated 2026-08-11 after moving Git authority to sirgroup.
 
-## Repository
+## Authority and Remote
+
+All source edits and Git operations happen in:
+
+```text
+/data/users/yxzhang/projects/oskernel-final-2026
+```
+
+The worktree uses external metadata:
+
+```text
+/data/users/yxzhang/.local/share/gitdirs/oskernel-final-2026.git
+```
 
 Remote:
 
 ```text
-origin https://T2026104229910571@gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git
+origin https://gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git
 ```
 
-The explicit username is intentional. The user has multiple EduXiji/GitLab
-competition accounts, and this URL keeps this repository from accidentally
-using another cached account.
+Never print or embed credentials in commands, logs, remotes, or documents.
+Mac's push URL is disabled; its source copy is a One Way Safe backup only.
 
-## Normal Loop
+## Branch Policy
 
-After every accepted change:
+- `main`: immutable currently judged candidate unless promotion is explicitly
+  authorized.
+- `dev/*`: normal development and frequent checkpoint pushes.
+- No force push, history rewrite, or automatic OJ submission.
+- One coherent change per commit; do not mix raw logs or generated artifacts.
+
+The current development branch starts at submitted C11 commit `c3c8c4da`:
+
+```text
+dev/post-c11-20260811
+```
+
+## Normal Development Loop
+
+Before editing:
 
 ```sh
+pwd
 git status --short --branch
-git add <changed-files>
-git commit -m "TASK-XXX short summary" \
-  -m "AI-Usage: <agent/model> did <brief work> under user direction" \
-  -m "Task: TASK-XXX"
-git push
+git fetch origin
+git log -1 --oneline --decorate
 ```
 
-Use meaningful commits. Do not batch unrelated work into one commit.
-
-## If Push Says `fetch first`
-
-This means remote `main` has commits that local `main` does not have.
-
-First inspect:
+After a focused red/green result:
 
 ```sh
-git fetch origin main
-git log --oneline --decorate --graph --max-count=12 --all
-git diff --stat main..origin/main
-git diff --name-status main..origin/main
+git diff --check
+git diff --stat
+git status --short
+git add -- <explicit-source-test-doc-paths>
+git diff --cached --check
+git diff --cached --name-status
 ```
 
-If the remote changes are safe to keep, merge them:
+Commit messages must state the behavioral change, verification limits, and AI
+assistance when applicable. Push the current development branch explicitly:
 
 ```sh
-git merge origin/main
-git push
+git push -u origin HEAD
 ```
 
-If local and remote were created independently, Git may require:
+Commit and push still require the authorization defined in `AGENTS.md`.
+
+## What Must Not Be Staged
+
+- `2026OSImage-Pub/`, `.local/`, images, QEMU logs, and container archives;
+- `target/`, build directories, object files, generated kernels, and raw dumps;
+- `review_packets/**/runs` and `review_packets/**/snapshot` raw artifacts;
+- generated `vendor/**/liblwext4-*.a` files;
+- unrelated existing untracked files or another experiment's evidence.
+
+Use explicit pathspecs. Do not use `git add -A` in this worktree.
+
+## Local Index Exceptions
+
+The sirgroup index marks tracked historical `.codex-logs`, absent editor
+settings, and two build-generated lwext4 archives as `skip-worktree`. Audit the
+complete local list before integrating a remote change:
 
 ```sh
-git merge origin/main --allow-unrelated-histories --no-edit
-git push
+git ls-files -v | rg '^S '
 ```
 
-Do not force push unless the user explicitly approves it after seeing what will
-be overwritten.
-
-## If Push Says 403
-
-Check which account Git is using without printing tokens:
+To intentionally update one of those paths:
 
 ```sh
-printf 'protocol=https\nhost=gitlab.eduxiji.net\n\n' \
-  | git credential fill \
-  | sed -n 's/^username=/username=/p'
+git update-index --no-skip-worktree -- <path>
 ```
 
-If the username is not `T2026104229910571`, keep both accounts by using an
-explicit-username remote URL:
+Do not clear all skip bits globally.
 
-```sh
-git remote set-url origin \
-  https://T2026104229910571@gitlab.eduxiji.net/T2026104229910571/oskernel2025-x.git
-git push
-```
+## Promoting a Candidate to Main
 
-When prompted for a password, use a Personal Access Token for
-`T2026104229910571` with at least `write_repository`.
+Promotion requires explicit user authorization after the applicable gates:
 
-If the username is correct but push still returns 403, check GitLab project
-membership and protected branch settings:
+1. Fetch and verify the current `origin/main` SHA.
+2. Export the candidate index and reproduce its source manifest.
+3. Run offline dual-architecture production build and required regressions.
+4. Verify `origin/main` is an ancestor of the candidate.
+5. Review the exact staged/committed path list and disclosure text.
+6. Dry-run an ordinary push, then push without `--force`.
+7. Read back `refs/heads/main` with `git ls-remote` and compare full SHAs.
 
-- The pushing account must be a project member.
-- Permission should be at least Developer; Maintainer is safer for protected
-  `main`.
-- Protected branch settings must allow the account/role to push to `main`.
+OJ submission is a separate human-authorized action tied to that read-back SHA.
 
-## Current Publication State
+## Recovery Rules
 
-Remote initially contained `54e38bd Initial commit` with `README.md`. Local
-workflow history was merged with it using `--allow-unrelated-histories`, then
-pushed successfully. Current `main` tracks `origin/main`.
-
+- If `origin/main` moved, fetch and inspect the graph; do not push over it.
+- If a source conflict appears, stop and preserve both versions before choosing.
+- If credentials fail, inspect the configured username without printing tokens.
+- Never use `git reset --hard`, broad `git clean`, or force push to repair a
+  mixed worktree.
+- The separate `/data/users/yxzhang/oskernel2025-x` clone is bootstrap/fallback
+  only and is not a development or build path.

@@ -10,8 +10,10 @@ watchdog、init 测试流程和关机协调。依赖所有共享 crate 与驱动
   提供双架构入口，串起 runtime/devices/fs/tasks/syscall/user/watchdog。
 - 不重复实现共享层（堆、帧、调度、设备、文件系统后端），全部委托给
   [crates 层](../index.md) 与 [filesystem 层](../index.md) 的包。
-- feature 约定：`net` 开启网络；`stallprobe`/`c11diag` 是诊断插桩，**禁止**进入
-  官方候选构建。
+- feature 约定：`net` 开启网络；`stallprobe`/`c11diag`/`execslotdiag`/
+  `c13diag` 是诊断插桩，**禁止**进入官方候选构建。`execslotdiag` 传播
+  executor crate 的同名 feature（`current_task()` 的 `track_caller`
+  调用点报告，C15 2026-08-17）。
 
 ## 源码布局与入口
 
@@ -57,6 +59,12 @@ watchdog、init 测试流程和关机协调。依赖所有共享 crate 与驱动
 - `syscall()` → `syscall_inner` 巨型 match（约 250 个 Sysno，含 x86_64 专属与
   LA clone 参数序 cfg 分支），用户指针经 `copy_from_user`/`copy_to_user` 逐页
   校验并触发 COW/demand-page（[syscalls](../kernel/syscalls.md)）。
+- C15 写 bounce（2026-08-16）：`sys_write`/`sys_writev`/`sys_pwrite` 对普通
+  文件先把用户缓冲拷贝进 ≤64 页连续 kernel bounce（`SYS_WRITE_BOUNCE_PAGES`，
+  `FrameReleaseClass::WriteBounce`）再进入 VFS——EXT4_GLOBAL 临界区内不再有
+  用户缺页（fault 解析会 re-enter readat 申请同一把锁，focused timed-build
+  冻结类）。write 分块循环、writev 合并单写（超限短写）、pwrite 显式偏移；
+  `read_user_bytes` 为 `copy_from_user` 的公开包装。
 - `check_wall_deadline_from_timer`：定时器上下文内全 alloc-free
   （try_lock + CAS，超时置 exit_code=124），见
   [lifecycle-watchdog](../kernel/lifecycle-watchdog.md)。
@@ -64,7 +72,11 @@ watchdog、init 测试流程和关机协调。依赖所有共享 crate 与驱动
 ## 不变量与并发
 
 - 定时器 IRQ 内禁止分配（堆自旋锁重入死锁——panic.rs/watchdog.rs/stallprobe.rs
-  多处注释），只用 `try_lock` 与原子操作。
+  多处注释），只用 `try_lock` 与原子操作。stallprobe `freeze_check` 的
+  IRQ 路径零分配且**不调用 `current_task()`**（2026-08-16 `182906Z`
+  空槽位 unwrap panic 已归因为该探针自触发，2026-08-17 修正）：改记录
+  `current_task_slot_snapshot()` 槽位类 + 被中断 hart 的 trapframe
+  （SEPC/SP/用户内核态）。
 - 中断开关点：主核 `int_disable()` 在 `runtime::init` 之前、`int_enable()` 在
   `tasks::init()` 之后；次核等 `executor_inited()` 再开中断（防未初始化
   executor 时 timer trap 打到 `current_task()`）。
@@ -103,8 +115,15 @@ watchdog、init 测试流程和关机协调。依赖所有共享 crate 与驱动
 - [run-official-final.sh](../../../../harness/final-2026/run-official-final.sh)
   （官方形态双架构）、[run-focused-regression.sh](../../../../harness/final-2026/run-focused-regression.sh)
   （聚焦回归矩阵）、[run-storage-contract.sh](../../../../harness/final-2026/run-storage-contract.sh)、
-  [run-c11-repro-rv.sh](../../../../harness/final-2026/run-c11-repro-rv.sh)（c11diag
-  诊断）。具体跑哪个由 [PLAN.md](../../../../PLAN.md) 指定。
+  [run-c11-repro-rv.sh](../../../../harness/final-2026/run-c11-repro-rv.sh)
+  与 [c14-wait-and-run.sh](../../../../harness/final-2026/c14-wait-and-run.sh)
+  （c11diag 诊断；C14 round-2 起 syscall 层 [C14K] 记录携带
+  pid/fd/path_hash/真实偏移/前后哈希，由
+  [analyze-c14-serial.py](../../../../harness/final-2026/analyze-c14-serial.py)
+  按 path_hash+偏移+长度+时间序配对，歧义报 AMBIGUOUS；round-3 起识别
+  `.temp-archive/` 临时归档路径，并对"归档写入存在但 shadow 未绑定"报
+  PROBE-BIND-MISS）。具体跑哪个由
+  [PLAN.md](../../../../PLAN.md) 指定。
 
 ## 已知限制与证据
 

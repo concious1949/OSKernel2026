@@ -1,0 +1,5 @@
+RUN_ID=post-c11-execslot-diag-20260811T0300Z
+RUN_KIND=focused-storage-contract (not official)
+ARCH=rv
+KERNEL_SHA256=072ce99cdec1b8953a48bc84bcc251da5525c3d4323f29adff9c4ce9315f43fa
+IMAGE_SHA256=02a44d77b79203058e29b0c30d147f86e12ad62a8bf7d89e58c1d0acf21b4eb0

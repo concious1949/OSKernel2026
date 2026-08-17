@@ -1,0 +1,12 @@
+RUN_ID=c14-diag-3000-20260813-r3
+RUN_KIND=diagnostic-c11-repro LOAD-CONTENDED (window requirement CANCELLED by user for this single run; NOT performance/acceptance evidence)
+DIAGNOSTIC_IMAGE=c11-repro-rv.img (official RV image, only /glibc/buildstorm_testcode.sh replaced; minibuild skipped)
+HOST_TIMEOUT_SECONDS=3000 (platform cap 3000; -snapshot; 8 GiB; 8 vCPU)
+KERNEL_SHA256=b1dc2517ed9944b7f6d98dcc6745558e94d9d57f408601cf0abf2da274cbf27a
+IMAGE_SHA256=1243704a29d8d2ab2a756231eed22389bbae20709032fa16fed4da7635a891a9
+OFFICIAL_IMAGE_SHA256=d74e436522f5946ca17280a7a25f17dbb6604b71fe675bb8a021ce8e849b334c
+CONTEST_IMAGE=zhouzhouyi/os-contest:20260510
+QEMU_ROOT=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/qemu-9.2.1
+CLASSIFICATION=LOAD-CONTENDED diagnostic — NOT performance, NOT official acceptance
+START_METRICS=load/psi_some10/idle%/memGiB/qemu: 31.67 8.47 1.6 46.1 0
+STARTED=2026-08-14T09:15:38Z

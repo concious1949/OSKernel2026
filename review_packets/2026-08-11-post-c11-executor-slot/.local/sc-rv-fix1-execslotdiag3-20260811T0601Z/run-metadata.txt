@@ -1,0 +1,5 @@
+RUN_ID=sc-rv-fix1-execslotdiag3-20260811T0601Z
+RUN_KIND=focused-storage-contract (not official)
+ARCH=rv
+KERNEL_SHA256=2f223f00ba8b97d62b5793f17689eadeebf62b8a00837bdc481da6e5fe4493ed
+IMAGE_SHA256=02a44d77b79203058e29b0c30d147f86e12ad62a8bf7d89e58c1d0acf21b4eb0

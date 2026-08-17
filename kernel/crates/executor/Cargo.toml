@@ -5,6 +5,13 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+# Diagnostic only, propagated by the kernel crate's `execslotdiag`: makes
+# `current_task()` unwrap panics report the CALLER's location (call path).
+# NEVER enabled in an official candidate build; feature-off codegen
+# unchanged.
+execslotdiag = []
+
 [dependencies]
 polyhal = { workspace = true }
 sync = { workspace = true }

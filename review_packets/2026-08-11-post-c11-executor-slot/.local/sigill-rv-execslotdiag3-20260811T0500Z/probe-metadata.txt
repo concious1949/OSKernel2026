@@ -1,0 +1,8 @@
+run_kind=c240-sigill-focused
+arch=rv
+kernel=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/builds/kernel-rv-execslotdiag3-531cdb3cdd6a5c9d06c7699b4c45be866271b2489cf6da84a2dda22ace67cc8a
+test_image=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/images/sigill-rv.img
+qemu_root=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/qemu-9.2.1
+contest_image=zhouzhouyi/os-contest:20260510
+timeout_seconds=240
+image_write_policy=read-only-mount-plus-qemu-snapshot

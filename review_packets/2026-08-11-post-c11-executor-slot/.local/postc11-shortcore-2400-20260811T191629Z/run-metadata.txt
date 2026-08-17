@@ -1,0 +1,10 @@
+RUN_ID=postc11-shortcore-2400-20260811T191629Z
+RUN_KIND=diagnostic-c11-repro (not official)
+DIAGNOSTIC_IMAGE=c11-repro-rv.img (official RV image, only /glibc/buildstorm_testcode.sh replaced; minibuild skipped)
+HOST_TIMEOUT_SECONDS=2400
+KERNEL_SHA256=22b4e9a152b3735a30dd6f0cfab3f319fc483026a28d2a46f51821c2360e6368
+IMAGE_SHA256=1243704a29d8d2ab2a756231eed22389bbae20709032fa16fed4da7635a891a9
+OFFICIAL_IMAGE_SHA256=d74e436522f5946ca17280a7a25f17dbb6604b71fe675bb8a021ce8e849b334c
+CONTEST_IMAGE=zhouzhouyi/os-contest:20260510
+QEMU_ROOT=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/qemu-9.2.1
+STARTED=2026-08-11T19:17:26Z

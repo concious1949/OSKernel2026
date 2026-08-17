@@ -1,89 +1,92 @@
-# Playbook — Hard-Won Lessons (read this FIRST on any handoff)
+# Playbook - Final-Round Handoff
 
-Purpose: the non-obvious knowledge that keeps this project winning. If you are a
-new session/model picking this up (Claude, GPT-5.5, Hermes, Codex), read this +
-`DECISION_LOG.md` + `HANDOFF.md` before acting.
+Updated 2026-08-11. This is an operational summary, not the live task queue.
 
-Last updated: 2026-06-08, after M0 (ByteOS baseline locked, dual-arch boot).
+## Start Here
 
-## Where things stand
-- Phase **M0 DONE**. Baseline **LOCKED**: `Byte-OS/ByteOS @ 06171525...`
-  (see DECISION-001).
-- RV + LA both `justbuild` and boot to `ByteOS:/#` in the official image.
-- Next phase **M1** = turn the baseline into a *submittable work*:
-  `make all` -> `kernel-rv` / `kernel-la`, no `yq`, no network, emits test
-  markers, scans disk, runs test scripts, shuts down.
+For a normal development turn, read only:
 
-## Environment iron rules
-- Ground truth is ONLY `zhouzhouyi/os-contest:20260510` + QEMU 9.2.1. Nothing is
-  "working" until it works there.
-- macOS host is arm64 — NEVER the ground truth. Use it for what it is good at:
-  fast network (prefetch / download / vendor).
-- Division of labor that worked: **Mac downloads, WSL builds/runs.** Remote WSL
-  box `ssh -p 2222 lenovo@100.92.143.96` (x86_64) runs Docker + the image.
-  Passwordless ssh Mac->WSL works, so Mac can `scp` artifacts straight over.
+1. `AGENTS.md` for non-negotiable rules and endpoint authority.
+2. `PLAN.md` for the current verdict and only next task.
+3. The one review packet routed by `PLAN.md`.
 
-## The Rust-kernel dependency trap (it cost us all three candidates once)
-Rust kernels pull many git-pinned crates + a specific nightly. Two failure modes:
-1. A pinned git dep goes private/removed -> hard death. This killed
-   `starry-next`: `Starry-OS/axprocess` is 401 / "Repository not found" from both
-   WSL and Mac. ALWAYS verify deps are public before committing to a baseline.
-2. The repo demands a newer nightly than the eval image has -> can't bootstrap,
-   and may fail at *eval time* too. This benched `StarryOS`: needs
-   `nightly-2026-02-25`; image only has `nightly-2025-01-18`.
+Do not load the historical plan or all review packets by default. When this
+playbook and `PLAN.md` disagree, `PLAN.md` wins and this file must be corrected.
 
-Lesson: **toolchain compatibility with the eval image is a SELECTION criterion,
-not an afterthought.** ByteOS won partly because it builds under the image's own
-`nightly-2025-01-18`.
+## Current Checkpoint
 
-## The ByteOS unblock spell (re-apply in every fresh container)
-ByteOS deps are all public but WSL GitHub fetch times out. We prefetched them on
-Mac and point Cargo at local copies. Inside the container:
-```bash
-export CARGO_NET_GIT_FETCH_WITH_CLI=true       # cargo must use system git (honors insteadOf), not libgit2
-export RUSTUP_TOOLCHAIN=nightly-2025-01-18      # pin to the image's nightly; do NOT bootstrap a newer one
-git config --global url."file:///work/byteos-deps/github.com/".insteadOf "https://github.com/"
-export PATH="/work/<dir-with-yq>:$PATH"         # eval image has NO yq
-```
-- Prefetched bundle: `.m0-baselines/byteos-deps.tar.gz` (sha256 `08c2541a...`),
-  5 git deps under `github.com/<org>/<repo>` with Cargo.lock-exact casing and
-  `.git` suffixes: rust-fatfs, lose-net-stack, lwext4_rust (Azure-stars),
-  jasonwhite/syscalls, Byte-OS/timestamp.
-- Codex also added submodule `gkostka/lwext4 #58bcf89a...` — keep it.
-- Build: `make PLATFORM=riscv64-qemu justbuild` / `loongarch64-qemu`.
-- `run` exits **124** under `timeout` — that is the interactive shell being
-  killed, NOT a failure.
+- C11 OJ trial `c3c8c4da` was submitted on 2026-08-11; result pending.
+- Production kernels: RV `5528790d…`, LA `e3004499…`.
+- Storage-contract target group: GREEN once per architecture.
+- RV short-core: PROGRESS-GREEN/TIME-RED, no completion marker.
+- Official BuildStorm/CAgent matrix and physical boards remain open.
+- No automatic retry or speculative `main` update.
 
-## Known landmines (carry forward)
-- `yq`: eval image lacks it. Our own `make all` MUST NOT depend on yq. Either
-  freeze the generated config artifacts into the repo, or replace the yq step.
-- Eval-time network: assume NONE. `cargo vendor` everything -> also satisfies the
-  contest rule "third-party libraries shipped as source with the kernel".
-- LoongArch is a second-class citizen everywhere. Align it per test group, never
-  defer to the end (DECISION-002).
-- ByteOS code currently lives in WSL `.m0-baselines/` (gitignored) — it is NOT in
-  the contest repo yet. M1 step 1 is importing it properly with attribution.
+## Endpoint Rules
 
-## Submission strategy (answers "do we submit to the judge now?")
-**NO, not at 94e108d.** Repo root has no `make all` -> kernel-rv/kernel-la, and
-the kernel source isn't even in the contest repo. Submitting now scores 0 and
-wastes a narrative commit.
-- Keep pushing to GitLab continuously: the >=8-commit, 3-7-day-spacing, commented
-  history is itself graded. Every accepted task = one commented commit.
-- First *judge submission* should be EARLY and SMALL: the moment `make all`
-  yields kernel-rv/kernel-la that boots, emits the `#### OS COMP TEST GROUP
-  START/END <name> ####` markers, and passes even ONE basic point. Goal #1 is
-  proving the end-to-end eval pipeline works on the judge machine — de-risk the
-  pipeline before stacking features.
+- Work only in `/data/users/yxzhang/projects/oskernel-final-2026` on sirgroup.
+- sirgroup owns source edits, Git, trusted builds, QEMU, and pushes.
+- Git metadata is external at
+  `/data/users/yxzhang/.local/share/gitdirs/oskernel-final-2026.git`.
+- Mac does not edit or use Git. Mutagen session
+  `oskernel-final-2026--mac-backup` copies source one way from sirgroup to Mac.
+- mypc and cslab are read-only archives; do not build or resume old sync sessions.
+- `/data/users/yxzhang/oskernel2025-x` is bootstrap/fallback only.
 
-## ROI order for test groups (from STRATEGY)
-basic -> busybox -> libctest(static) -> lua / libcbench ->
-lmbench / unixbench / iozone -> LTP (long tail) ->
-network (iperf / netperf, only if the net stack pays off).
-ByteOS ships lose-net-stack + lwext4_rust, so the hard groups have a foundation.
+## Evidence Rules
 
-## Compliance reflexes
-- First baseline-import commit MUST record: ByteOS repo + exact commit
-  (`06171525...`) + license + AI disclosure (model names + usage). See
-  `GIT_WORKFLOW.md`.
-- Every commit message: task id + AI-usage trailer.
+- QEMU 9.2.1 is the submission reference.
+- Trusted builds use the pinned contest container offline.
+- Official runs use 8 vCPUs, 8 GiB, official assets, snapshot mode, and exactly
+  3,000 seconds total.
+- Exit 124 or a missing completion marker is TIME-RED.
+- Passing an old failure point is progress evidence, never a substitute for a
+  completed marker.
+- A target group may be GREEN while a following group fails; report both facts.
+- Never weaken markers, clocks, concurrency, images, validators, or test lists.
+
+## Development Loop
+
+1. Confirm `pwd`, branch, HEAD, working-tree state, environment, and test input.
+2. Record a deterministic red or an explicit contract gap.
+3. Instrument the first unresolved boundary only; keep probes feature-gated.
+4. Make the smallest shared fix and add a focused contract test.
+5. Verify RV and LA according to risk, then run the cumulative gates.
+6. Build production feature-off and scan for diagnostic strings.
+7. Update the active packet and compact `PLAN.md` without exceeding 200 lines.
+8. Commit and push a coherent `dev/*` checkpoint only with required authority.
+
+## Known Landmines
+
+- lwext4 C edits can be masked by stale tracked archives. `build.rs` must invoke
+  `make musl-generic`; generated `liblwext4-*.a` files never enter a commit.
+- lwext4 shares mount/cache state. `EXT4_GLOBAL` remains required, but it was
+  never proven by itself to fix archive corruption.
+- Legal sparse-file semantics include seek and write beyond EOF, zero holes,
+  ftruncate extension, bounded MAP_SHARED writeback, and real flush behavior.
+- Virtio direct DMA is safe only when every page in a slice is physically
+  contiguous; first/last checks are insufficient.
+- The known RV executor panic (`current_task()` missing after a later group) is
+  separate from a target storage-contract pass.
+- Host load can slow an official run, but the 3,000-second limit cannot be
+  relaxed or relabeled.
+
+## Git and Artifacts
+
+- Develop on `dev/*`; reserve `main` for judged candidates.
+- Stage explicit paths, never `git add -A` in the evidence-heavy worktree.
+- Keep `.local`, targets, images, raw runs, snapshots, generated kernels, and
+  generated `.a` files out of Git.
+- Audit local skip-worktree entries with `git ls-files -v | rg '^S '`.
+- Do not force push, hard reset, broad-clean, or auto-submit to the OJ.
+
+## Result Classification
+
+- Archive corruption recurs: resume C11 first-boundary diagnostics.
+- BuildStorm and CAgent pass: close the remaining official matrix and repeats.
+- Executor panic leads: reproduce and fix executor lifecycle only.
+- Infrastructure failure: repair publication/input plumbing without calling it
+  a kernel functional regression.
+
+Historical M0, WSL, Hermes, preliminary ROI, and score-campaign lessons remain
+in Git history and historical packets. They are provenance, not commands.

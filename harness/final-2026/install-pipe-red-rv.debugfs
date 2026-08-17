@@ -1,0 +1,11 @@
+# Branch-4 focused install (RV64): pipe red / EPIPE semantics (mirror of
+# install-pipe-red.debugfs for LA).
+rm /glibc/buildstorm_testcode.sh
+rm /glibc/pipe-red-matrix.sh
+rm /glibc/pipe-red-test
+write /workspace/harness/final-2026/pipe-red-testcode.sh /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/pipe-red-matrix.sh /glibc/pipe-red-matrix.sh
+write /artifacts/pipe-red-test-rv /glibc/pipe-red-test
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/pipe-red-matrix.sh mode 0100755
+set_inode_field /glibc/pipe-red-test mode 0100755

@@ -61,6 +61,7 @@ const STAT_LOOKUP_FLAGS: u32 = AT_EMPTY_PATH | AT_NO_AUTOMOUNT | AT_SYMLINK_NOFO
 const RLIMIT_FSIZE: usize = 1;
 const MS_RDONLY: usize = 1;
 const SYS_READ_BOUNCE_PAGES: usize = 64;
+const SYS_WRITE_BOUNCE_PAGES: usize = 64;
 
 /// Restores the task sigmask when the ppoll future drops (including the
 /// signal-interrupt drop path). The ppoll's wait-time mask is applied to
@@ -305,6 +306,23 @@ impl UserTaskContainer {
         let regular_file = matches!(file.file_type(), Ok(FileType::File));
         let mut total = 0usize;
 
+        #[cfg(feature = "c11diag")]
+        let diag = crate::diag::process_tag(self.task.process_id) != 0;
+        #[cfg(feature = "c11diag")]
+        let (diag_ph, diag_off) = if diag {
+            let path = file.path();
+            if crate::diag::relevant_path(&path) {
+                (
+                    crate::diag::hash32(path.as_bytes()),
+                    *file.offset.lock(),
+                )
+            } else {
+                (0, 0)
+            }
+        } else {
+            (0, 0)
+        };
+
         let result = loop {
             if total >= count {
                 break Ok(total);
@@ -334,6 +352,25 @@ impl UserTaskContainer {
             }
             total += read;
 
+            // C14K: per-chunk record with the post-usercopy user-buffer
+            // hash, so it pairs exactly with the FS-layer read record
+            // (same path hash, offset, length) at the FS layer.
+            #[cfg(feature = "c11diag")]
+            if diag && diag_ph != 0 {
+                let chunk_start = diag_off + total - read;
+                let user_slice = UserRef::from(user_addr).slice_mut_with_len(read);
+                crate::diag::log_io(
+                    crate::diag::IO_READ,
+                    self.task.process_id,
+                    fd,
+                    diag_ph,
+                    chunk_start,
+                    read,
+                    0,
+                    crate::diag::hash32(user_slice),
+                );
+            }
+
             // A short regular-file read reached EOF. For streams and devices,
             // one positive result completes this syscall so a second chunk
             // cannot unexpectedly block.
@@ -348,21 +385,6 @@ impl UserTaskContainer {
         bounce
             .into_iter()
             .for_each(FrameTracker::release_without_clear);
-        #[cfg(feature = "c11diag")]
-        if let Ok(total) = result {
-            if total > 0 && crate::diag::process_tag(self.task.process_id) != 0 {
-                let off = *file.offset.lock() - total;
-                let user_buf = UserRef::from(buf_ptr.addr()).slice_mut_with_len(total);
-                crate::diag::log(
-                    crate::diag::K_READ,
-                    self.task.process_id,
-                    fd,
-                    off,
-                    total,
-                    crate::diag::hash32(user_buf),
-                );
-            }
-        }
         result
     }
 
@@ -372,27 +394,138 @@ impl UserTaskContainer {
             self.tid, fd as isize, buf_ptr, count
         );
         let buffer = buf_ptr.slice_with_len(count);
+        #[cfg(feature = "stallprobe")]
+        let file = match self.task.get_fd(fd) {
+            Some(f) => f,
+            None => {
+                // C15 probe: EBADF-class write failures are a rustc
+                // assertion-abort candidate (closed stdout fd).
+                crate::stallprobe::log_write_err(self.task.process_id, fd, Errno::EBADF, "write:get_fd", count);
+                return Err(Errno::EBADF);
+            }
+        };
+        #[cfg(not(feature = "stallprobe"))]
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         #[cfg(feature = "c11diag")]
-        if crate::diag::process_tag(self.task.process_id) != 0 {
-            let off = *file.offset.lock();
-            crate::diag::log(
-                crate::diag::K_WRITE,
+        let diag = crate::diag::process_tag(self.task.process_id) != 0;
+        // C14K: the REAL landing offset (O_APPEND moves the write to EOF,
+        // so the stored offset alone would mislabel the record) and the
+        // pre-call user-buffer hash.  The post-call hash is taken after
+        // async_write returns (concurrent mutation shows as pre != post).
+        #[cfg(feature = "c11diag")]
+        let (diag_ph, diag_off, diag_pre) = if diag {
+            let path = file.path();
+            if crate::diag::relevant_path(&path) {
+                let stored = *file.offset.lock();
+                let real = if file.flags.lock().contains(OpenFlags::APPEND)
+                    && file.file_type() == Ok(FileType::File)
+                {
+                    file.file_size().unwrap_or(stored)
+                } else {
+                    stored
+                };
+                (
+                    crate::diag::hash32(path.as_bytes()),
+                    real,
+                    crate::diag::hash32(&buffer),
+                )
+            } else {
+                (0, 0, 0)
+            }
+        } else {
+            (0, 0, 0)
+        };
+        // C15 (2026-08-16): regular-file writes go through a bounded kernel
+        // bounce.  lwext4's file_write copies FROM the caller buffer while
+        // EXT4_GLOBAL is held; a non-resident file-backed user page there
+        // faults into user_cow_int, whose file-backed resolution calls
+        // readat — re-acquiring EXT4_GLOBAL on the same hart (deterministic
+        // focused timed-build freeze).  The bounce makes the write
+        // fault-free; the usercopy itself resolves pages with no lock held.
+        // Large requests are written in ≤64-page chunks (POSIX-legal short
+        // writes; each chunk is a full async_write, so the offset advances
+        // exactly as a sequence of regular writes).  pipe/device keep the
+        // direct path (blocking semantics unchanged).
+        let regular_file = matches!(file.file_type(), Ok(FileType::File));
+        let result = if regular_file && count != 0 {
+            let requested_pages =
+                cmp::min(count.div_ceil(devices::PAGE_SIZE), SYS_WRITE_BOUNCE_PAGES);
+            let bounce = frame_alloc_much(requested_pages)
+                .or_else(|| frame_alloc_much(1))
+                .ok_or(Errno::ENOMEM)?;
+            let bounce_buf = bounce[0]
+                .0
+                .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+            let mut total = 0usize;
+            let res = loop {
+                if total >= count {
+                    break Ok(total);
+                }
+                if self.task.exit_code().is_some() {
+                    break if total == 0 {
+                        Err(Errno::EINTR)
+                    } else {
+                        Ok(total)
+                    };
+                }
+                let chunk_len = cmp::min(bounce_buf.len(), count - total);
+                let src = buf_ptr.raw() + total;
+                if let Err(error) =
+                    self.read_user_bytes(UserRef::from(src), &mut bounce_buf[..chunk_len])
+                {
+                    break if total == 0 { Err(error) } else { Ok(total) };
+                }
+                let written = match file.async_write(&bounce_buf[..chunk_len]).await {
+                    Ok(w) => w,
+                    Err(_error) if total != 0 => break Ok(total),
+                    Err(error) => break Err(error),
+                };
+                total += written;
+                if written < chunk_len {
+                    break Ok(total);
+                }
+            };
+            bounce
+                .into_iter()
+                .for_each(FrameTracker::release_without_clear);
+            res
+        } else {
+            file.async_write(buffer).await
+        };
+        #[cfg(feature = "c11diag")]
+        if diag && diag_ph != 0 {
+            crate::diag::log_io(
+                crate::diag::IO_WRITE,
                 self.task.process_id,
                 fd,
-                off,
+                diag_ph,
+                diag_off,
                 count,
+                diag_pre,
                 crate::diag::hash32(&buffer),
             );
-            crate::diag::log_write_sample(
+            crate::diag::log_write_sample(self.task.process_id, fd, diag_off, count, &buffer);
+        }
+        // C15 branch-4 probe (stallprobe feature only): record ANY write
+        // error that reaches userspace with the failing file's FULL
+        // identity — pid/tid/fd/errno/count/file_type/flags_bits/offset/
+        // path + bounded fd aliases — the rustc `output.write` assertion
+        // abort (EPERM class captured 2026-08-16) needs the failing
+        // file's identity.
+        #[cfg(feature = "stallprobe")]
+        if let Err(err) = result {
+            crate::stallprobe::log_write_err_file(
                 self.task.process_id,
+                self.task.task_id,
                 fd,
-                off,
+                err,
+                "write:async",
                 count,
-                &buffer,
+                &file,
+                &self.task,
             );
         }
-        file.async_write(buffer).await
+        result
     }
 
     pub fn sys_readv(&self, fd: usize, iov: UserRef<IoVec>, iocnt: usize) -> SysResult {
@@ -482,24 +615,175 @@ impl UserTaskContainer {
         debug!("sys_writev @ fd: {}, iov: {}, iocnt: {}", fd, iov, iocnt);
         let mut wsize = 0;
         let iov = iov.slice_mut_with_len(iocnt);
+        #[cfg(feature = "stallprobe")]
+        let file = match self.task.get_fd(fd) {
+            Some(f) => f,
+            None => {
+                crate::stallprobe::log_write_err(self.task.process_id, fd, Errno::EBADF, "writev:get_fd", 0);
+                return Err(Errno::EBADF);
+            }
+        };
+        #[cfg(not(feature = "stallprobe"))]
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
 
         #[cfg(feature = "c11diag")]
-        let diag_iov = crate::diag::process_tag(self.task.process_id) != 0;
-        for (idx, io) in iov.iter().enumerate() {
-            let buffer = UserRef::<u8>::from(io.base).slice_mut_with_len(io.len);
+        let diag = crate::diag::process_tag(self.task.process_id) != 0;
+        // C14K: per-iovec records carry each iovec's REAL file offset
+        // (start + bytes written by the previous iovecs) — not the iovec
+        // subscript, which is not an offset.  O_APPEND start is EOF, the
+        // same formula as File::write (each appended write lands at
+        // EOF + already-written bytes).
+        #[cfg(feature = "c11diag")]
+        let (diag_ph, diag_base) = if diag {
+            let path = file.path();
+            if crate::diag::relevant_path(&path) {
+                let stored = *file.offset.lock();
+                let base = if file.flags.lock().contains(OpenFlags::APPEND)
+                    && file.file_type() == Ok(FileType::File)
+                {
+                    file.file_size().unwrap_or(stored)
+                } else {
+                    stored
+                };
+                (crate::diag::hash32(path.as_bytes()), base)
+            } else {
+                (0, 0)
+            }
+        } else {
+            (0, 0)
+        };
+        // C15 (2026-08-16): regular-file writev merges ALL iovecs into ONE
+        // bounded kernel bounce, then ONE file.write — no inter-iovec
+        // offset interleave, and no user page can fault inside EXT4_GLOBAL
+        // (the focused timed-build freeze).  Oversized requests stop at the
+        // bounce cap: a POSIX-legal short writev.  pipe/device keep the
+        // per-iovec loop below (blocking semantics unchanged).
+        if matches!(file.file_type(), Ok(FileType::File)) {
+            let total_len = iov
+                .iter()
+                .fold(0usize, |acc, io| acc.saturating_add(io.len));
+            if total_len == 0 {
+                return Ok(0);
+            }
+            let pages = cmp::min(
+                total_len.div_ceil(devices::PAGE_SIZE),
+                SYS_WRITE_BOUNCE_PAGES,
+            );
+            let bounce = frame_alloc_much(pages)
+                .or_else(|| frame_alloc_much(1))
+                .ok_or(Errno::ENOMEM)?;
+            let bounce_buf = bounce[0]
+                .0
+                .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+            let mut taken = 0usize;
+            for io in iov.iter() {
+                if io.len == 0 {
+                    continue;
+                }
+                let room = bounce_buf.len() - taken;
+                if room == 0 {
+                    break;
+                }
+                // The bounce cap may cut an iovec short — the caller sees a
+                // POSIX-legal partial writev (never a 0-byte result for a
+                // non-empty request).
+                let n = cmp::min(io.len, room);
+                self.read_user_bytes(
+                    UserRef::from(io.base),
+                    &mut bounce_buf[taken..taken + n],
+                )?;
+                taken += n;
+                if n < io.len {
+                    break;
+                }
+            }
+            // One C14K record for the merged write (the FS layer records
+            // ONE write; the post hash is the bounce content, so it joins
+            // exactly).
             #[cfg(feature = "c11diag")]
-            if diag_iov && idx < 4 {
-                crate::diag::log(
-                    crate::diag::K_WRITEV,
+            if diag && diag_ph != 0 {
+                crate::diag::log_io(
+                    crate::diag::IO_WRITEV,
                     self.task.process_id,
                     fd,
-                    idx,
+                    diag_ph,
+                    diag_base,
+                    taken,
+                    0,
+                    crate::diag::hash32(&bounce_buf[..taken]),
+                );
+            }
+            let w = match file.write(&bounce_buf[..taken]) {
+                Ok(w) => w,
+                Err(e) => {
+                    #[cfg(feature = "stallprobe")]
+                    crate::stallprobe::log_write_err_file(
+                        self.task.process_id,
+                        self.task.task_id,
+                        fd,
+                        e,
+                        "writev:merged-file.write",
+                        taken,
+                        &file,
+                        &self.task,
+                    );
+                    bounce
+                        .into_iter()
+                        .for_each(FrameTracker::release_without_clear);
+                    return Err(e);
+                }
+            };
+            bounce
+                .into_iter()
+                .for_each(FrameTracker::release_without_clear);
+            return Ok(w);
+        }
+
+        for io in iov.iter() {
+            let buffer = UserRef::<u8>::from(io.base).slice_mut_with_len(io.len);
+            #[cfg(feature = "c11diag")]
+            let pre = if diag && diag_ph != 0 {
+                crate::diag::hash32(&buffer)
+            } else {
+                0
+            };
+            #[cfg(feature = "stallprobe")]
+            let w = match file.write(buffer) {
+                Ok(w) => w,
+                Err(e) => {
+                    // C15 probe: writev uses the SYNC file.write — pipe
+                    // EWOULDBLOCK propagates to userspace here (the async
+                    // sys_write path blocks instead) — the rustc-assertion
+                    // abort candidate.
+                    crate::stallprobe::log_write_err_file(
+                        self.task.process_id,
+                        self.task.task_id,
+                        fd,
+                        e,
+                        "writev:file.write",
+                        io.len,
+                        &file,
+                        &self.task,
+                    );
+                    return Err(e);
+                }
+            };
+            #[cfg(not(feature = "stallprobe"))]
+            let w = file.write(buffer)?;
+            #[cfg(feature = "c11diag")]
+            if diag && diag_ph != 0 {
+                crate::diag::log_io(
+                    crate::diag::IO_WRITEV,
+                    self.task.process_id,
+                    fd,
+                    diag_ph,
+                    diag_base + wsize,
                     io.len,
+                    pre,
                     crate::diag::hash32(&buffer),
                 );
             }
-            wsize += file.write(buffer)?;
+            wsize += w;
         }
 
         Ok(wsize)
@@ -772,6 +1056,14 @@ impl UserTaskContainer {
         } else {
             String::new()
         };
+        // Linux open(2)/openat(2): an empty pathname is ENOENT.  Resolving
+        // "" to the root (or dirfd) is a divergence — the LA C15 rustc
+        // abort wrote to a root-directory fd opened from a mis-resolved
+        // path — so reject before any resolution.  PathBuf's root
+        // representation is untouched.
+        if filename.is_empty() {
+            return Err(Errno::ENOENT);
+        }
         debug!(
             "sys_openat @ fd: {}, filename: {}, flags: {:?}, mode: {}",
             dir_fd as isize, filename, flags, mode
@@ -1127,17 +1419,84 @@ impl UserTaskContainer {
         let buffer = buf_ptr.slice_with_len(count);
         let file = self.task.get_fd(fd).ok_or(Errno::EBADF)?;
         #[cfg(feature = "c11diag")]
-        if crate::diag::process_tag(self.task.process_id) != 0 {
-            crate::diag::log(
-                crate::diag::K_PWRITE,
+        let diag = crate::diag::process_tag(self.task.process_id) != 0;
+        #[cfg(feature = "c11diag")]
+        let (diag_ph, diag_pre) = if diag {
+            let path = file.path();
+            if crate::diag::relevant_path(&path) {
+                (
+                    crate::diag::hash32(path.as_bytes()),
+                    crate::diag::hash32(&buffer),
+                )
+            } else {
+                (0, 0)
+            }
+        } else {
+            (0, 0)
+        };
+        // C15 (2026-08-16): regular-file pwrite bounces like sys_write —
+        // no user page can fault inside EXT4_GLOBAL (focused timed-build
+        // freeze).  Chunks carry explicit offsets; pipe/device keep the
+        // direct path.
+        let result = if matches!(file.file_type(), Ok(FileType::File)) && count != 0 {
+            let requested_pages =
+                cmp::min(count.div_ceil(devices::PAGE_SIZE), SYS_WRITE_BOUNCE_PAGES);
+            let bounce = frame_alloc_much(requested_pages)
+                .or_else(|| frame_alloc_much(1))
+                .ok_or(Errno::ENOMEM)?;
+            let bounce_buf = bounce[0]
+                .0
+                .slice_mut_with_len(bounce.len() * devices::PAGE_SIZE);
+            let mut total = 0usize;
+            let res = loop {
+                if total >= count {
+                    break Ok(total);
+                }
+                if self.task.exit_code().is_some() {
+                    break if total == 0 {
+                        Err(Errno::EINTR)
+                    } else {
+                        Ok(total)
+                    };
+                }
+                let chunk_len = cmp::min(bounce_buf.len(), count - total);
+                let src = buf_ptr.raw() + total;
+                if let Err(error) =
+                    self.read_user_bytes(UserRef::from(src), &mut bounce_buf[..chunk_len])
+                {
+                    break if total == 0 { Err(error) } else { Ok(total) };
+                }
+                let written = match file.writeat(offset + total, &bounce_buf[..chunk_len]) {
+                    Ok(w) => w,
+                    Err(_error) if total != 0 => break Ok(total),
+                    Err(error) => break Err(error),
+                };
+                total += written;
+                if written < chunk_len {
+                    break Ok(total);
+                }
+            };
+            bounce
+                .into_iter()
+                .for_each(FrameTracker::release_without_clear);
+            res
+        } else {
+            file.writeat(offset, buffer)
+        };
+        #[cfg(feature = "c11diag")]
+        if diag && diag_ph != 0 {
+            crate::diag::log_io(
+                crate::diag::IO_PWRITE,
                 self.task.process_id,
                 fd,
+                diag_ph,
                 offset,
                 count,
+                diag_pre,
                 crate::diag::hash32(&buffer),
             );
         }
-        file.writeat(offset, buffer)
+        result
     }
 
     pub fn sys_mount(

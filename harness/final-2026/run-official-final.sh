@@ -53,6 +53,12 @@ Environment:
                        A different value requires ALLOW_DIAGNOSTIC_TIMEOUT=1
                        and is recorded as diagnostic, never official.
   CONTEST_IMAGE         Contest container tag; its immutable ID is checked.
+  OJ_MEM                Guest memory, default 8G (OJ shape: rv 16G / la 36G).
+  OJ_SMP                Guest vCPUs, default 8 (OJ shape: rv 8 / la 12).
+  OJ_SNAPSHOT           1 (default) = -snapshot; 0 = real OJ shape (no
+                        -snapshot).  A non-default OJ shape is recorded in
+                        the probe metadata as diagnostic-shape, never
+                        official-acceptance.
 EOF
 }
 
@@ -305,16 +311,23 @@ case "$qemu_version" in
         ;;
 esac
 
+OJ_MEM="${OJ_MEM:-8G}"
+OJ_SMP="${OJ_SMP:-8}"
+if test "${OJ_SNAPSHOT:-1}" = 1; then
+    SNAPSHOT_ARG=(-snapshot)
+else
+    SNAPSHOT_ARG=()
+fi
 if test "$FINAL_ARCH" = rv; then
     qemu_args=(
         -L /opt/qemu921/share/qemu
         -machine virt
         -kernel /input/kernel
-        -m 8G
+        -m "$OJ_MEM"
         -nographic
-        -smp 8
+        -smp "$OJ_SMP"
         -bios default
-        -snapshot
+        "${SNAPSHOT_ARG[@]}"
         -drive file=/input/sdcard.img,if=none,format=raw,id=x0
         -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
         -no-reboot
@@ -326,10 +339,10 @@ else
     qemu_args=(
         -L /opt/qemu921/share/qemu
         -kernel /input/kernel
-        -m 8G
+        -m "$OJ_MEM"
         -nographic
-        -smp 8
-        -snapshot
+        -smp "$OJ_SMP"
+        "${SNAPSHOT_ARG[@]}"
         -drive file=/input/sdcard.img,if=none,format=raw,id=x0
         -device virtio-blk-pci,drive=x0
         -no-reboot

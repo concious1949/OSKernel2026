@@ -1,0 +1,4 @@
+[C11F] SHADOW-BOUND i=22836 p=2037225442 path=/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/deps/.tmphjEGDw.temp-archive/tmp.a
+[C11F] RENAME old=/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/deps/.tmphjEGDw.temp-archive/tmp.a new=/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/deps/libcore-ec6d73671a804765.rlib
+[C11F] SHADOW-CHECK i=22836 o=0x0 l=8192 cmp=8192 bad=0
+[C14K] read p=258 fd=10 ph=6c72ad1b o=0x0 l=8192 pre=00000000 post=1daf1baf

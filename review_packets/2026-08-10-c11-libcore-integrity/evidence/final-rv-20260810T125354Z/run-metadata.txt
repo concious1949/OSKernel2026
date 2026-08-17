@@ -1,0 +1,15 @@
+OFFICIAL_SOURCE_HEAD=b5ec6ef8497e1818cbdec3b54bb722f036e57972
+OFFICIAL_SOURCE_TREE=48bf203392eff13d85e7ad51674be4e615c4c2f1
+OFFICIAL_ARCH=rv
+OFFICIAL_RUN_KIND=official
+OFFICIAL_KERNEL_SHA256=ef0eb930207d0e37b291d96a72259b009aba18dabe15db3092e56b299d9c7b73
+OFFICIAL_IMAGE_SHA256=d74e436522f5946ca17280a7a25f17dbb6604b71fe675bb8a021ce8e849b334c
+OFFICIAL_SHARE_ATTESTATION_SHA256=970b70c1df5b43351059db2422cb670885efe5c8dd9863fe42943f6edd5663c1
+OFFICIAL_CONTAINER_ID=sha256:8d501be54f4d8391d53037ef4d0dba7463115d1ea796c8f157d5d07a87af8d58
+OFFICIAL_QEMU_VERSION=QEMU emulator version 9.2.1
+OFFICIAL_QEMU_SHA256=bd581e3b0ff247d36c6d2cc36b60d677f1d8833188ef248cf77f04d2e4ad21d9
+OFFICIAL_MEMORY=8G
+OFFICIAL_SMP=8
+OFFICIAL_PLATFORM_TOTAL_TIMEOUT_SECONDS=3000
+OFFICIAL_HOST_TIMEOUT_SECONDS=3000
+OFFICIAL_QEMU_COMMAND= /opt/qemu921/bin/qemu-system-riscv64 -L /opt/qemu921/share/qemu -machine virt -kernel /input/kernel -m 8G -nographic -smp 8 -bios default -snapshot -drive file=/input/sdcard.img\,if=none\,format=raw\,id=x0 -device virtio-blk-device\,drive=x0\,bus=virtio-mmio-bus.0 -no-reboot -device virtio-net-device\,netdev=net -netdev user\,id=net -rtc base=utc

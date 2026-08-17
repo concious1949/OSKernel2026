@@ -1,0 +1,5 @@
+# C15 RV timed-build focused install: replace the buildstorm testcode.
+rm /glibc/buildstorm_testcode.sh
+rm /musl/buildstorm_testcode.sh
+write /workspace/harness/final-2026/rv-timed-build-testcode.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755

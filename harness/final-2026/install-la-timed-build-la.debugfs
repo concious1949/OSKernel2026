@@ -1,0 +1,4 @@
+# C15 branch-4 focused install (LA64): BuildStorm timed-build-only repro.
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/la-timed-build-testcode.sh /glibc/buildstorm_testcode.sh
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755

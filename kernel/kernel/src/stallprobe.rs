@@ -7,12 +7,15 @@
 //! The dump path uses only try_lock and one-shot output (C243-20 rule).
 //! Never compiled into an official candidate (feature off).
 
-use alloc::{collections::VecDeque, string::{String, ToString}, vec::Vec};
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use alloc::{collections::VecDeque, string::{String, ToString}, sync::Arc, vec::Vec};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use executor::AsyncTask;
+use fs::file::File;
 use fs::pipe::{PipeReceiver, PipeSender};
 use libc_types::poll::PollFd;
+use polyhal_trap::trapframe::{TrapFrame, TrapFrameArgs};
 use sync::Mutex;
+use syscalls::Errno;
 
 use crate::tasks::UserTask;
 
@@ -52,6 +55,101 @@ fn push(ev: PipeEv) {
         log.pop_front();
     }
     log.push_back(ev);
+}
+
+/// C15 branch-4 probe: ANY write error that reaches userspace, with the
+/// fd's file type + NONBLOCK flag in `ctx`.  A blocking pipe fd should
+/// never produce one (EWOULDBLOCK becomes Pending; there is no EPIPE in
+/// the current implementation), so ANY hit is the rustc-assertion-abort
+/// mechanism or a new class.  Bounded, prints immediately (the abort is
+/// instantaneous, a heartbeat dump would miss it).
+const PIPE_WRITE_ERR_CAP: u32 = 16;
+static PIPE_WRITE_ERR_N: AtomicU32 = AtomicU32::new(0);
+
+pub fn log_write_err(pid: usize, fd: usize, err: Errno, ctx: &str, count: usize) {
+    let n = PIPE_WRITE_ERR_N.fetch_add(1, Ordering::Relaxed);
+    if n < PIPE_WRITE_ERR_CAP {
+        println!(
+            "[stallprobe] write-err pid={} fd={} err={:?} count={} ctx={}",
+            pid, fd, err, count, ctx
+        );
+    }
+}
+
+/// Extended one-shot write-error record WITH the failing file's identity —
+/// the LA second-pass `output.write` EPERM class (captured 2026-08-16:
+/// `write-err pid=419 fd=24 err=EPERM count=8 ctx=write:async ft=None`;
+/// the file-type query itself failed, so the path + flags + aliases are
+/// the last missing datums).  Prints pid/tid/fd/errno/count/file_type/
+/// flags_bits/offset/path plus a bounded list of the current process's fd
+/// aliases sharing this File's Arc (the same table entry / a dup reference)
+/// or its inner object (a dup with separate flags+offset — the fd-flag
+/// divergence class).  Task context only (may allocate); bounded like
+/// `log_write_err`.
+pub fn log_write_err_file(
+    pid: usize,
+    tid: usize,
+    fd: usize,
+    err: Errno,
+    ctx: &str,
+    count: usize,
+    file: &Arc<File>,
+    task: &UserTask,
+) {
+    let n = PIPE_WRITE_ERR_N.fetch_add(1, Ordering::Relaxed);
+    if n >= PIPE_WRITE_ERR_CAP {
+        return;
+    }
+    let flags_bits = file.flags.try_lock().map(|f| f.bits()).unwrap_or(usize::MAX);
+    let offset = file.offset.try_lock().map(|o| *o).unwrap_or(usize::MAX);
+    println!(
+        "[stallprobe] write-err pid={} tid={} fd={} err={:?} count={} ctx={} ft={:?} flags_bits={:#x} offset={} path={}",
+        pid,
+        tid,
+        fd,
+        err,
+        count,
+        ctx,
+        file.file_type().ok(),
+        flags_bits,
+        offset,
+        file.path(),
+    );
+    let Some(pcb) = task.pcb.try_lock() else {
+        println!("[stallprobe]   aliases: pcb busy; skip");
+        return;
+    };
+    let mut same_arc = Vec::new();
+    let mut same_inner = Vec::new();
+    for (i, entry) in pcb.fd_table.iter().enumerate() {
+        if i == fd {
+            continue;
+        }
+        let Some(f) = entry else { continue };
+        if Arc::ptr_eq(f, file) {
+            same_arc.push(i);
+        } else if Arc::ptr_eq(&f.inner, &file.inner) {
+            same_inner.push(i);
+        }
+    }
+    println!(
+        "[stallprobe]   aliases fd={} same_arc={:?} same_inner={:?}",
+        fd,
+        &same_arc[..same_arc.len().min(8)],
+        &same_inner[..same_inner.len().min(8)],
+    );
+    // C16 fd-identity capture: dump the whole fd table (bounded to the
+    // first 32 slots) so the failing fd's type is visible even when the
+    // probe could not record its creation (pipe2/socketpair/eventfd/
+    // epoll do not go through openat).
+    let mut dump = String::new();
+    for (i, entry) in pcb.fd_table.iter().enumerate().take(32) {
+        let Some(f) = entry else { continue };
+        let fbits = f.flags.try_lock().map(|g| g.bits()).unwrap_or(usize::MAX);
+        let fty = f.file_type().ok().map(|t| format!("{:?}", t)).unwrap_or_else(|| String::from("None"));
+        dump.push_str(&format!(" {}={}/{:x}/{}", i, fty, fbits, f.path()));
+    }
+    println!("[stallprobe]   fdtable:{}", dump);
 }
 
 /// SIGSEGV deliveries (bounded); records pc/fault_addr/sp per delivery so a
@@ -146,8 +244,12 @@ pub fn note_heartbeat(elapsed_s: u64) {
 
 /// Called from the timer IRQ (stallprobe feature only). If the initproc
 /// heartbeat has been silent for >= 60 s, dump the frozen task state once.
-/// Kept allocation-light; try_locks avoid the interrupted-task deadlock.
-pub fn freeze_check(now_s: u64) {
+/// The IRQ path is ZERO-ALLOCATION and never calls `current_task()` —
+/// 2026-08-16 182906Z: that unwrap PANICKED on an empty slot from the IRQ
+/// path, self-triggering the capture (a probe artifact, not a production
+/// empty-slot panic).  The interrupted hart's slot class + trapframe are
+/// recorded instead; try_locks avoid the interrupted-task deadlock.
+pub fn freeze_check(now_s: u64, cx: &TrapFrame) {
     if FREEZE_DUMPED.load(Ordering::Relaxed) {
         return;
     }
@@ -167,11 +269,21 @@ pub fn freeze_check(now_s: u64) {
         "[stallprobe] KERNEL-FREEZE-DETECTED last_heartbeat={}s now={}s",
         last, now_s
     );
-    let cur = executor::current_task();
+    // No current_task() from the IRQ path; the allocation-free slot
+    // snapshot + the interrupted hart's own trapframe stand in.
+    let slot = executor::current_task_slot_snapshot();
     println!(
-        "[stallprobe]   current task={}",
-        cur.get_task_id()
+        "[stallprobe]   hart={} slot={:?} from_user={} sepc={:#x} sp={:#x}",
+        polyhal::hart_id(),
+        slot,
+        cx.from_user(),
+        cx[TrapFrameArgs::SEPC],
+        cx[TrapFrameArgs::SP],
     );
+    // Task-state dump: allocation-free columns only (pid/tid/sys/exit/
+    // sig_pending).  The rich exe/pipes columns are heartbeat-dump-only
+    // (they allocate).  Runs even when the slot is Empty — the frozen
+    // wait chain is in TASK_MAP, not the slots.
     let Some(map) = executor::TASK_MAP.try_lock() else {
         println!("[stallprobe]   TASK_MAP busy; skip");
         return;
@@ -186,18 +298,24 @@ pub fn freeze_check(now_s: u64) {
         // the same is_empty(None) predicate the ppoll EINTR check uses —
         // false means a signal (e.g. SIGCHLD) is pending for the task.
         let sig_pending = ut.tcb.try_read().map(|t| t.signal.is_empty(None));
-        println!(
-            "[stallprobe]   pid={} tid={} sys={} exit={:?} sig_pending_empty={:?}",
-            ut.process_id,
-            ut.task_id,
-            if cur == SYS_NONE {
-                "-".to_string()
-            } else {
-                format!("{}", (cur >> 48) & 0xffff)
-            },
-            ut.pcb.try_lock().and_then(|p| p.exit_code),
-            sig_pending,
-        );
+        let exit = ut.pcb.try_lock().and_then(|p| p.exit_code);
+        if cur == SYS_NONE {
+            println!(
+                "[stallprobe]   pid={} tid={} sys=none exit={:?} sig_pending_empty={:?}",
+                ut.process_id, ut.task_id, exit, sig_pending,
+            );
+        } else {
+            println!(
+                "[stallprobe]   pid={} tid={} sys={} a0={} a1={} exit={:?} sig_pending_empty={:?}",
+                ut.process_id,
+                ut.task_id,
+                cur >> 48,
+                (cur >> 24) & 0xFF_FFFF,
+                cur & 0xFF_FFFF,
+                exit,
+                sig_pending,
+            );
+        }
     }
 }
 

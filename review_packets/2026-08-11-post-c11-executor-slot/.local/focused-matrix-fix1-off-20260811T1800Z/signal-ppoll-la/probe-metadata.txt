@@ -1,0 +1,9 @@
+run_kind=focused-regression
+arch=la
+test=signal-ppoll
+kernel=/data/users/yxzhang/projects/oskernel-final-2026/kernel-la
+test_image=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/images/focused-signal-ppoll-la.img
+qemu_root=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/qemu-9.2.1
+contest_image=zhouzhouyi/os-contest:20260510
+timeout_seconds=420
+image_write_policy=read-only-mount-plus-qemu-snapshot

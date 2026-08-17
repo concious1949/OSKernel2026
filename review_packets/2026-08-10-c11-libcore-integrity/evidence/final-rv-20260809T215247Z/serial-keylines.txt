@@ -1,0 +1,7 @@
+116:BUILDSTORM_TOOLCHAIN ok
+131:BUILDSTORM_MINIBUILD ok
+149:BUILDSTORM_BEGIN mode=multi
+214:   Compiling core v0.0.0 (/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+217:   Compiling thiserror v2.0.18
+281:error: failed to build archive at `/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/deps/libcore-ec6d73671a804765.rlib`: LLVM error: st_name (0xffffffff) is past the end of the string table of size 0x385b
+283:error: could not compile `core` (lib) due to 1 previous error

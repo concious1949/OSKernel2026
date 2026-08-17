@@ -7,6 +7,9 @@ Do not scan this directory during normal startup. Read `AGENTS.md` and
 
 | Subject | Evidence |
 | --- | --- |
+| C16 RC1 main release (fs writable-directory EISDIR + empty-path ENOENT; pre-fix RED → post-fix GREEN dual-arch; clean-export hashes RV `ff1ffc90…` / LA `9b83d8fb…`; LA official-shape GREEN ×2, RV 3,000 s TIME-RED) | `2026-08-17-c16-rc1/README.md` |
+| C15 BuildStorm score campaign, candidate `e572f6c` (official 436.2 at `503cd7b`: CAgent 20/20, LA storm at 872 s, RV killed mid-ax-posix-api; freeze + OJ log copies + campaign runs) | `2026-08-16-buildstorm-e572f6c/README.md` |
+| C14b sort_rebuild swap_remove scramble (deterministic model replay; fix in `e572f6c`; RED/GREEN dual-arch + ladder GREEN; CLOSED) | `2026-08-15-la-ojshape-sortrebuild-scramble/README.md` |
 | C14 libcore archive first-boundary diagnosis (inode-identity c11diag; R1/R2 TIME-RED, R3 LOAD-CONTENDED reached archive boundary + first 8 KiB read-back CLEAN but cap cut the rest — attribution-insufficient, route CLOSED 2026-08-14) | `2026-08-13-c14-archive-boundary/README.md` |
 | LA rustc fixed-PC SIGSEGV capture (2026-08-14: decisive [first-fault] record — arena chunk released via mmap(PROT_NONE,MAP_FIXED) then written → vma-permission-denied; kernel fault-point behavior == Linux; divergence is earlier mmap/munmap/MAP_FIXED semantics) | `2026-08-14-la-sigsegv-capture/README.md` |
 | MemSet sub_area MAP_FIXED-overlap stale-VMA fix (C14 pivot: root cause verified end-to-end, deterministic repro RED→GREEN dual-arch, cumulative gates 11/12 + storage-contract ALL-GREEN, final build byte-identical, LA OJ-shape closing run RED-diagnostic — C11 storm eliminated, new legit-denial handler-loop storm recorded) | `2026-08-14-mmap-fixed-overlap/README.md` |

@@ -1,0 +1,28 @@
+== C14 boundary summary ==
+lines=1683 exec_tags={3: '0x0', 4: '0x0', 5: '0x0', 9: '0x0', 10: '0x0', 12: '0x0', 14: '0x0', 16: '0x0', 18: '0x0', 23: '0x0', 22: '0x0', 20: '0x0', 26: '0x0', 24: '0x0', 27: '0x0', 28: '0x0', 31: '0x0', 33: '0x0', 29: '0x0', 30: '0x0', 32: '0x0', 34: '0x0', 35: '0x0', 36: '0x0', 37: '0x0', 39: '0x0', 40: '0x0', 41: '0x0', 38: '0x0', 42: '0x0', 44: '0x0', 46: '0x0', 43: '0x0', 45: '0x0', 47: '0x0', 48: '0x0', 49: '0x0', 50: '0x0', 51: '0x0', 52: '0x0', 53: '0x0', 55: '0x0', 56: '0x0', 57: '0x0', 58: '0x0', 59: '0x0', 60: '0x0', 54: '0x0', 61: '0x0', 62: '0x0', 64: '0x0', 65: '0x0', 63: '0x0', 69: '0x0', 67: '0x0', 66: '0x0', 70: '0x0', 72: '0x0', 71: '0x0', 68: '0x0', 73: '0x0', 76: '0x0', 74: '0x0', 75: '0x0', 77: '0x0', 79: '0x0', 78: '0x0', 80: '0x0', 81: '0x0', 83: '0x0', 82: '0x0', 84: '0x0', 85: '0x0', 86: '0x0', 87: '0x0', 88: '0x0', 89: '0x0', 90: '0x0', 91: '0x0', 92: '0x0', 93: '0x0', 94: '0x0', 95: '0x0', 96: '0x0', 98: '0x0', 99: '0x0', 100: '0x0', 101: '0x0', 102: '0x0', 103: '0x0', 104: '0x0', 106: '0x0', 107: '0x0', 108: '0x0', 109: '0x0', 110: '0x0', 120: '0x0', 129: '0x0', 130: '0x0', 139: '0x0', 141: '0x0', 146: '0x0', 149: '0x0', 151: '0x0', 152: '0x0', 153: '0x0', 172: '0x0', 173: '0x0', 174: '0x0', 175: '0x0', 176: '0x0', 177: '0x0', 178: '0x0', 180: '0x0', 181: '0x0', 193: '0x0', 203: '0x0', 204: '0x0', 206: '0x0', 207: '0x0', 219: '0x0', 229: '0x0', 230: '0x0', 231: '0x0', 232: '0x0', 241: '0x0', 245: '0x0', 249: '0x0', 257: '0x0', 258: '0x1', 261: '0x0', 262: '0x0', 263: '0x0', 265: '0x0', 266: '0x0', 268: '0x0', 269: '0x0', 273: '0x0', 276: '0x0', 279: '0x0', 281: '0x0', 288: '0x0', 291: '0x0', 292: '0x0', 294: '0x0', 296: '0x0', 297: '0x0', 299: '0x0', 302: '0x0', 303: '0x0', 306: '0x0', 307: '0x0', 309: '0x0', 313: '0x0', 317: '0x0', 321: '0x0', 323: '0x0', 325: '0x0', 326: '0x0', 328: '0x0', 329: '0x0', 331: '0x0', 333: '0x0', 336: '0x0', 337: '0x0', 339: '0x0'}
+OPEN records=120 distinct inodes=120
+RENAME records=2
+FS WRITE records=116 FS READ records=33
+READBACK-MISMATCH (kernel-detected)=0
+syscall write/pwrite/writev records=0 read records=256
+archive-failure candidate lines=0
+
+-- syscall-hash vs FS-hash at same (off,len) --
+  same-(off,len) differing-hash pairs: 0 (none)
+
+-- FS read-hash vs syscall read-hash at same (off,len) --
+  same-(off,len) differing-hash pairs: 0 (none)
+
+-- per-inode write->read agreement (inode-keyed, crosses rename) --
+  inode 139601: writes=0 reads=14 paths=['/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/riscv64gc-unknown-linux-gnu/lib/libcore-d052f3e2ce2df220.rmeta']
+  inode 139690: writes=0 reads=14 paths=['/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/riscv64gc-unknown-linux-gnu/lib/libcore-d052f3e2ce2df220.rlib']
+  inode 22683: writes=1 reads=2 paths=['/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/build/heapless-fdb5cfc3af2c789f/out/probe.rs']
+  inode 139692: writes=0 reads=2 paths=['/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/riscv64gc-unknown-linux-gnu/lib/libstd-59efebb8734a3982.rlib']
+  inode 139705: writes=0 reads=1 paths=['/root/.rustup/toolchains/nightly-2026-05-28-riscv64gc-unknown-linux-gnu/lib/rustlib/riscv64gc-unknown-linux-gnu/lib/libstd_detect-d00dfc834fe9cf4a.rlib']
+
+-- archive failure chain --
+  NO st_name/could-not-compile line in this window (TIME-RED or clean-window evidence)
+
+-- tagged-process write samples (first 32 writes) --
+
+-- last 3 archive-failure context lines --

@@ -1,0 +1,12 @@
+RUN_ID=c14-diag-3000-20260813-r2
+RUN_KIND=diagnostic-c11-repro (not official)
+DIAGNOSTIC_IMAGE=c11-repro-rv.img (official RV image, only /glibc/buildstorm_testcode.sh replaced; minibuild skipped)
+HOST_TIMEOUT_SECONDS=3000
+KERNEL_SHA256=11d7394fdc757dd7fb904aef35bb6d91f5ef89390b222d011d4da803d49852c0
+IMAGE_SHA256=1243704a29d8d2ab2a756231eed22389bbae20709032fa16fed4da7635a891a9
+OFFICIAL_IMAGE_SHA256=d74e436522f5946ca17280a7a25f17dbb6604b71fe675bb8a021ce8e849b334c
+CONTEST_IMAGE=zhouzhouyi/os-contest:20260510
+QEMU_ROOT=/data/users/yxzhang/projects/oskernel-final-2026/2026OSImage-Pub/.local/qemu-9.2.1
+WINDOW_REQUIREMENT=load1<8 psi_some10<2 idle>=50% mem>=16G no-other-qemu, 5 consecutive min
+WINDOW_SAMPLES=408 (last: 0.06 0.00 99.6 58.6 0)
+STARTED=2026-08-13T21:31:37Z

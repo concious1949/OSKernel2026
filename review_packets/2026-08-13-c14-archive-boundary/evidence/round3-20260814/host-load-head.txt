@@ -1,0 +1,6 @@
+2026-08-14T09:16:19Z load=32.44 psi=21.01 idle=3.1 memGiB=47.8
+2026-08-14T09:16:59Z load=38.85 psi=30.38 idle=5.2 memGiB=43.1
+2026-08-14T09:17:39Z load=35.90 psi=25.12 idle=6.4 memGiB=44.4
+2026-08-14T09:18:19Z load=35.83 psi=24.09 idle=3.3 memGiB=41.6
+2026-08-14T09:18:59Z load=37.25 psi=32.95 idle=5.0 memGiB=42.2
+2026-08-14T09:19:39Z load=40.55 psi=24.56 idle=1.5 memGiB=44.3

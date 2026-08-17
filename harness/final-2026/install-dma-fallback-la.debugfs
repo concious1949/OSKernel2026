@@ -1,0 +1,5 @@
+rm /glibc/buildstorm_testcode.sh
+write /workspace/harness/final-2026/dma-fallback-testcode.sh /glibc/buildstorm_testcode.sh
+write /artifacts/dma-fallback-la /glibc/dma-fallback-la
+set_inode_field /glibc/buildstorm_testcode.sh mode 0100755
+set_inode_field /glibc/dma-fallback-la mode 0100755

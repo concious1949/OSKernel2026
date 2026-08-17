@@ -15,12 +15,14 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 - 初赛计分内核提交：`31db3800a5bc45446f5b7483195590b73a996a54`
 - 初赛分数标签：`oj-1849-clone-burnerquar`
 - 初赛已记录最高 OJ 分数：`1849.97`
-- 决赛开发分支：`codex/final-2026-all-tests`（尚未提交或推送）
+- 决赛 OJ trial：GitLab `main` commit `c3c8c4da758d05fde9700f8e7bd1db7f97651372`
+- 当前开发分支：`dev/post-c11-20260811`
 
-`31db380` 是决赛工作的行为基线，不是决赛最终版本。当前决赛工作已经修改
-`kernel/`，并在经来源核验的 QEMU 9.2.1 上通过双架构公开契约代理与聚焦
-回归；但正式测试资产和物理硬件验收仍未完成。不能把初赛分数或代理结果
-表述为决赛成绩。
+`31db380` 是初赛历史高分基线，不是决赛版本。C11 决赛候选已完成双架构离线
+生产构建、冻结 177 文件内核清单、双架构 storage-contract 目标组验证，并提交
+一次 OJ trial；结果仍待返回。RV short-core 是 PROGRESS-GREEN/TIME-RED，不是
+完整 PASS。正式 3,000 秒矩阵、CAgent 双架构、稳定性重复和物理硬件仍未完成，
+因此不能把 C11 称为决赛最终 GREEN。
 
 队伍名称、学校、队员信息以比赛平台登记信息为准，本仓库不重复记录个人信息。
 
@@ -45,9 +47,9 @@ RISC-V 与 LoongArch 双架构内核，挂载评测 EXT4 镜像，扫描并串�
 - 开发过程、验证记录和 OJ 分数记录见 Git 历史、`review_packets/` 和
   `docs/oj-scores.csv`。
 
-尚未完成的比赛门槛包括：正式 `final-2026` 镜像/脚本验收、两类物理硬件、
-至少四次真实决赛提交、仓库公开与提交、进展 PPT、演示视频，以及第 3
-节记录的授权链确认。
+尚未完成的比赛门槛包括：C11 OJ 结果分类、正式 BuildStorm RV/LA1/LA2、
+CAgent 双架构 10/10、稳定性重复、两类物理硬件、进展 PPT、演示视频，以及
+第 3 节记录的授权链确认。
 
 ## 3. 基础版本与第三方来源
 
@@ -160,9 +162,19 @@ GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼�
 - 建立并核验双目标 QEMU 9.2.1 runner。当前内核在该版本上完成双架构
   CAgent 10/10 公开契约、CPU 亲和性、SMP、线程 TLB、uptime、ramfs、EXT4 symlink，
   以及 LA FP 和 RV 65 秒 watchdog 聚焦门。
+- C8 修复 exec 后信号处理表复用导致的零地址 SIGSEGV；C9 将用户态故障与
+  内核可恢复页故障分层；C10 关闭 executor 扫描与 allocator 扩展性问题，并在
+  256 MiB 生产堆完成 run37zf FULL GREEN。
+- C11 针对 libcore 归档损坏补齐文件存储契约：合法越 EOF seek/pwrite、
+  ftruncate 稀疏扩展、lwext4 目标逻辑块分配、真实 fsync/sync 与 virtio flush、
+  MAP_SHARED 末页有界回写、完整 msync 校验，以及逐页 DMA 连续性判断。
+- C11 生产内核 RV `5528790d…` / LA `e3004499…` 已冻结；storage-contract
+  目标组双架构各 GREEN 一次。RV 后续组出现已知 executor panic，RV short-core
+  在 2,400 秒外层超时前越过所有历史损坏点但无完成 marker。
 
-上述变更均有聚焦 red/green 复现，并已在 QEMU 9.2.1 上做当前累积回归。
-但公开仓库尚未发布正式脚本、judge 和磁盘镜像，故只属于参考版本代理证据。
+上述变更均保留聚焦 red/green 或明确的证据限制。官方 `final-2026` 源码和替换
+镜像已经固定并核验；未完成的官方组和超时仍保持 RED/PENDING，不以代理测试
+或“跑过旧故障点”替代。
 
 ## 6. 验证与分数记录
 
@@ -181,6 +193,7 @@ GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼�
 | 2026-06-14 | `3000105` | 1296.20 | 保护分标签 `oj-1296-floor`，后续被超过。 |
 | 2026-06-19 | `e206a19` | 1508.58 | BusyBox / LTP 诚实高分基线，标签 `oj-busybox-bank-20260619`。 |
 | 2026-06-28 | `31db380` | 1849.97 | 初赛高分基线：LoongArch clone ABI 修复 + LTP burner 隔离。 |
+| 2026-08-11 | `c3c8c4d` | 待定 | C11 决赛 OJ trial；存储契约候选，结果待分类。 |
 
 详细初赛分数记录见 `docs/oj-scores.csv`。初赛关键证据保留在以下 review packets：
 
@@ -198,6 +211,9 @@ GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼�
 - `review_packets/2026-07-18-qemu-9.2.1-runner-audit.md`
 - `review_packets/2026-07-18-qemu-9.2.1-kernel-gates.md`
 - `review_packets/2026-07-18-third-party-license-audit.md`
+- `review_packets/2026-08-10-c11-libcore-integrity/README.md`
+- `review_packets/2026-07-30-official-resource-sync.md`
+- `review_packets/2026-07-30-platform-time-limit.md`
 - `harness/final-2026/`
 
 ## 7. AI 工具使用
@@ -210,24 +226,23 @@ GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼�
 
 ## 8. 已知限制
 
-- 正式决赛脚本、judge 和磁盘镜像在 2026-07-18 尚未公开；平台承诺于 7 月 19 日
-  傍晚前提供。
-- 官方镜像内置 QEMU 10.0.2；项目另建了经源码签名、DTC commit、固件和
-  断网运行核验的 QEMU 9.2.1 RV/LA runner。正式资产仍需在该 runner 上验收。
-- 只有 QEMU 双架构诊断证据。VisionFive 2/JH7110（平台页面同时误写 FU740）和
-  2K1000LA 均无实机启动/测试证据，现有配置不能视为支持。
-- 当前通过同地址空间串行令牌保证线程页表正确性；真正的跨核 TLB shootdown 仍待实现。
-- `/proc/cpuinfo` 与 `sched_getaffinity` 已在双架构 QEMU 八核验证；实机仍需处理
-  稀疏/禁用 hart，而不能假定 hart ID 恰为 `0..count`。
+- C11 OJ trial 结果待返回；不能从本地进度证据推断 OJ GREEN。
+- 官方 BuildStorm 仍无一次完整 COMPILE 验收；RV short-core exit 124 且缺少
+  completion marker。
+- RV storage-contract 的目标组通过后，下一组触发已知 executor
+  `current_task()` panic；该问题仍需独立确定性复现。
+- 只有 QEMU 双架构证据。VisionFive 2 和 2K1000LA 均无实机验收结果。
+- 当前通过同地址空间执行令牌和 TLB epoch 机制保证已覆盖路径；实机多核与
+  稀疏/禁用 hart 仍需真实验证。
 - ByteOS 授权链和 lwext4 GPLv2 静态组合的整体授权方式尚未解决。
-- RV uptime 曾有一次脚本首标记前卡住；同一镜像随后 21 次连续通过，未能
-  复现或抓到栈。若再现必须先用已有 GDB 捕获脚本留现场，不做无证据修改。
+- C11 diag2 的重复 43,277 字节写入内容异常尚未完成来源归因；只有 OJ/正式
+  完成结果能决定是否恢复该诊断线。
 
 ## 9. 最终提交检查表
 
-- [ ] GitLab `main` 包含经授权、审查和正式测试的决赛源码。
-- [ ] 决赛阶段至少四次真实、详细的提交记录。
-- [ ] 仓库在阶段截止前公开并以纯 HTTPS URL 提交。
+- [x] GitLab `main` 包含经授权发布的 C11 OJ trial 源码。
+- [x] C11 发布提交与前序决赛提交保留真实、详细的 Git 历史。
+- [x] C11 以纯 HTTPS GitLab `main` SHA 提交一次 OJ trial。
 - [x] 根目录 `Makefile` 可构建双架构内核。
 - [x] 隐藏文件过滤后在断网官方容器完整 `make all`。
 - [x] 第三方 lwext4 从源码随内核构建，不提交预编译归档。
@@ -240,7 +255,8 @@ GPLv2 静态链接，队伍还需结合真实权利链决定整个作品的兼�
 - [x] AI 使用声明和当前阶段交互摘要已补齐。
 - [ ] 项目书、进展 PPT 和演示视频完成最终版并经人工复核。
 - [x] OJ 分数表已记录初赛 `1849.97`。
+- [ ] C11 OJ trial 结果返回并按首个失败组分类。
 - [ ] 正式 CAgent/BuildStorm 双架构全通过，QEMU 9.2.1 与实机证据齐全。
-- [x] QEMU 9.2.1 双架构公开契约代理和当前聚焦门通过。
+- [x] QEMU 9.2.1 双架构公开契约代理、C11 storage-contract 和当前聚焦门通过。
 
 SPDX-License-Identifier: CC-BY-SA-4.0

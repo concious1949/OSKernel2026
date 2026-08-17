@@ -1,0 +1,53 @@
+== C14 boundary summary ==
+lines=12872 exec_tags={3: '0x0', 4: '0x0', 5: '0x0', 8: '0x0', 10: '0x0', 12: '0x0', 14: '0x0', 16: '0x0', 18: '0x0', 20: '0x0', 22: '0x0', 24: '0x0', 25: '0x0', 27: '0x0', 26: '0x0', 28: '0x0', 29: '0x0', 30: '0x0', 31: '0x0', 33: '0x0', 32: '0x0', 34: '0x0', 35: '0x0', 36: '0x0', 37: '0x0', 38: '0x0', 39: '0x0', 40: '0x0', 41: '0x0', 42: '0x0', 43: '0x0', 44: '0x0', 45: '0x0', 46: '0x0', 47: '0x0', 48: '0x0', 50: '0x0', 51: '0x0', 49: '0x0', 52: '0x0', 54: '0x0', 53: '0x0', 56: '0x0', 57: '0x0', 55: '0x0', 60: '0x0', 59: '0x0', 61: '0x0', 58: '0x0', 62: '0x0', 64: '0x0', 65: '0x0', 66: '0x0', 63: '0x0', 68: '0x0', 67: '0x0', 70: '0x0', 72: '0x0', 69: '0x0', 71: '0x0', 74: '0x0', 73: '0x0', 75: '0x0', 76: '0x0', 77: '0x0', 78: '0x0', 79: '0x0', 82: '0x0', 81: '0x0', 84: '0x0', 83: '0x0', 80: '0x0', 85: '0x0', 86: '0x0', 87: '0x0', 88: '0x0', 89: '0x0', 90: '0x0', 91: '0x0', 92: '0x0', 93: '0x0', 94: '0x0', 95: '0x0', 96: '0x0', 98: '0x0', 99: '0x0', 100: '0x0', 101: '0x0', 102: '0x0', 103: '0x0', 104: '0x0', 106: '0x0', 107: '0x0', 108: '0x0', 109: '0x0', 110: '0x0', 120: '0x0', 129: '0x0', 130: '0x0', 139: '0x0', 141: '0x0', 146: '0x0', 149: '0x0', 151: '0x0', 152: '0x0', 153: '0x0', 172: '0x0', 173: '0x0', 174: '0x0', 175: '0x0', 176: '0x0', 177: '0x0', 178: '0x0', 180: '0x0', 181: '0x0', 193: '0x0', 203: '0x0', 204: '0x0', 206: '0x0', 207: '0x0', 219: '0x0', 229: '0x0', 230: '0x0', 231: '0x0', 232: '0x0', 241: '0x0', 245: '0x0', 249: '0x0', 257: '0x0', 258: '0x1', 261: '0x0', 262: '0x0', 263: '0x0', 265: '0x0', 266: '0x0', 268: '0x0', 269: '0x0', 272: '0x0', 277: '0x0', 278: '0x0', 279: '0x0', 285: '0x0', 289: '0x0', 290: '0x0', 295: '0x0', 296: '0x0', 297: '0x0', 299: '0x0', 301: '0x0', 303: '0x0', 306: '0x0', 307: '0x0', 310: '0x0', 313: '0x0', 316: '0x0', 321: '0x0', 323: '0x0', 325: '0x0', 326: '0x0', 328: '0x0', 329: '0x0', 331: '0x0', 335: '0x0', 336: '0x0', 337: '0x0', 341: '0x0', 342: '0x0', 344: '0x0'}
+SHADOW-BOUND: i=22836 p=2037225442 path=/work/tgoskits/target/riscv64gc-unknown-linux-musl/release/deps/.tmphjEGDw.temp-archive/tmp.a
+OPEN records=152 distinct inodes=151
+RENAME records=4
+FS WRITE records=822 FS READ records=4105
+archive-candidate FS WRITE records=0
+SHADOW-OTHER-INODE records=0  SHADOW-OVERFLOW records=8
+  overflow L12766 o=0xdbc2 l=41060080 cap=0x200000 #=0
+  overflow L12768 o=0x27362b2 l=1512 cap=0x200000 #=1
+  overflow L12772 o=0x273689a l=50616 cap=0x200000 #=2
+  overflow L12774 o=0x2742e52 l=60 cap=0x200000 #=3
+SHADOW-CHECK records=1 (compared bytes=8192, bad bytes=0)
+SHADOW-MISMATCH (kernel) records=0
+syscall C14K records: write=256 pwrite=0 writev=0 read=1
+archive-failure candidate lines=0
+
+-- syscall write/pwrite/writev <-> FS write (path_hash+offset+len, time-ordered) --
+  paired=0 clean=0 USERICOPY-SUSPECT=0 MUTATION-SUSPECT=0 AMBIGUOUS=0 UNPAIRED=256
+  L1478 sys-write p=258 fd=10 ph=5564d183 o=0x0 l=89 pre=0bbdfc81 post=0bbdfc81 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1485 sys-write p=258 fd=10 ph=5564d183 o=0x59 l=43277 pre=cc7f0069 post=cc7f0069 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1489 sys-write p=258 fd=10 ph=5564d183 o=0xa966 l=97 pre=fee68fd9 post=fee68fd9 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1495 sys-write p=258 fd=10 ph=5564d183 o=0xa9c7 l=43277 pre=cc7f0069 post=cc7f0069 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1499 sys-write p=258 fd=10 ph=5564d183 o=0x152d4 l=98 pre=f082281b post=f082281b -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1505 sys-write p=258 fd=10 ph=5564d183 o=0x15336 l=43277 pre=cc7f0069 post=cc7f0069 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1511 sys-write p=258 fd=10 ph=5564d183 o=0x1fc43 l=8093 pre=90599f90 post=90599f90 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1517 sys-write p=258 fd=10 ph=5564d183 o=0x21be0 l=8141 pre=21836bb8 post=21836bb8 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1523 sys-write p=258 fd=10 ph=5564d183 o=0x23bad l=8093 pre=dede276e post=dede276e -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1529 sys-write p=258 fd=10 ph=5564d183 o=0x25b4a l=8187 pre=022e481b post=022e481b -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1535 sys-write p=258 fd=10 ph=5564d183 o=0x27b45 l=8066 pre=3f391e4d post=3f391e4d -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1540 sys-write p=258 fd=10 ph=5564d183 o=0x29ac7 l=3028 pre=b884a418 post=b884a418 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1563 sys-write p=258 fd=10 ph=9c7445c5 o=0x0 l=65534 pre=1e2a1113 post=1e2a1113 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1570 sys-write p=258 fd=10 ph=9c7445c5 o=0xfffe l=65534 pre=b7816a6c post=b7816a6c -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1578 sys-write p=258 fd=10 ph=9c7445c5 o=0x1fffc l=65532 pre=ff8abd31 post=ff8abd31 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1586 sys-write p=258 fd=10 ph=9c7445c5 o=0x2fff8 l=65529 pre=6ad574ab post=6ad574ab -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1592 sys-write p=258 fd=10 ph=9c7445c5 o=0x3fff1 l=65532 pre=dfca40c7 post=dfca40c7 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1598 sys-write p=258 fd=10 ph=9c7445c5 o=0x4ffed l=65536 pre=e7bdcea8 post=e7bdcea8 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1605 sys-write p=258 fd=10 ph=9c7445c5 o=0x5ffed l=65535 pre=af0b4701 post=af0b4701 -> UNPAIRED (no FS record with same ph/off/len after it)
+  L1611 sys-write p=258 fd=10 ph=9c7445c5 o=0x6ffec l=65532 pre=04ecaa35 post=04ecaa35 -> UNPAIRED (no FS record with same ph/off/len after it)
+
+-- FS read <-> syscall read (path_hash+offset+len, time-ordered) --
+  paired=0 clean=0 READ-USERICOPY-SUSPECT=0 AMBIGUOUS=0 UNPAIRED=1
+  LNone FS-read h=None ph=6c72ad1b o=0x0 l=8192 -> UNPAIRED (no syscall read with same ph/off/len after it)
+  FS records with no syscall record (rate-limit/path divergence): write=822 read=4105
+
+-- shadow-inode read coverage --
+  inode 22836: writes=36 reads=0 paths=[]
+  -> 0/0 reads have uncovered bytes
+
+-- archive failure chain --
+  NO st_name/could-not-compile line in this window (TIME-RED or clean-window evidence)
+
+-- last 3 archive-failure context lines --

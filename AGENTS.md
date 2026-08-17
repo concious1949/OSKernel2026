@@ -4,25 +4,24 @@
 
 This repository is the 2026 OS kernel contest entry based on ByteOS.  The
   active goal is the `final-2026` final-round suite, not the archived preliminary
-  score campaign.  Live GitLab `main` is `abe21a9`; its judged kernel tree is
-  `31db380`.  The isolated development clone started from the behavior-equivalent
-  documentation parent `b891436`.
+  score campaign.  Live GitLab `main` is the C11 OJ-trial commit `c3c8c4da`
+  (kernel tree `767ad4ce`), submitted on 2026-08-11 and ACCEPTED (40 pts,
+  user-reported 2026-08-12).  Development branches start from that immutable
+  trial baseline.
 
 ## Current phase marker
 
-- Phase: C10c allocator CLOSED (run37zf FULL GREEN at the 256 MiB
-  production heap).  Freeze done: probes removed, 256 MiB bare default,
-  runner/validator hardened and tested, assets verified.  FINAL
-  CANDIDATE: RV `ef0eb930…` / LA `b979c64c…`; the signal-ppoll EINTR
-  race is CLOSED (entry companion no longer consumes pending signals
-  while a syscall is in flight; disposition-aware detection; syscall
-  dropped with -EINTR; handler installed by the outer loop); focused
-  regression matrix 12/12 GREEN on the final kernels; ext4fs
-  global-lock fix verified past the old libcore rlib corruption point.
-  The official RV 3,000 s suite is host-gated (load 15-25, qemu-status
-  124 TIME-REDs).  Next: official matrix in load windows, then the
-  OJ-candidate checkpoint (macOS Git-authority audit only; no
-  commit/push/OJ without explicit authorization), LA1/LA2.
+- Phase: C11 OJ trial ACCEPTED at `c3c8c4da` (40 pts; C12 CAgent-first
+  scoring order active on `dev/post-c11-20260811`).  Production kernels are
+  RV `5528790d…` / LA `e3004499…`, feature-off at the 256 MiB heap.  OJ
+  output classification (evidence in
+  `review_packets/2026-08-12-c12-cagent-first/`): toolchain/minibuild OK on
+  both arches, then BuildStorm compile RED — RV executor.rs:293 slot panic,
+  LA rustc fixed-PC SIGSEGV — and CAgent NOT REACHED (0 testcase records;
+  cagent sorted after the never-completing buildstorm group).  C12 moves
+  cagent ahead of buildstorm in the initproc group order on top of the
+  verified RV sepc fix1.  Do not automatically resubmit; classify and get
+  authorization first.
 - Official suite: `oscomp/testsuits-for-oskernel` branch `final-2026`, audited
   at `b5ec6ef8497e1818cbdec3b54bb722f036e57972` (tree
   `48bf203392eff13d85e7ad51674be4e615c4c2f1`). This revision keeps the
@@ -102,14 +101,17 @@ This repository is the 2026 OS kernel contest entry based on ByteOS.  The
   `mypc:/home/yxzhang/projects/oskernel-final-2026`,
   `sirgroup:/data/users/yxzhang/projects/oskernel-final-2026`, and
   `cslab:/home/yxzhang/projects/oskernel-final-2026`.
-- The macOS checkout and the three Linux directories are one Mutagen Two Way
-  Safe source tree, via `oskernel-final-2026--mypc`,
-  `oskernel-final-2026--sirgroup`, and `oskernel-final-2026--cslab`.  Treat them
-  as one checkout: do not edit two endpoints concurrently.  `.git`, `target`,
-  images, logs, and generated artifacts are intentionally excluded, so macOS is
-  the Git authority and remote directories are source-only unless separately
-  bootstrapped with explicit approval.  Never retarget a session to the
-  preliminary path `/home/yxzhang/oskernel2025-x`.
+- As of 2026-08-11, the canonical sirgroup directory is the sole source-edit,
+  Git, build, and push authority, backed by the external gitdir
+  `/data/users/yxzhang/.local/share/gitdirs/oskernel-final-2026.git`.  The old
+  Mutagen Two Way Safe sessions `oskernel-final-2026--{mypc,sirgroup,cslab}`
+  are retired and must not be resumed.  A replacement One Way Safe session
+  `oskernel-final-2026--mac-backup` may copy source from sirgroup (alpha) to
+  macOS (beta); it must never propagate Mac changes back.  macOS is only an OJ
+  interface/read-only source backup and must not edit, commit, or push.  Develop
+  and push checkpoint commits on `dev/*` branches; keep `main` at judged
+  candidates.  Never retarget a session to a preliminary `oskernel2025-x`
+  path.
 - Trusted build and QEMU evidence now comes only from the canonical sirgroup
   directory, using the pinned contest container.  Keep all nonsource resources
   under `2026OSImage-Pub/.local/`: QEMU 9.2.1, official images, candidate

@@ -28,7 +28,14 @@
   `final_component_type_no_follow`、`walk`（symlink 跟随，深度上限 8 → ELOOP）、
   `getdents`（手工排版 dirent64）、`read/write/readat/writeat/seek`、
   `async_read/async_write`、`append_offset`（O_APPEND）、`mount/umount/statfs/
-  ioctl/poll` 等薄包装。
+  ioctl/poll` 等薄包装。`from_resolved`（open 收尾）实现 Linux 的
+  writable-directory 边界：目录以 O_WRONLY/O_RDWR 打开返回 EISDIR（只读目录
+  打开保持允许），access mode 与 file type 只读取一次（C16 修复，见
+  [syscalls.md](../kernel/syscalls.md)）。`async_write` 对 stat 失败的
+  descriptor（socketpair/eventfd/epoll——vfscore 默认 stat 为 EPERM）不再
+  把 stat 错误传播为写错误：按非普通文件落入 writeat 路径（C16b；LA
+  buildstorm 的 cargo/tokio eventfd 唤醒写曾因此返回 EPERM，间接触发 rustc
+  `output.write` 断言 abort）。
 - [dentry.rs](../../../../kernel/filesystem/fs/src/dentry.rs)：`MOUNTED_FS:
   Mutex<Vec<(PathBuf, DEntryNode)>>`、`READONLY_MOUNTS`、`DEntryNode { fs, node }`、
   `get_mounted`（逆序最长前缀匹配）、`mount_fs`、`umount`、
@@ -104,7 +111,19 @@
   la.sh（/tmp 目录读）；[ext4-lock-reentrancy-repro.sh](../../../../harness/final-2026/ext4-lock-reentrancy-repro.sh)
   （rename/symlink 链路）。
 - 内嵌 `#[cfg(test)]` 单测：dentry.rs 的 candidate_225 重命名分类、file.rs 的
-  O_TRUNC 语义。
+  O_TRUNC 语义与 directory-open 边界（RDONLY 成功、WRONLY/RDWR 返回 EISDIR）；
+  `async_write` 的 stat 失败路径由 fs 单测（11/11）与 LA 官方形状 run 验证。
+  运行方式（C224/C225 先例，2026-08-17 C16 复核）：pinned container 内
+  `CARGO_NET_OFFLINE=true cargo test -p fs --lib`（kernel/ 下），**不得设置
+  `--cfg root_fs="ext4"`**——那会把 ext4fs→lwext4_rust 拉进依赖链，其
+  `no_mangle malloc` 在 host 二进制中劫持 glibc malloc 导致无限递归栈溢出
+  （SIGSEGV，栈深 ~52k）；另外 runtime 的 RISC-V 汇编原以
+  `cfg(not(loongarch64))` 编译进 x86_64（C16 已改为 riscv64 专用 + x86_64
+  no-op）。
+- [fd-root-open-repro.c](../../../../harness/final-2026/fd-root-open-repro.c) +
+  [fd-root-open-testcode.sh](../../../../harness/final-2026/fd-root-open-testcode.sh)：
+  open("/", O_RDWR/O_WRONLY) → EISDIR、open("") → ENOENT 的聚焦契约组（C16
+  修复前双架构 FAILURES=5，修复后要求 FAILURES=0）。
 
 ## 已知限制与证据
 
